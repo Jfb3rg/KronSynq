@@ -1,0 +1,101 @@
+"""Testhjälp: isolerad datakatalog och server på slumpad loopback-port."""
+import http.cookiejar
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+XLSX = os.path.join(ROOT, "testdata", "fiktiv-ekonomi.xlsx")
+PASSWORD = "testlosen-fiktivt-1"
+
+
+def kr(x):
+    return int(round(x * 100))
+
+
+class TempDataMixin:
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="me-test-")
+        self._old = os.environ.get("DATA_DIR")
+        os.environ["DATA_DIR"] = self.tmp
+        os.environ.pop("BACKUP_DIR", None)
+        from app import db, security
+        security.reset_failures()
+        db.init_db()
+        self.conn = db.connect()
+
+    def tearDown(self):
+        self.conn.close()
+        if self._old is None:
+            os.environ.pop("DATA_DIR", None)
+        else:
+            os.environ["DATA_DIR"] = self._old
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class Client:
+    def __init__(self, base):
+        self.base = base
+        self.jar = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.csrf = None
+
+    def req(self, method, path, body=None, raw=None, headers=None, csrf=True):
+        h = dict(headers or {})
+        data = None
+        if raw is not None:
+            data = raw
+            h.setdefault("Content-Type", "application/octet-stream")
+        elif body is not None:
+            data = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        if csrf and self.csrf and method != "GET":
+            h["X-CSRF-Token"] = self.csrf
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers=h)
+        try:
+            with self.opener.open(r) as resp:
+                ct = resp.headers.get("Content-Type", "")
+                b = resp.read()
+                return resp.status, (json.loads(b) if "json" in ct else b), resp.headers
+        except urllib.error.HTTPError as e:
+            b = e.read()
+            try:
+                return e.code, json.loads(b), e.headers
+            except ValueError:
+                return e.code, b, e.headers
+
+    def setup(self, user="testare", pw=PASSWORD):
+        s, d, _ = self.req("POST", "/api/setup", {"username": user, "password": pw})
+        assert s == 200, d
+        self.csrf = d["csrf"]
+        return d
+
+    def login(self, user="testare", pw=PASSWORD):
+        s, d, _ = self.req("POST", "/api/login", {"username": user, "password": pw})
+        if s == 200:
+            self.csrf = d["csrf"]
+        return s, d
+
+
+class ServerMixin(TempDataMixin):
+    def setUp(self):
+        super().setUp()
+        from app import server
+        self.httpd = server.make_server("127.0.0.1", 0)  # slumpad port, aldrig fast testport
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.c = Client(self.base)
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        super().tearDown()
+
+
+__all__ = ["TempDataMixin", "ServerMixin", "Client", "kr", "XLSX", "PASSWORD", "unittest"]

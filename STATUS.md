@@ -1,0 +1,4 @@
+# KronSynq 0.1.0-dev
+Utvecklingsgren dev från 53d2ce4. Main och stabil publicering väntar på användarens godkännande.
+Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ursprungliga prov. Claude Code skrev 74 regressionstester. Sju brister från basen rättades. Vid granskningen av integrerad kod identifierades ytterligare fyra fall kring kort, avtal, import och reservkurs. Alla har fått rättningar och tester. Lokal helkörning med Chromium gav 127 godkända prov utan undantag. Fiktiv arbetsbok, ändrad Excel-cell, återställning och beständig lagring efter containerbyte provade på Debian. GUI-rapport finns utanför Git.
+Nästa kontroll är Actions, registeråtkomst och installation av verifierad revision. Se README för avgränsningar. Fysisk mobil, privat arbetsbok, skarpa aviseringar, extern kurstjänst och listning i Unraid Apps återstår.

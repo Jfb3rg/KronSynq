@@ -1,0 +1,2 @@
+# Körberoende (allt annat är Python 3.11+ standardbibliotek)
+openpyxl==3.1.5

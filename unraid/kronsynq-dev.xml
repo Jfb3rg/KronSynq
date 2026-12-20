@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>kronsynq-dev</Name>
+  <Repository>ghcr.io/jfb3rg/kronsynq:dev</Repository>
+  <Registry>https://github.com/Jfb3rg/KronSynq/pkgs/container/kronsynq</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Overview>Svensk månadsbudget med lokal lagring. Utvecklingsversion.</Overview>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Jfb3rg/KronSynq/dev/static/icon.svg</Icon>
+  <ExtraParams>--cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
+  <Config Name="Webbport" Target="8080" Default="8315" Mode="tcp" Type="Port" Display="always" Required="true">8315</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/kronsynq-dev" Mode="rw" Type="Path" Display="always" Required="true">/mnt/user/appdata/kronsynq-dev</Config>
+  <Config Name="Tidszon" Target="TZ" Default="Europe/Stockholm" Type="Variable" Display="advanced">Europe/Stockholm</Config>
+</Container>

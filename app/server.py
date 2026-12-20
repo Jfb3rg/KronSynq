@@ -1,0 +1,1252 @@
+"""KronSynq – webbserver (stdlib) med JSON-API och statiska filer."""
+import datetime as dt
+import json
+import mimetypes
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import traceback
+import urllib.parse
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import planning, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
+
+STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
+MAX_JSON = 1024 * 1024
+MAX_UPLOAD = 20 * 1024 * 1024
+IMPORT_TTL = 1800
+_imports = {}
+_imports_lock = threading.Lock()
+AUTO_FX_FETCHER = None  # sätts i tester; annars urllib (endast om användaren aktiverat)
+
+
+class ApiError(Exception):
+    def __init__(self, status, msg, extra=None):
+        super().__init__(msg)
+        self.status, self.msg, self.extra = status, msg, extra or {}
+
+
+class Raw:
+    def __init__(self, body, ctype, filename=None, status=200):
+        self.body, self.ctype, self.filename, self.status = body, ctype, filename, status
+
+
+ROUTES = []
+
+
+def route(method, pattern, auth=True):
+    def deco(fn):
+        ROUTES.append((method, re.compile("^" + pattern + "$"), fn, auth))
+        return fn
+    return deco
+
+
+# ---------- validering ----------
+
+def v_int(v, name, lo=-10**14, hi=10**14, null=False):
+    if v is None and null:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ApiError(400, f"{name} måste vara ett heltal (ören)")
+    if not lo <= v <= hi:
+        raise ApiError(400, f"{name} är utanför tillåtet intervall")
+    return v
+
+
+def v_str(v, name, maxlen=200, null=False):
+    if v is None:
+        if null:
+            return None
+        v = ""
+    if not isinstance(v, str):
+        raise ApiError(400, f"{name} måste vara text")
+    v = v.strip()
+    if len(v) > maxlen:
+        raise ApiError(400, f"{name} är för lång")
+    return v
+
+
+def v_date(v, name, null=True):
+    if v in (None, ""):
+        if null:
+            return None
+        raise ApiError(400, f"{name} saknas")
+    try:
+        return dt.date.fromisoformat(str(v)).isoformat()
+    except ValueError:
+        raise ApiError(400, f"{name} måste vara ett datum ÅÅÅÅ-MM-DD")
+
+
+def v_ym(y, m):
+    try:
+        y, m = int(y), int(m)
+    except (TypeError, ValueError):
+        raise ApiError(400, "Ogiltig månad")
+    if not (1900 <= y <= 2200 and 1 <= m <= 12):
+        raise ApiError(400, "Ogiltig månad")
+    return y, m
+
+
+ITEM_FIELDS = {
+    "kind": lambda v: v if v in calc.ALL_KINDS else (_ for _ in ()).throw(ApiError(400, "Ogiltig posttyp")),
+    "label": lambda v: v_str(v, "Benämning", 120),
+    "category": lambda v: v_str(v, "Kategori", 60),
+    "budget": lambda v: v_int(v, "Budget"),
+    "actual": lambda v: v_int(v, "Utfall", null=True),
+    "paid": lambda v: 1 if v else 0,
+    "due_date": lambda v: v_date(v, "Förfallodatum"),
+    "pay_day": lambda v: None if v in (None, "") else v_int(v, "Utbetalningsdag", 1, 31),
+    "method": lambda v: v if v in calc.METHODS else (_ for _ in ()).throw(ApiError(400, "Ogiltigt betalningssätt")),
+    "note": lambda v: v_str(v, "Anteckning", 1000),
+    "recurring": lambda v: 1 if v else 0,
+    "marker": lambda v: v_str(v, "Symbol", 10),
+    "account_id": lambda v: v_int(v, "Konto", 1, 10**9, null=True),
+    "debt_id": lambda v: v_int(v, "Skuld", 1, 10**9, null=True),
+    "amort": lambda v: v_int(v, "Amortering", 0, null=True),
+    "interest": lambda v: v_int(v, "Ränta", 0, null=True),
+    "ack": lambda v: 1 if v else 0,
+    "sort": lambda v: v_int(v, "Sortering", -10**6, 10**6),
+}
+
+
+def clean(fields, data):
+    out = {}
+    for k, v in data.items():
+        if k in fields:
+            out[k] = fields[k](v)
+    return out
+
+
+# ---------- auth ----------
+
+@route("GET", "/api/health", auth=False)
+def health(req):
+    return {"ok": True}
+
+
+@route("GET", "/api/state", auth=False)
+def state(req):
+    n = req.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    s = req.session
+    return {"needs_setup": n == 0, "logged_in": bool(s), "username": s["username"] if s else None,
+            "csrf": s["csrf"] if s else None}
+
+
+@route("POST", "/api/setup", auth=False)
+def setup(req):
+    d = req.json()
+    user = v_str(d.get("username"), "Användarnamn", 60)
+    pw = d.get("password") or ""
+    if not re.fullmatch(r"[\w.@-]{3,60}", user):
+        raise ApiError(400, "Användarnamnet ska vara 3–60 tecken (bokstäver, siffror, . _ @ -).")
+    err = security.validate_new_password(pw, user)
+    if err:
+        raise ApiError(400, err)
+    h = security.hash_password(pw)
+    with db.tx(req.conn):
+        if req.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            raise ApiError(409, "Kontot är redan skapat.")
+        uid = req.conn.execute("INSERT INTO users(username, pw_hash) VALUES(?,?)", (user, h)).lastrowid
+        token, csrf = security.create_session(req.conn, uid)
+        db.audit(req.conn, "setup", user)
+    req.set_cookie(token)
+    return {"ok": True, "csrf": csrf, "username": user}
+
+
+@route("POST", "/api/login", auth=False)
+def login(req):
+    ip = req.client_address[0]
+    wait = security.login_delay(ip)
+    if wait:
+        raise ApiError(429, f"För många försök. Vänta {wait} sekunder.")
+    d = req.json()
+    user = str(d.get("username") or "")[:60]
+    pw = str(d.get("password") or "")[:256]
+    r = req.conn.execute("SELECT * FROM users WHERE username=?", (user,)).fetchone()
+    if not r or not security.verify_password(pw, r["pw_hash"]):
+        security.register_failure(ip)
+        raise ApiError(401, "Fel användarnamn eller lösenord.")
+    security.register_success(ip)
+    with db.tx(req.conn):
+        token, csrf = security.create_session(req.conn, r["id"])
+    req.set_cookie(token)
+    return {"ok": True, "csrf": csrf, "username": r["username"]}
+
+
+@route("POST", "/api/logout")
+def logout(req):
+    with db.tx(req.conn):
+        security.delete_session(req.conn, req.token)
+    req.set_cookie("", clear=True)
+    return {"ok": True}
+
+
+@route("POST", "/api/password")
+def change_password(req):
+    d = req.json()
+    r = req.conn.execute("SELECT * FROM users WHERE id=?", (req.session["user_id"],)).fetchone()
+    if not security.verify_password(str(d.get("current") or ""), r["pw_hash"]):
+        raise ApiError(403, "Nuvarande lösenord är fel.")
+    err = security.validate_new_password(d.get("new") or "", r["username"])
+    if err:
+        raise ApiError(400, err)
+    with db.tx(req.conn):
+        req.conn.execute("UPDATE users SET pw_hash=? WHERE id=?", (security.hash_password(d["new"]), r["id"]))
+        req.conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
+                         (r["id"], security._th(req.token)))
+    return {"ok": True}
+
+
+def require_password(req, pw):
+    r = req.conn.execute("SELECT pw_hash FROM users WHERE id=?", (req.session["user_id"],)).fetchone()
+    if not security.verify_password(str(pw or ""), r["pw_hash"]):
+        raise ApiError(403, "Lösenordet är fel.")
+
+
+# ---------- månader & poster ----------
+
+@route("GET", "/api/years")
+def years(req):
+    ys = [r[0] for r in req.conn.execute("SELECT DISTINCT year FROM months ORDER BY year")]
+    return {"years": ys, "today": dt.date.today().isoformat()}
+
+
+@route("GET", "/api/months")
+def months_list(req):
+    out = [dict(r) for r in req.conn.execute(
+        "SELECT mo.year, mo.month, COUNT(i.id) items FROM months mo LEFT JOIN items i ON i.month_id=mo.id "
+        "GROUP BY mo.id ORDER BY mo.year, mo.month")]
+    return {"months": out}
+
+
+def month_payload(conn, y, m):
+    mo, items, s = calc.month_summary(conn, y, m)
+    accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts WHERE archived=0 ORDER BY kind, id")]
+    debts = [dict(r) for r in conn.execute("SELECT id, name, kind FROM debts WHERE archived=0 ORDER BY id")]
+    ym = y * 12 + m - 1
+    prev_y, prev_m = divmod(ym - 1, 12)
+    next_y, next_m = divmod(ym + 1, 12)
+    exists = {(r[0], r[1]) for r in conn.execute("SELECT year, month FROM months")}
+    latest_before = conn.execute("SELECT year, month FROM months WHERE year*12+month-1 < ? "
+                                 "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
+    for i in items:
+        i["eff"] = calc.eff(i)
+    return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
+            "accounts": accounts, "debts": debts,
+            "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
+            "available": sorted(exists),
+            "prev": {"year": prev_y, "month": prev_m + 1, "exists": (prev_y, prev_m + 1) in exists},
+            "next": {"year": next_y, "month": next_m + 1, "exists": (next_y, next_m + 1) in exists},
+            "copy_source": dict(latest_before) if latest_before else None,
+            "kinds": calc.KIND_LABEL, "methods": calc.METHODS}
+
+
+@route("GET", r"/api/month/(\d{4})/(\d{1,2})")
+def get_month(req, y, m):
+    y, m = v_ym(y, m)
+    return month_payload(req.conn, y, m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/(preview|apply|undo)")
+def plan_month(req, y, m, action):
+    dst = v_ym(y, m)
+    d = req.json()
+    try:
+        with db.tx(req.conn):
+            if action == "undo":
+                planning.undo(req.conn, dst)
+            else:
+                src = None if d.get("mode") == "empty" else v_ym(d.get("year"), d.get("month"))
+                plan = planning.preview(req.conn, src, dst, d.get("mode"), d.get("selected"), d.get("once"))
+                if action == "preview":
+                    return plan
+                if d.get("revision") != plan["revision"]:
+                    raise ApiError(409, "Underlaget ändrades. Granska igen.")
+                planning.apply(req.conn, plan)
+            db.audit(req.conn, "month_" + action, dst)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
+    return month_payload(req.conn, *dst)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})")
+def create_month(req, y, m):
+    y, m = v_ym(y, m)
+    d = req.json()
+    with db.tx(req.conn):
+        if d.get("copy_from"):
+            sy, sm = v_ym(d["copy_from"].get("year"), d["copy_from"].get("month"))
+            res = calc.copy_month(req.conn, (sy, sm), (y, m))
+        else:
+            mid, created = db.get_or_create_month(req.conn, y, m)
+            added = calc.sync_subscriptions(req.conn, y, m)
+            res = {"month_id": mid, "created": created, "added": added}
+        db.audit(req.conn, "month_create", f"{y}-{m} {res}")
+    out = month_payload(req.conn, y, m)
+    out["result"] = res
+    return out
+
+
+@route("PATCH", r"/api/month/(\d{4})/(\d{1,2})")
+def patch_month(req, y, m):
+    y, m = v_ym(y, m)
+    d = req.json()
+    f = {}
+    if "gross" in d:
+        f["gross"] = v_int(d["gross"], "Bruttolön", 0)
+    if "living_budget" in d:
+        f["living_budget"] = v_int(d["living_budget"], "Levnadsbudget", 0)
+    if "note" in d:
+        f["note"] = v_str(d["note"], "Anteckning", 2000)
+    if not f:
+        raise ApiError(400, "Inget att uppdatera")
+    with db.tx(req.conn):
+        mid, _ = db.get_or_create_month(req.conn, y, m)
+        req.conn.execute(f"UPDATE months SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), mid])
+    return month_payload(req.conn, y, m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/sync-subs")
+def sync_subs(req, y, m):
+    y, m = v_ym(y, m)
+    with db.tx(req.conn):
+        n = calc.sync_subscriptions(req.conn, y, m)
+    out = month_payload(req.conn, y, m)
+    out["result"] = {"added": n}
+    return out
+
+
+@route("DELETE", r"/api/month/(\d{4})/(\d{1,2})")
+def delete_month(req, y, m):
+    y, m = v_ym(y, m)
+    require_password(req, req.json().get("password"))
+    with db.tx(req.conn):
+        req.conn.execute("DELETE FROM months WHERE year=? AND month=?", (y, m))
+        req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key((y,m)),))
+        db.audit(req.conn, "month_delete", f"{y}-{m}")
+    return {"ok": True}
+
+
+def _fix_debt_budget(f, current=None):
+    cur = dict(current or {})
+    cur.update(f)
+    if cur.get("kind") == "debt_payment" and (("amort" in f) or ("interest" in f)) and \
+            (cur.get("amort") is not None or cur.get("interest") is not None):
+        f["budget"] = calc.debt_payment_amount(cur.get("amort"), cur.get("interest"))
+    return f
+
+
+@route("POST", "/api/items")
+def add_item(req):
+    d = req.json()
+    y, m = v_ym(d.get("year"), d.get("month"))
+    f = clean(ITEM_FIELDS, d)
+    f.setdefault("kind", "bill")
+    f.setdefault("label", "")
+    if not f["label"]:
+        f["label"] = calc.KIND_LABEL[f["kind"]]
+    if f["kind"] in ("reserve_payment", "card_invoice"):
+        f.setdefault("recurring", 0)
+    if f["kind"] in ("reserve_alloc", "reserve_payment") and not f.get("account_id"):
+        f["account_id"] = db.reserve_id(req.conn, "tax")
+    _fix_debt_budget(f)
+    with db.tx(req.conn):
+        mid, _ = db.get_or_create_month(req.conn, y, m)
+        f["month_id"] = mid
+        f["series_key"] = db.new_series()
+        f.setdefault("sort", (req.conn.execute("SELECT COALESCE(MAX(sort),0)+1 FROM items WHERE month_id=?",
+                                               (mid,)).fetchone()[0]))
+        cur = req.conn.execute(f"INSERT INTO items({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
+                               list(f.values()))
+        iid = cur.lastrowid
+    out = month_payload(req.conn, y, m)
+    out["item_id"] = iid
+    return out
+
+
+def _item_month(conn, iid):
+    r = conn.execute("SELECT i.*, mo.year, mo.month FROM items i JOIN months mo ON mo.id=i.month_id WHERE i.id=?",
+                     (iid,)).fetchone()
+    if not r:
+        raise ApiError(404, "Posten finns inte")
+    return dict(r)
+
+
+@route("PATCH", r"/api/items/(\d+)")
+def patch_item(req, iid):
+    it = _item_month(req.conn, int(iid))
+    f = clean(ITEM_FIELDS, req.json())
+    if not f:
+        raise ApiError(400, "Inget att uppdatera")
+    if "due_date" in f and f["due_date"] != it["due_date"]:
+        f["anchor_day"] = None
+    _fix_debt_budget(f, it)
+    with db.tx(req.conn):
+        req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
+    return month_payload(req.conn, it["year"], it["month"])
+
+
+@route("DELETE", r"/api/items/(\d+)")
+def delete_item(req, iid):
+    it = _item_month(req.conn, int(iid))
+    with db.tx(req.conn):
+        req.conn.execute("DELETE FROM items WHERE id=?", (it["id"],))
+    return month_payload(req.conn, it["year"], it["month"])
+
+
+@route("POST", r"/api/items/(\d+)/cover-shortage")
+def cover_shortage(req, iid):
+    """Täck underskott i reserven genom en extra avsättning (belastar disponibelt en gång)."""
+    it = _item_month(req.conn, int(iid))
+    if it["kind"] != "reserve_payment" or not it["account_id"]:
+        raise ApiError(400, "Posten är ingen betalning ur reserv")
+    led = calc.account_ledger(req.conn, it["account_id"], (it["year"], it["month"]))
+    row = next((r for r in led["rows"] if (r["year"], r["month"]) == (it["year"], it["month"])), None)
+    if not row or row["closing"] is None or row["closing"] >= 0:
+        raise ApiError(400, "Det finns inget känt underskott att täcka")
+    with db.tx(req.conn):
+        req.conn.execute("INSERT INTO items(month_id, kind, label, budget, account_id, recurring, series_key, note) "
+                         "VALUES(?,?,?,?,?,0,?,?)", (it["month_id"], "reserve_alloc", "Täckning av underskott",
+                                                     -row["closing"], it["account_id"], db.new_series(),
+                                                     f"Underskott vid {it['label']}"))
+        req.conn.execute("UPDATE items SET ack=1 WHERE id=?", (it["id"],))
+    return month_payload(req.conn, it["year"], it["month"])
+
+
+# ---------- år ----------
+
+@route("GET", r"/api/year/(\d{4})")
+def year_view(req, y):
+    y = int(y)
+    out = calc.year_summary(req.conn, y)
+    out["forecast"] = planning.forecast(req.conn, y)
+    cmp_ = req.query.get("compare")
+    if cmp_ and re.fullmatch(r"\d{4}", cmp_):
+        out["compare"] = calc.year_summary(req.conn, int(cmp_))
+    return out
+
+
+@route("GET", r"/api/year/(\d{4})/drill")
+def year_drill(req, y):
+    month = req.query.get("month")
+    try:
+        items = calc.drill(req.conn, int(y), req.query.get("metric", ""), int(month) if month else None)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    for i in items:
+        i["eff"] = calc.eff(i)
+    return {"items": items, "total": sum(i["eff"] for i in items)}
+
+
+# ---------- konton, reserver, skulder ----------
+
+ACCOUNT_FIELDS = {
+    "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
+    "kind": lambda v: v if v in ("bank", "savings", "child_savings", "reserve") else (_ for _ in ()).throw(ApiError(400, "Ogiltig kontotyp")),
+    "purpose": lambda v: v if v in ("", "transport", "tax", "other") else (_ for _ in ()).throw(ApiError(400, "Ogiltigt syfte")),
+    "owner": lambda v: v_str(v, "Ägare", 60),
+    "opening": lambda v: v_int(v, "Ingångssaldo", null=True),
+    "opening_year": lambda v: None if v in (None, "") else v_int(v, "År", 1900, 2200),
+    "opening_month": lambda v: None if v in (None, "") else v_int(v, "Månad", 1, 12),
+    "goal": lambda v: v_int(v, "Sparmål", 0, null=True),
+    "goal_date": lambda v: v_date(v, "Måldatum"),
+    "note": lambda v: v_str(v, "Anteckning", 500),
+    "archived": lambda v: 1 if v else 0,
+}
+
+
+@route("GET", "/api/accounts")
+def accounts(req):
+    out = []
+    for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
+        led = calc.account_ledger(req.conn, a["id"])
+        out.append({**dict(a), "balance": led["balance"], "movement": led["movement"], "ledger": led["rows"]})
+    debts = []
+    for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
+        led = calc.debt_ledger(req.conn, d["id"])
+        debts.append({**dict(d), "balance": led["balance"], "ledger": led["rows"]})
+    return {"accounts": out, "debts": debts}
+
+
+@route("POST", "/api/accounts")
+def add_account(req):
+    f = clean(ACCOUNT_FIELDS, req.json())
+    if not f.get("name") or not f.get("kind"):
+        raise ApiError(400, "Namn och typ krävs")
+    with db.tx(req.conn):
+        req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
+    return accounts(req)
+
+
+@route("PATCH", r"/api/accounts/(\d+)")
+def patch_account(req, aid):
+    f = clean(ACCOUNT_FIELDS, req.json())
+    if not f:
+        raise ApiError(400, "Inget att uppdatera")
+    with db.tx(req.conn):
+        if not req.conn.execute("SELECT 1 FROM accounts WHERE id=?", (int(aid),)).fetchone():
+            raise ApiError(404, "Kontot finns inte")
+        req.conn.execute(f"UPDATE accounts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(aid)])
+    return accounts(req)
+
+
+@route("DELETE", r"/api/accounts/(\d+)")
+def delete_account(req, aid):
+    with db.tx(req.conn):
+        used = req.conn.execute("SELECT COUNT(*) FROM items WHERE account_id=?", (int(aid),)).fetchone()[0]
+        if used:
+            req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
+        else:
+            req.conn.execute("DELETE FROM accounts WHERE id=?", (int(aid),))
+    return accounts(req)
+
+
+DEBT_FIELDS = {
+    "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
+    "kind": lambda v: v if v in ("loan", "credit", "internal") else (_ for _ in ()).throw(ApiError(400, "Ogiltig skuldtyp")),
+    "lender": lambda v: v_str(v, "Långivare", 80),
+    "rate_bp": lambda v: v_int(v, "Ränta", 0, 100000),
+    "opening": lambda v: v_int(v, "Ingående skuld", null=True),
+    "opening_year": lambda v: None if v in (None, "") else v_int(v, "År", 1900, 2200),
+    "opening_month": lambda v: None if v in (None, "") else v_int(v, "Månad", 1, 12),
+    "note": lambda v: v_str(v, "Anteckning", 500),
+    "archived": lambda v: 1 if v else 0,
+}
+
+
+@route("POST", "/api/debts")
+def add_debt(req):
+    f = clean(DEBT_FIELDS, req.json())
+    if not f.get("name"):
+        raise ApiError(400, "Namn krävs")
+    with db.tx(req.conn):
+        req.conn.execute(f"INSERT INTO debts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
+    return accounts(req)
+
+
+@route("PATCH", r"/api/debts/(\d+)")
+def patch_debt(req, did):
+    f = clean(DEBT_FIELDS, req.json())
+    if not f:
+        raise ApiError(400, "Inget att uppdatera")
+    with db.tx(req.conn):
+        req.conn.execute(f"UPDATE debts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(did)])
+    return accounts(req)
+
+
+@route("DELETE", r"/api/debts/(\d+)")
+def delete_debt(req, did):
+    with db.tx(req.conn):
+        req.conn.execute("UPDATE debts SET archived=1 WHERE id=?", (int(did),))
+    return accounts(req)
+
+
+@route("POST", r"/api/debts/(\d+)/balances")
+def debt_balance(req, did):
+    d = req.json()
+    y, m = v_ym(d.get("year"), d.get("month"))
+    with db.tx(req.conn):
+        if d.get("balance") is None:
+            req.conn.execute("DELETE FROM debt_balances WHERE debt_id=? AND year=? AND month=?", (int(did), y, m))
+        else:
+            req.conn.execute("INSERT INTO debt_balances(debt_id, year, month, balance) VALUES(?,?,?,?) "
+                             "ON CONFLICT(debt_id, year, month) DO UPDATE SET balance=excluded.balance",
+                             (int(did), y, m, v_int(d["balance"], "Saldo")))
+    return accounts(req)
+
+
+# ---------- abonnemang & valuta ----------
+
+SUB_FIELDS = {
+    "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
+    "category": lambda v: v_str(v, "Kategori", 60),
+    "cycle": lambda v: v if v in subs.CYCLES else (_ for _ in ()).throw(ApiError(400, "Ogiltig period")),
+    "start_date": lambda v: v_date(v, "Startdatum", null=False),
+    "end_date": lambda v: v_date(v, "Slutdatum"),
+    "cancelled_on": lambda v: v_date(v, "Uppsagd"),
+    "notice_days": lambda v: v_int(v or 0, "Uppsägningstid", 0, 400),
+    "method": lambda v: v if v in calc.METHODS else (_ for _ in ()).throw(ApiError(400, "Ogiltigt betalningssätt")),
+    "note": lambda v: v_str(v, "Anteckning", 500),
+    "kind": lambda v: v if v in ("card_sub", "bill", "autogiro") else (_ for _ in ()).throw(ApiError(400, "Ogiltig typ")),
+}
+
+
+def _currency(v):
+    if v not in subs.CURRENCIES:
+        raise ApiError(400, "Valuta måste vara SEK, EUR, USD eller GBP")
+    return v
+
+
+@route("GET", "/api/subscriptions")
+def list_subs(req):
+    today = dt.date.fromisoformat(req.query["today"]) if re.fullmatch(r"\d{4}-\d\d-\d\d", req.query.get("today", "")) else dt.date.today()
+    out = []
+    for s in req.conn.execute("SELECT * FROM subscriptions ORDER BY name"):
+        s = dict(s)
+        prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (s["id"],))]
+        p = subs.price_at(prices, today) if prices else None
+        s["prices"] = prices
+        s["current"] = p
+        if p:
+            try:
+                rate, _rid, src = subs.rate_for(req.conn, p["currency"], today)
+                s["current_sek"] = subs.convert(p["amount"], rate)
+                s["rate_source"] = src
+            except ValueError:
+                s["current_sek"] = None
+            s["monthly_comparable"] = subs.comparable_monthly(s["cycle"], s["current_sek"] or 0) if s["current_sek"] is not None else None
+        nxt = subs.next_charge(s, today)
+        s["next_charge"] = nxt.isoformat() if nxt else None
+        dl = subs.cancel_deadline(s, today)
+        s["cancel_deadline"] = dl.isoformat() if dl else None
+        s["active"] = not (s["end_date"] and s["end_date"] < today.isoformat())
+        out.append(s)
+    total_monthly = sum(s.get("monthly_comparable") or 0 for s in out if s["active"])
+    return {"subscriptions": out, "monthly_comparable_total": total_monthly, "today": today.isoformat()}
+
+
+@route("POST", "/api/subscriptions")
+def add_sub(req):
+    d = req.json()
+    f = clean(SUB_FIELDS, d)
+    for k in ("name", "cycle", "start_date"):
+        if not f.get(k):
+            raise ApiError(400, "Namn, period och startdatum krävs")
+    amount = v_int(d.get("amount"), "Pris", 0)
+    cur = _currency(d.get("currency", "SEK"))
+    with db.tx(req.conn):
+        sid = req.conn.execute(f"INSERT INTO subscriptions({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
+                               list(f.values())).lastrowid
+        req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?)",
+                         (sid, f["start_date"], amount, cur))
+    return list_subs(req)
+
+
+@route("PATCH", r"/api/subscriptions/(\d+)")
+def patch_sub(req, sid):
+    f = clean(SUB_FIELDS, req.json())
+    if not f:
+        raise ApiError(400, "Inget att uppdatera")
+    with db.tx(req.conn):
+        req.conn.execute(f"UPDATE subscriptions SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(sid)])
+    return list_subs(req)
+
+
+@route("DELETE", r"/api/subscriptions/(\d+)")
+def delete_sub(req, sid):
+    with db.tx(req.conn):
+        req.conn.execute("DELETE FROM subscriptions WHERE id=?", (int(sid),))
+    return list_subs(req)
+
+
+@route("POST", r"/api/subscriptions/(\d+)/prices")
+def add_price(req, sid):
+    """Prisändring från ett datum. Redan bokförda månadsposter påverkas inte."""
+    d = req.json()
+    vf = v_date(d.get("valid_from"), "Gäller från", null=False)
+    amount = v_int(d.get("amount"), "Pris", 0)
+    cur = _currency(d.get("currency", "SEK"))
+    with db.tx(req.conn):
+        req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?) "
+                         "ON CONFLICT(sub_id, valid_from) DO UPDATE SET amount=excluded.amount, currency=excluded.currency",
+                         (int(sid), vf, amount, cur))
+    return list_subs(req)
+
+
+@route("DELETE", r"/api/sub-prices/(\d+)")
+def delete_price(req, pid):
+    with db.tx(req.conn):
+        r = req.conn.execute("SELECT sub_id FROM sub_prices WHERE id=?", (int(pid),)).fetchone()
+        if r and req.conn.execute("SELECT COUNT(*) FROM sub_prices WHERE sub_id=?", (r["sub_id"],)).fetchone()[0] <= 1:
+            raise ApiError(400, "Abonnemanget måste ha minst ett pris")
+        req.conn.execute("DELETE FROM sub_prices WHERE id=?", (int(pid),))
+    return list_subs(req)
+
+
+@route("GET", "/api/subscriptions/calendar")
+def sub_calendar(req):
+    start = dt.date.fromisoformat(req.query["from"]) if re.fullmatch(r"\d{4}-\d\d-\d\d", req.query.get("from", "")) \
+        else dt.date.today().replace(day=1)
+    n = max(1, min(24, int(req.query.get("months", "12") or 12)))
+    end = subs.add_months(start, n) - dt.timedelta(days=1)
+    events = []
+    for s in req.conn.execute("SELECT * FROM subscriptions"):
+        s = dict(s)
+        prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=?", (s["id"],))]
+        for d in subs.charge_dates(s, start, end):
+            p = subs.price_at(prices, d)
+            try:
+                rate, _r, src = subs.rate_for(req.conn, p["currency"], d)
+                sek = subs.convert(p["amount"], rate)
+            except ValueError:
+                sek, src = None, "saknas"
+            events.append({"date": d.isoformat(), "type": "charge", "sub_id": s["id"], "name": s["name"],
+                           "amount": p["amount"], "currency": p["currency"], "sek": sek, "rate_source": src,
+                           "cycle": s["cycle"]})
+        if s["cycle"] not in ("once", "lifetime") and s["notice_days"] and not s["cancelled_on"]:
+            for d in subs.charge_dates(s, start, end + dt.timedelta(days=s["notice_days"])):
+                dl = d - dt.timedelta(days=s["notice_days"])
+                if start <= dl <= end:
+                    events.append({"date": dl.isoformat(), "type": "cancel_deadline", "sub_id": s["id"],
+                                   "name": s["name"]})
+        if s["end_date"] and start.isoformat() <= s["end_date"] <= end.isoformat():
+            events.append({"date": s["end_date"], "type": "ends", "sub_id": s["id"], "name": s["name"]})
+    events.sort(key=lambda e: (e["date"], e["name"]))
+    return {"from": start.isoformat(), "to": end.isoformat(), "events": events}
+
+
+@route("GET", "/api/fx")
+def fx_list(req):
+    rates = [dict(r) for r in req.conn.execute("SELECT * FROM fx_rates ORDER BY currency, date DESC")]
+    fb = {c: int(db.get_setting(req.conn, f"fx_fallback_{c}", "0") or 0) for c in ("EUR", "USD", "GBP")}
+    return {"rates": rates, "fallback": fb, "auto_enabled": db.get_setting(req.conn, "fx_auto_enabled") == "1",
+            "auto_url": db.get_setting(req.conn, "fx_auto_url", "")}
+
+
+@route("POST", "/api/fx")
+def fx_add(req):
+    d = req.json()
+    cur = _currency(d.get("currency"))
+    if cur == "SEK":
+        raise ApiError(400, "SEK har alltid kurs 1")
+    date = v_date(d.get("date"), "Datum", null=False)
+    rate = v_int(d.get("rate_micro"), "Kurs", 1, 10**10)
+    with db.tx(req.conn):
+        ex = req.conn.execute("SELECT * FROM fx_rates WHERE currency=? AND date=?", (cur, date)).fetchone()
+        if ex and ex["locked"]:
+            raise ApiError(409, "Kursen är låst eftersom den använts i historiska poster")
+        req.conn.execute("INSERT INTO fx_rates(currency, date, rate_micro, source) VALUES(?,?,?, 'manual') "
+                         "ON CONFLICT(currency, date) DO UPDATE SET rate_micro=excluded.rate_micro, source='manual'",
+                         (cur, date, rate))
+    return fx_list(req)
+
+
+@route("DELETE", r"/api/fx/(\d+)")
+def fx_delete(req, rid):
+    with db.tx(req.conn):
+        r = req.conn.execute("SELECT locked FROM fx_rates WHERE id=?", (int(rid),)).fetchone()
+        if r and r["locked"]:
+            raise ApiError(409, "Kursen är låst eftersom den använts i historiska poster")
+        req.conn.execute("DELETE FROM fx_rates WHERE id=?", (int(rid),))
+    return fx_list(req)
+
+
+@route("POST", "/api/fx/auto")
+def fx_auto(req):
+    """Automatisk kursuppdatering – körs bara om användaren aktiverat den och angett en adress."""
+    if db.get_setting(req.conn, "fx_auto_enabled") != "1":
+        raise ApiError(400, "Automatisk uppdatering är avstängd i inställningarna.")
+    url = db.get_setting(req.conn, "fx_auto_url", "")
+    if not re.match(r"^https://", url or ""):
+        raise ApiError(400, "Ange en https-adress till kurstjänsten.")
+    fetch = AUTO_FX_FETCHER or _fetch_json
+    try:
+        payload = fetch(url)
+        date, rates = subs.parse_auto_rates(payload)
+        date = v_date(date or dt.date.today().isoformat(), "Datum", null=False)
+    except ApiError:
+        raise
+    except Exception as e:
+        raise ApiError(502, f"Kunde inte hämta kurser ({type(e).__name__}). Reservkursen används.")
+    n = 0
+    with db.tx(req.conn):
+        for cur, rate in rates.items():
+            ex = req.conn.execute("SELECT locked FROM fx_rates WHERE currency=? AND date=?", (cur, date)).fetchone()
+            if ex and ex["locked"]:
+                continue
+            req.conn.execute("INSERT INTO fx_rates(currency, date, rate_micro, source) VALUES(?,?,?,'auto') "
+                             "ON CONFLICT(currency, date) DO UPDATE SET rate_micro=excluded.rate_micro, source='auto'",
+                             (cur, date, rate))
+            n += 1
+    out = fx_list(req)
+    out["updated"] = n
+    return out
+
+
+def _fetch_json(url):
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=10) as r:  # noqa: S310 (endast https, valt av användaren)
+        return json.loads(r.read(1_000_000))
+
+
+# ---------- inställningar & aviseringar ----------
+
+SETTING_KEYS = {
+    "fx_fallback_EUR": lambda v: str(v_int(int(v), "Reservkurs EUR", 1, 10**10)),
+    "fx_fallback_USD": lambda v: str(v_int(int(v), "Reservkurs USD", 1, 10**10)),
+    "fx_fallback_GBP": lambda v: str(v_int(int(v), "Reservkurs GBP", 1, 10**10)),
+    "fx_auto_enabled": lambda v: "1" if v in (True, "1", 1) else "0",
+    "fx_auto_url": lambda v: v_str(v, "Adress", 300),
+    "weeks_per_month": lambda v: str(v_int(int(v), "Veckor", 1, 6)),
+    "notify_ha_enabled": lambda v: "1" if v in (True, "1", 1) else "0",
+    "notify_ha_url": lambda v: v_str(v, "Home Assistant-adress", 300),
+    "notify_ha_entity": lambda v: v_str(v, "Notify-tjänst", 100),
+    "notify_tg_enabled": lambda v: "1" if v in (True, "1", 1) else "0",
+    "notify_tg_chat": lambda v: v_str(v, "Chat-id", 60),
+    "notify_days_before": lambda v: str(v_int(int(v), "Dagar", 0, 60)),
+}
+
+
+@route("GET", "/api/settings")
+def get_settings(req):
+    return {"settings": {r["key"]: r["value"] for r in req.conn.execute("SELECT * FROM settings")
+                         if r["key"] in SETTING_KEYS}}
+
+
+@route("PATCH", "/api/settings")
+def patch_settings(req):
+    d = req.json()
+    try:
+        vals = {k: SETTING_KEYS[k](v) for k, v in d.items() if k in SETTING_KEYS}
+    except (TypeError, ValueError):
+        raise ApiError(400, "Ogiltigt värde")
+    with db.tx(req.conn):
+        for k, v in vals.items():
+            req.conn.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
+    return get_settings(req)
+
+
+@route("GET", "/api/notify/preview")
+def notify_preview(req):
+    today = dt.date.fromisoformat(req.query["today"]) if re.fullmatch(r"\d{4}-\d\d-\d\d", req.query.get("today", "")) else None
+    return notify.preview(req.conn, today)
+
+
+# ---------- kalkyler ----------
+
+@route("GET", "/api/calcs")
+def list_calcs(req):
+    out = []
+    for r in req.conn.execute("SELECT * FROM calcs ORDER BY type, name"):
+        r = dict(r)
+        r["params"] = json.loads(r["params"])
+        try:
+            r["preview"] = calc.calc_preview(r["type"], r["params"])
+        except ValueError as e:
+            r["preview"] = {"error": str(e)}
+        out.append(r)
+    return {"calcs": out}
+
+
+def _calc_body(d):
+    t = d.get("type")
+    if t not in ("underhall", "boende", "parkering", "fordon", "fri"):
+        raise ApiError(400, "Okänd kalkyltyp")
+    params = d.get("params") or {}
+    if not isinstance(params, dict) or len(json.dumps(params)) > 50000:
+        raise ApiError(400, "Ogiltiga parametrar")
+    try:
+        prev = calc.calc_preview(t, params)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    return t, v_str(d.get("name") or "Kalkyl", "Namn", 80), params, prev
+
+
+@route("POST", "/api/calcs/preview")
+def calc_prev(req):
+    _t, _n, _p, prev = _calc_body(req.json())
+    return prev
+
+
+@route("POST", "/api/calcs")
+def add_calc(req):
+    t, name, params, _ = _calc_body(req.json())
+    with db.tx(req.conn):
+        req.conn.execute("INSERT INTO calcs(type, name, params) VALUES(?,?,?)", (t, name, json.dumps(params)))
+    return list_calcs(req)
+
+
+@route("PATCH", r"/api/calcs/(\d+)")
+def patch_calc(req, cid):
+    t, name, params, _ = _calc_body(req.json())
+    with db.tx(req.conn):
+        req.conn.execute("UPDATE calcs SET type=?, name=?, params=?, updated=CURRENT_TIMESTAMP WHERE id=?",
+                         (t, name, json.dumps(params), int(cid)))
+    return list_calcs(req)
+
+
+@route("DELETE", r"/api/calcs/(\d+)")
+def delete_calc(req, cid):
+    with db.tx(req.conn):
+        req.conn.execute("DELETE FROM calcs WHERE id=?", (int(cid),))
+    return list_calcs(req)
+
+
+@route("POST", r"/api/calcs/(\d+)/book")
+def book_calc(req, cid):
+    """Bokför kalkylens resultat som en post i vald månad (efter förhandsgranskning)."""
+    r = req.conn.execute("SELECT * FROM calcs WHERE id=?", (int(cid),)).fetchone()
+    if not r:
+        raise ApiError(404, "Kalkylen finns inte")
+    d = req.json()
+    y, m = v_ym(d.get("year"), d.get("month"))
+    kind = d.get("kind", "bill")
+    if kind not in calc.INCOME_KINDS + calc.BILL_KINDS:
+        raise ApiError(400, "Ogiltig posttyp")
+    prev = calc.calc_preview(r["type"], json.loads(r["params"]))
+    if d.get("expected_total") is not None and d["expected_total"] != prev["total"]:
+        raise ApiError(409, "Kalkylen har ändrats sedan förhandsgranskningen. Granska igen.")
+    with db.tx(req.conn):
+        mid, _ = db.get_or_create_month(req.conn, y, m)
+        req.conn.execute("INSERT INTO items(month_id, kind, label, category, budget, note, recurring, series_key) "
+                         "VALUES(?,?,?,?,?,?,1,?)", (mid, kind, v_str(d.get("label") or r["name"], "Benämning", 120),
+                                                     "Kalkyl", prev["total"], f"Från kalkyl: {r['name']}. {prev['text']}",
+                                                     f"calc-{r['id']}"))
+    return month_payload(req.conn, y, m)
+
+
+# ---------- import / export ----------
+
+def import_revision(conn, year):
+    return xlsx_import.import_state(conn, year), xlsx_import.item_state(conn, year)
+
+
+def _purge_imports():
+    now = time.time()
+    with _imports_lock:
+        for k in [k for k, v in _imports.items() if now - v["t"] > IMPORT_TTL]:
+            del _imports[k]
+
+
+@route("POST", "/api/import/preview")
+def import_preview(req):
+    _purge_imports()
+    data = req.body_bytes(MAX_UPLOAD)
+    fname = os.path.basename(req.query.get("filename", "fil.xlsx"))[:120]
+    if not fname.lower().endswith((".xlsx", ".xlsm")):
+        raise ApiError(400, "Endast .xlsx-filer kan importeras.")
+    year = int(req.query.get("year") or dt.date.today().year)
+    if not 1900 <= year <= 2200:
+        raise ApiError(400, "Ogiltigt år")
+    mapping = None
+    if req.query.get("mapping"):
+        try:
+            mapping = json.loads(req.query["mapping"])
+        except ValueError:
+            raise ApiError(400, "Mappningen är inte giltig JSON")
+    revision = import_revision(req.conn, year)
+    try:
+        p = xlsx_import.analyze(data, year, mapping, fname, req.conn)
+    except xlsx_import.ImportFailure as e:
+        raise ApiError(400, str(e))
+    token = secrets.token_urlsafe(16)
+    with _imports_lock:
+        _imports[token] = {"t": time.time(), "preview": p, "revision":revision, "user": req.session["user_id"]}
+    out = xlsx_import.public_preview(p)
+    out["token"] = token
+    return out
+
+
+@route("POST", "/api/import/compare")
+def import_compare(req):
+    """Räkna om jämförelsen med användarens val (utan att spara)."""
+    d = req.json()
+    with _imports_lock:
+        st = _imports.get(d.get("token"))
+    if not st:
+        raise ApiError(410, "Förhandsgranskningen har gått ut. Ladda upp filen igen.")
+    p = st["preview"]
+    dec = {**{f["id"]: f["default"] for f in p["flags"]}, **(d.get("decisions") or {})}
+    xlsx_import._attach_comparison(p, dec)
+    return {"months": [{"month": m["month"], "comparison": m["comparison"], "proposal": m["proposal"]}
+                       for m in p["months"]]}
+
+
+@route("POST", "/api/import/commit")
+def import_commit(req):
+    _purge_imports()
+    d = req.json()
+    with _imports_lock:
+        st = _imports.get(d.get("token"))
+    if not st or st["user"] != req.session["user_id"]:
+        raise ApiError(410, "Förhandsgranskningen har gått ut. Ladda upp filen igen.")
+    p = st["preview"]
+    dec = d.get("decisions") or {}
+    if not isinstance(dec, dict) or any(not isinstance(v, str) for v in dec.values()):
+        raise ApiError(400, "Ogiltiga val")
+    valid = {f["id"]: {o["value"] for o in f["options"]} for f in p["flags"]}
+    for k, v in dec.items():
+        if k not in valid or (valid[k] and v not in valid[k]):
+            raise ApiError(400, f"Ogiltigt val för {k}")
+    strategies = d.get("strategies") or {}
+    if any(v not in ("skip", "merge", "replace") for v in strategies.values()):
+        raise ApiError(400, "Ogiltig strategi")
+    with db.tx(req.conn):
+        dup = req.conn.execute("SELECT id FROM import_batches WHERE file_sha256=? AND undone=0",
+                               (p["sha256"],)).fetchone()
+        if dup and not d.get("allow_duplicate"):
+            raise ApiError(409, "Samma fil är redan importerad. Ångra den tidigare importen eller bekräfta dubblett.",
+                           {"duplicate_of": dup["id"]})
+        if st["revision"] != import_revision(req.conn, p["year"]):
+            raise ApiError(409, "Underlaget ändrades efter förhandsgranskningen. Läs in filen igen.")
+        batch, summary = xlsx_import.commit(req.conn, p, dec, strategies)
+    with _imports_lock:
+        _imports.pop(d.get("token"), None)
+    return {"batch": batch, "summary": summary}
+
+
+@route("GET", "/api/imports")
+def list_imports(req):
+    out = []
+    for r in req.conn.execute("SELECT id, file_sha256, filename, year, created, undone, summary FROM import_batches ORDER BY id DESC"):
+        r = dict(r)
+        r["summary"] = json.loads(r["summary"] or "{}")
+        r["sheets"] = [x[0] for x in req.conn.execute("SELECT name FROM supplementary_sheets WHERE import_batch=?", (r["id"],))]
+        out.append(r)
+    return {"imports": out}
+
+
+@route("POST", r"/api/imports/(\d+)/undo")
+def undo_import(req, bid):
+    with db.tx(req.conn):
+        try:
+            xlsx_import.undo(req.conn, int(bid))
+        except xlsx_import.ImportFailure as e:
+            raise ApiError(400, str(e))
+    return list_imports(req)
+
+
+@route("GET", r"/api/imports/(\d+)/sheets/(.+)")
+def supp_sheet(req, bid, name):
+    name = urllib.parse.unquote(name)
+    r = req.conn.execute("SELECT cells FROM supplementary_sheets WHERE import_batch=? AND name=?", (int(bid), name)).fetchone()
+    if not r:
+        raise ApiError(404, "Bladet finns inte")
+    return {"name": name, **json.loads(r["cells"])}
+
+
+@route("GET", r"/api/export/(\d{4})\.xlsx")
+def export_xlsx(req, y):
+    data = xlsx_export.build(req.conn, int(y))
+    return Raw(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"kronsynq-{y}.xlsx")
+
+
+# ---------- säkerhetskopior ----------
+
+@route("GET", "/api/backups")
+def get_backups(req):
+    return {"backups": backup.list_backups()}
+
+
+@route("POST", "/api/backups")
+def make_backup(req):
+    name = backup.create_backup()
+    with db.tx(req.conn):
+        db.audit(req.conn, "backup", name)
+    return {"name": name, "backups": backup.list_backups()}
+
+
+@route("GET", r"/api/backups/([\w.-]+)")
+def download_backup(req, name):
+    try:
+        p = backup.backup_path(name)
+    except (ValueError, FileNotFoundError):
+        raise ApiError(404, "Säkerhetskopian finns inte")
+    with open(p, "rb") as f:
+        return Raw(f.read(), "application/vnd.sqlite3", name)
+
+
+@route("POST", r"/api/backups/([\w.-]+)/restore")
+def restore_backup(req, name):
+    require_password(req, req.json().get("password"))
+    try:
+        p = backup.backup_path(name)
+        pre = backup.restore_from_path(p)
+    except FileNotFoundError:
+        raise ApiError(404, "Säkerhetskopian finns inte")
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    req.set_cookie("", clear=True)
+    return {"ok": True, "pre_restore_backup": pre, "relogin": True}
+
+
+@route("POST", "/api/restore-upload")
+def restore_upload(req):
+    require_password(req, req.headers.get("X-Confirm-Password"))
+    data = req.body_bytes(backup.MAX_BACKUP)
+    try:
+        pre = backup.restore_from_bytes(data)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    req.set_cookie("", clear=True)
+    return {"ok": True, "pre_restore_backup": pre, "relogin": True}
+
+
+# ---------- HTTP ----------
+
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; "
+       "font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MinEkonomi"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if os.environ.get("ACCESS_LOG") == "1":
+            sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
+
+    # hjälp
+    def json(self):
+        if self._json is None:
+            raw = self.body_bytes(MAX_JSON)
+            if not raw:
+                self._json = {}
+            else:
+                try:
+                    self._json = json.loads(raw)
+                except ValueError:
+                    raise ApiError(400, "Ogiltig JSON")
+                if not isinstance(self._json, dict):
+                    raise ApiError(400, "JSON-objekt förväntas")
+        return self._json
+
+    def body_bytes(self, limit):
+        if self._body is None:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ApiError(400, "Ogiltig längd")
+            if n > limit:
+                raise ApiError(413, "För stor begäran")
+            self._body = self.rfile.read(n) if n else b""
+        return self._body
+
+    def set_cookie(self, token, clear=False):
+        secure = os.environ.get("COOKIE_SECURE") == "1" or self.headers.get("X-Forwarded-Proto") == "https"
+        c = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"
+        if secure:
+            c += "; Secure"
+        c += "; Max-Age=0" if clear else f"; Max-Age={security.SESSION_MAX}"
+        self._cookies.append(c)
+
+    def _send(self, status, body, ctype, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cache-Control", "no-store")
+        for c in self._cookies:
+            self.send_header("Set-Cookie", c)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json_out(self, status, obj):
+        self._send(status, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _static(self, path):
+        if path in ("/", "/index.html"):
+            path = "/index.html"
+        rel = os.path.normpath(path.lstrip("/"))
+        if rel.startswith("..") or os.path.isabs(rel):
+            return self._json_out(404, {"error": "Hittades inte"})
+        full = os.path.join(STATIC, rel)
+        if not os.path.isfile(full):
+            full = os.path.join(STATIC, "index.html")  # SPA
+        with open(full, "rb") as f:
+            body = f.read()
+        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
+            ctype += "; charset=utf-8"
+        self._send(200, body, ctype)
+
+    def _dispatch(self):
+        self._json, self._body, self._cookies = None, None, []
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        self.query = {k: v[-1] for k, v in urllib.parse.parse_qs(parsed.query).items()}
+        if not path.startswith("/api/"):
+            if self.command not in ("GET", "HEAD"):
+                return self._json_out(405, {"error": "Metoden stöds inte"})
+            return self._static(path)
+        conn = db.connect()
+        self.conn = conn
+        try:
+            cookies = SimpleCookie(self.headers.get("Cookie") or "")
+            self.token = cookies[COOKIE].value if COOKIE in cookies else None
+            self.session = security.get_session(conn, self.token) if self.token else None
+            for method, rx, fn, auth in ROUTES:
+                if method != self.command:
+                    continue
+                m = rx.match(path)
+                if not m:
+                    continue
+                if self.command != "GET":
+                    origin = self.headers.get("Origin")
+                    if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+                        raise ApiError(403, "Otillåten källa")
+                if auth:
+                    if not self.session:
+                        raise ApiError(401, "Inloggning krävs")
+                    if self.command != "GET" and not security.check_csrf(self.session, self.headers.get("X-CSRF-Token")):
+                        raise ApiError(403, "Ogiltig CSRF-token")
+                elif self.command != "GET" and fn not in (setup, login):
+                    pass
+                res = fn(self, *m.groups())
+                if isinstance(res, Raw):
+                    extra = {}
+                    if res.filename:
+                        extra["Content-Disposition"] = f'attachment; filename="{res.filename}"'
+                    return self._send(res.status, res.body, res.ctype, extra)
+                return self._json_out(200, res)
+            return self._json_out(404, {"error": "Hittades inte"})
+        except ApiError as e:
+            return self._json_out(e.status, {"error": e.msg, **e.extra})
+        except Exception:
+            traceback.print_exc()
+            return self._json_out(500, {"error": "Internt fel. Inga ändringar sparades."})
+        finally:
+            conn.close()
+
+    def do_GET(self):
+        self._dispatch()
+
+    def do_HEAD(self):
+        self._dispatch()
+
+    def do_POST(self):
+        self._dispatch()
+
+    def do_PATCH(self):
+        self._dispatch()
+
+    def do_DELETE(self):
+        self._dispatch()
+
+
+def make_server(host="127.0.0.1", port=8080):
+    db.init_db()
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def main():
+    os.umask(0o077)
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8080"))
+    httpd = make_server(host, port)
+    print(f"KronSynq kör på http://{host}:{httpd.server_address[1]} (data: {db.data_dir()})", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+
+
+if __name__ == "__main__":
+    main()

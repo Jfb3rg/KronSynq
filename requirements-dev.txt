@@ -1,0 +1,2 @@
+# Endast för webbläsarprov (tests/test_ui.py). Kräver även: python -m playwright install chromium
+playwright>=1.40

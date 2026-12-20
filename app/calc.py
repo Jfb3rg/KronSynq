@@ -1,0 +1,482 @@
+"""Ekonomisk kärna: månadssammanställning med formler, reserver, skulder, kassaflöde och årsvy.
+
+Alla belopp är heltal i ören. Principer:
+* Budgetvyn räknar avsättningar till reserver som kostnad (de minskar disponibelt).
+* Betalningar ur reserv och kreditkortsfakturor är verkliga betalningar i kassaflödet men belastar
+  aldrig disponibelt en gång till (kostnaden är redan budgeterad via avsättningen / de bokförda köpen).
+"""
+import datetime as dt
+
+from . import money, subs
+from .db import get_or_create_month, reserve_id
+
+INCOME_KINDS = ("net_salary", "other_income", "benefit")
+BILL_GROUPS = {
+    "fixed": ("bill", "debt_payment"),
+    "subs": ("card_sub",),
+    "autogiro": ("autogiro", "savings_transfer"),
+}
+BILL_KINDS = sum(BILL_GROUPS.values(), ())
+ALLOC_KIND = "reserve_alloc"
+CASHFLOW_ONLY = ("reserve_payment", "card_invoice")
+ALL_KINDS = INCOME_KINDS + BILL_KINDS + (ALLOC_KIND,) + CASHFLOW_ONLY
+OUTFLOW_KINDS = BILL_KINDS + CASHFLOW_ONLY
+
+KIND_LABEL = {
+    "net_salary": "Utbetald lön", "other_income": "Övrig nettoinkomst", "benefit": "Bidrag",
+    "bill": "Fast räkning", "debt_payment": "Lånebetalning", "card_sub": "Kortabonnemang",
+    "autogiro": "Autogiro", "savings_transfer": "Sparöverföring",
+    "reserve_alloc": "Avsättning till reserv", "reserve_payment": "Betalning ur reserv",
+    "card_invoice": "Kreditkortsfaktura",
+}
+METHODS = ("autogiro", "e-faktura", "kort", "kreditkort", "swish", "manuell", "övrigt", "")
+
+
+def eff(item):
+    """Effektivt belopp: utfall om angivet, annars budget."""
+    return item["actual"] if item["actual"] is not None else item["budget"]
+
+
+def _f(ore):
+    return money.fmt(ore)
+
+
+def _formula(name, terms, result, op="+"):
+    """terms: [(etikett, belopp, tecken)] -> {'text', 'terms', 'result'}"""
+    parts = []
+    for i, (lab, amt, sign) in enumerate(terms):
+        s = f"{lab} {_f(amt)}"
+        parts.append(s if i == 0 and sign == "+" else f"{'+' if sign == '+' else '−'} {s}")
+    text = f"{name} = " + (" ".join(parts) if parts else "0") + f" = {_f(result)}"
+    return {"name": name, "text": text, "result": result,
+            "terms": [{"label": lab, "amount": amt, "sign": sign} for lab, amt, sign in terms]}
+
+
+def load_month(conn, year, month):
+    m = conn.execute("SELECT * FROM months WHERE year=? AND month=?", (year, month)).fetchone()
+    if not m:
+        return None, []
+    items = [dict(r) for r in conn.execute(
+        "SELECT * FROM items WHERE month_id=? ORDER BY sort, id", (m["id"],))]
+    return dict(m), items
+
+
+def accounts_by_id(conn):
+    return {r["id"]: dict(r) for r in conn.execute("SELECT * FROM accounts")}
+
+
+def weeks_per_month(conn):
+    r = conn.execute("SELECT value FROM settings WHERE key='weeks_per_month'").fetchone()
+    try:
+        w = int(r["value"]) if r else 4
+    except ValueError:
+        w = 4
+    return w if 1 <= w <= 6 else 4
+
+
+def summarize(month, items, accounts, weeks=4):
+    """Månadens budget, formler och kassaflöde. Ren funktion (ingen databas)."""
+    month = month or {"gross": 0, "living_budget": 0}
+    by = {}
+    for it in items:
+        by.setdefault(it["kind"], []).append(it)
+
+    def total(kinds):
+        return sum(eff(i) for k in kinds for i in by.get(k, []))
+
+    inc = {k: total((k,)) for k in INCOME_KINDS}
+    income_total = sum(inc.values())
+    groups = {g: total(ks) for g, ks in BILL_GROUPS.items()}
+    bills_total = sum(groups.values())
+    savings_part = total(("savings_transfer",))
+    debt_part = total(("debt_payment",))
+    left = income_total - bills_total
+
+    allocs = {"transport": 0, "tax": 0, "other": 0}
+    for it in by.get(ALLOC_KIND, []):
+        acc = accounts.get(it.get("account_id")) or {}
+        p = acc.get("purpose") if acc.get("purpose") in ("transport", "tax") else "other"
+        allocs[p] += eff(it)
+    allocs_total = sum(allocs.values())
+    disposable = left - allocs_total
+    living = month.get("living_budget") or 0
+    extra = disposable - living
+    per_week = money.div_round(living, weeks) if weeks else 0
+    disp_week = money.div_round(disposable, weeks) if weeks else 0
+
+    outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS]
+    unpaid = [i for i in outflows if not i["paid"]]
+    remaining = sum(eff(i) for i in unpaid)
+    paid_total = sum(eff(i) for i in outflows if i["paid"])
+    reserve_payments = sum(eff(i) for i in by.get("reserve_payment", []))
+    card_invoices = sum(eff(i) for i in by.get("card_invoice", []))
+
+    fx = {}
+    fx["income"] = _formula("Nettoinkomster", [
+        ("Utbetald lön", inc["net_salary"], "+"), ("Övrigt netto", inc["other_income"], "+"),
+        ("Bidrag", inc["benefit"], "+")], income_total)
+    fx["bills"] = _formula("Räkningar", [
+        ("Fasta räkningar", groups["fixed"], "+"), ("Abonnemang", groups["subs"], "+"),
+        ("Autogiro", groups["autogiro"], "+")], bills_total)
+    fx["left"] = _formula("Kvar efter räkningar", [
+        ("Nettoinkomster", income_total, "+"), ("Räkningar", bills_total, "-")], left)
+    fx["disposable"] = _formula("Disponibelt efter reserver", [
+        ("Kvar efter räkningar", left, "+"), ("Transport", allocs["transport"], "-"),
+        ("Skattereserv", allocs["tax"], "-")] + ([("Övriga reserver", allocs["other"], "-")] if allocs["other"] else []),
+        disposable)
+    fx["extra"] = _formula("Möjligt extra sparande", [
+        ("Disponibelt", disposable, "+"), ("Levnadsbudget", living, "-")], extra)
+    fx["per_week"] = {"name": "Levnadsbudget per vecka", "result": per_week,
+                      "text": f"Levnadsbudget per vecka = {_f(living)} / {weeks} veckor = {_f(per_week)}",
+                      "terms": [{"label": "Levnadsbudget", "amount": living, "sign": "+"}]}
+    fx["remaining"] = _formula("Kvar att betala", [
+        (i["label"] or KIND_LABEL[i["kind"]], eff(i), "+") for i in unpaid], remaining)
+
+    # Kassaflöde för lönekontot (reserver är öronmärkta delar av kontot).
+    cf_in = income_total
+    on_credit = [i for i in items if i["kind"] in BILL_KINDS and (i.get("method") or "") == "kreditkort"]
+    credit_total = sum(eff(i) for i in on_credit)
+    bank_bills = bills_total - credit_total
+    cf_out = bank_bills + reserve_payments + card_invoices + living
+    cashflow = {
+        "in": cf_in, "bills_from_bank": bank_bills, "on_credit_card": credit_total,
+        "card_invoices": card_invoices, "reserve_payments": reserve_payments,
+        "living": living, "allocations_internal": allocs_total,
+        "out": cf_out, "net": cf_in - cf_out,
+    }
+    fx["cashflow"] = _formula("Kassaflöde netto", [
+        ("Inbetalningar", cf_in, "+"), ("Räkningar från kontot", bank_bills, "-"),
+        ("Betalningar ur reserv", reserve_payments, "-"), ("Kreditkortsfakturor", card_invoices, "-"),
+        ("Levnadskostnader (budget)", living, "-")], cashflow["net"])
+
+    settled = [i for i in items if i["paid"] or i["actual"] is not None]
+    received = sum(eff(i) for i in settled if i["kind"] in INCOME_KINDS)
+    spent = sum(eff(i) for i in settled if i["kind"] in OUTFLOW_KINDS and i not in on_credit)
+    real = {"in": received, "out": spent, "net": received - spent}
+    fx["real"] = _formula("Faktiskt kassaflöde", [("In", received, "+"), ("Ut", spent, "-")], real["net"])
+    budget_bills = sum(i["budget"] for k in BILL_KINDS for i in by.get(k, []))
+    actual_items = [i for k in BILL_KINDS for i in by.get(k, []) if i["actual"] is not None]
+    return {
+        "gross": month.get("gross") or 0,
+        "income": inc, "income_total": income_total,
+        "bills": groups, "bills_total": bills_total,
+        "savings_part": savings_part, "debt_part": debt_part,
+        "consumption_part": bills_total - savings_part,
+        "left": left, "allocs": allocs, "allocs_total": allocs_total,
+        "disposable": disposable, "living_budget": living, "weeks": weeks,
+        "per_week": per_week, "disposable_per_week": disp_week, "extra": extra,
+        "remaining": remaining, "paid_total": paid_total, "unpaid_count": len(unpaid),
+        "reserve_payments": reserve_payments, "card_invoices": card_invoices,
+        "budget_bills": budget_bills,
+        "actual_bills": sum(i["actual"] for i in actual_items), "actual_count": len(actual_items),
+        "real": real, "cashflow": cashflow, "formulas": fx,
+    }
+
+
+def month_summary(conn, year, month):
+    m, items = load_month(conn, year, month)
+    s = summarize(m, items, accounts_by_id(conn), weeks_per_month(conn))
+    s["warnings"] = reserve_warnings(conn, year, month, items)
+    return m, items, s
+
+
+# ---------- Reserver och konton ----------
+
+def _ym(y, m):
+    return y * 12 + (m - 1)
+
+
+def account_ledger(conn, account_id, until=None):
+    """Månad för månad: in, avsättning/insättning, betalning, ut. Saldo None = okänt."""
+    acc = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
+    if not acc:
+        return None
+    acc = dict(acc)
+    q = ("SELECT mo.year, mo.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack FROM items i "
+         "JOIN months mo ON mo.id=i.month_id WHERE i.account_id=? ORDER BY mo.year, mo.month, i.id")
+    per = {}
+    for r in conn.execute(q, (account_id,)):
+        key = (r["year"], r["month"])
+        d = per.setdefault(key, {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
+        amt = eff(r)
+        if r["kind"] in ("reserve_alloc", "savings_transfer"):
+            d["added"] += amt
+        elif r["kind"] == "reserve_payment":
+            d["paid"] += amt
+        d["items"].append({"id": r["id"], "kind": r["kind"], "label": r["label"], "amount": amt, "ack": r["ack"]})
+    for r in conn.execute("SELECT year, month FROM months"):
+        per.setdefault((r["year"], r["month"]), {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
+    keys = sorted(per)
+    if until:
+        keys = [k for k in keys if _ym(*k) <= _ym(*until)]
+    start = None
+    if acc["opening_year"] and acc["opening_month"]:
+        start = (acc["opening_year"], acc["opening_month"])
+        keys = [k for k in keys if _ym(*k) >= _ym(*start)]
+    bal = acc["opening"]  # None = okänt
+    moved = 0
+    out = []
+    primary = conn.execute("SELECT MIN(id) FROM accounts WHERE kind='bank' AND archived=0").fetchone()[0]
+    for k in keys:
+        d = per[k]
+        if account_id == primary:
+            month, items = load_month(conn, *k)
+            flow = summarize(month, items, {})["real"]
+            d["added"], d["paid"] = flow["in"], flow["out"]
+        d["opening"] = bal
+        moved += d["added"] - d["paid"]
+        bal = None if bal is None else bal + d["added"] - d["paid"]
+        d["closing"] = bal
+        d["movement_since_start"] = moved
+        out.append(d)
+    return {"account": acc, "rows": out, "balance": bal, "movement": moved}
+
+
+def reserve_warnings(conn, year, month, items):
+    """Frågor till användaren: okänt ingångssaldo eller underskott vid betalning ur reserv."""
+    warns = []
+    pay_accounts = {i["account_id"] for i in items if i["kind"] == "reserve_payment" and i.get("account_id")}
+    for aid in pay_accounts:
+        led = account_ledger(conn, aid, (year, month))
+        if not led:
+            continue
+        row = next((r for r in led["rows"] if (r["year"], r["month"]) == (year, month)), None)
+        if not row:
+            continue
+        acked = all(x["ack"] for x in row["items"] if x["kind"] == "reserve_payment")
+        if row["closing"] is None:
+            warns.append({"type": "reserve_unknown", "account_id": aid, "account": led["account"]["name"],
+                          "paid": row["paid"], "acked": acked,
+                          "text": f"Ingångssaldo för {led['account']['name']} är okänt. Ange saldo för att se om reserven räcker."})
+        elif row["closing"] < 0:
+            warns.append({"type": "reserve_shortage", "account_id": aid, "account": led["account"]["name"],
+                          "shortage": -row["closing"], "acked": acked,
+                          "text": f"{led['account']['name']} räcker inte: underskott {_f(row['closing'])}. "
+                                  "Välj: ange ingångssaldo, täck underskottet från disponibelt eller behåll negativt."})
+    return warns
+
+
+def debt_ledger(conn, debt_id):
+    d = conn.execute("SELECT * FROM debts WHERE id=?", (debt_id,)).fetchone()
+    if not d:
+        return None
+    d = dict(d)
+    snaps = {(r["year"], r["month"]): r["balance"] for r in conn.execute(
+        "SELECT year, month, balance FROM debt_balances WHERE debt_id=?", (debt_id,))}
+    pays = {}
+    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual FROM items i "
+                          "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,)):
+        p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0})
+        p["amort"] += r["amort"] or 0
+        p["interest"] += r["interest"] or 0
+        p["paid"] += eff(r)
+    keys = sorted(set(snaps) | set(pays))
+    start = (d["opening_year"], d["opening_month"]) if d["opening_year"] and d["opening_month"] else None
+    if start:
+        keys = [k for k in keys if _ym(*k) >= _ym(*start)]
+    bal = d["opening"]
+    rows = []
+    for k in keys:
+        p = pays.get(k, {"amort": 0, "interest": 0, "paid": 0})
+        opening = bal
+        if k in snaps:
+            bal = snaps[k]
+            src = "avläst"
+        else:
+            bal = None if bal is None else bal - p["amort"]
+            src = "beräknat"
+        rows.append({"year": k[0], "month": k[1], "opening": opening, "amort": p["amort"],
+                     "interest": p["interest"], "paid": p["paid"], "closing": bal, "source": src})
+    return {"debt": d, "rows": rows, "balance": bal}
+
+
+def debt_payment_amount(amort, interest):
+    return (amort or 0) + (interest or 0)
+
+
+# ---------- Månadshantering ----------
+
+def shift_date(datestr, months):
+    if not datestr:
+        return None
+    try:
+        d = subs.parse_date(datestr)
+    except ValueError:
+        return None
+    return subs.add_months(d, months).isoformat()
+
+
+COPY_FIELDS = ("kind", "label", "category", "budget", "pay_day", "method", "note", "recurring", "marker",
+               "account_id", "debt_id", "amort", "interest", "series_key", "sort")
+
+
+def copy_month(conn, src, dst):
+    from . import planning
+    return planning.apply(conn, planning.preview(conn, src, dst, "recurring"))
+
+
+def sync_subscriptions(conn, year, month):
+    from . import planning
+    mid, _ = get_or_create_month(conn, year, month)
+    _, items = load_month(conn, year, month)
+    names = {planning.signature(i) for i in items}
+    rows = [r for r in planning.charges(conn, (year, month), items) if planning.signature(r) not in names and not planning.contract_match(r, items)]
+    for row in rows:
+        planning.insert(conn, mid, row)
+    return len(rows)
+
+
+# ---------- År ----------
+
+METRICS = ("income_total", "bills_total", "left", "allocs_total", "disposable", "living_budget", "extra",
+           "savings_part", "reserve_payments", "card_invoices", "gross")
+
+
+def year_summary(conn, year):
+    accs = accounts_by_id(conn)
+    w = weeks_per_month(conn)
+    months = []
+    totals = {k: 0 for k in METRICS}
+    for m in range(1, 13):
+        mo, items = load_month(conn, year, m)
+        if not mo:
+            months.append({"month": m, "exists": False})
+            continue
+        s = summarize(mo, items, accs, w)
+        row = {"month": m, "exists": True}
+        for k in METRICS:
+            row[k] = s[k]
+            totals[k] += s[k]
+        row["bills"] = s["bills"]
+        row["allocs"] = s["allocs"]
+        months.append(row)
+    # faktisk skattekostnad = betalningar ur skattereserv (avsättningar är interna överföringar)
+    tax_ids = [a["id"] for a in accs.values() if a["kind"] == "reserve" and a["purpose"] == "tax"]
+    tax_actual = 0
+    tax_paid = 0
+    tax_alloc = 0
+    if tax_ids:
+        ph = ",".join("?" * len(tax_ids))
+        for r in conn.execute(f"SELECT i.kind, i.budget, i.actual, i.paid FROM items i JOIN months mo ON mo.id=i.month_id "
+                              f"WHERE mo.year=? AND i.account_id IN ({ph})", [year] + tax_ids):
+            if r["kind"] == "reserve_payment":
+                tax_paid += eff(r)
+                if r["paid"] or r["actual"] is not None:
+                    tax_actual += eff(r)
+            elif r["kind"] == "reserve_alloc":
+                tax_alloc += eff(r)
+    last = max([m["month"] for m in months if m["exists"]], default=None)
+    balances = {"debts": [], "accounts": []}
+    for d in conn.execute("SELECT id FROM debts WHERE archived=0"):
+        led = debt_ledger(conn, d["id"])
+        rows_y = [r for r in led["rows"] if r["year"] <= year]
+        balances["debts"].append({"id": d["id"], "name": led["debt"]["name"], "kind": led["debt"]["kind"],
+                                  "balance": rows_y[-1]["closing"] if rows_y else led["debt"]["opening"],
+                                  "as_of": f"{rows_y[-1]['year']}-{rows_y[-1]['month']:02d}" if rows_y else None})
+    for a in accs.values():
+        if a["kind"] == "bank" or a["archived"]:
+            continue
+        led = account_ledger(conn, a["id"], (year, last or 12))
+        balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],
+                                     "balance": led["balance"], "movement": led["movement"]})
+    return {"year": year, "months": months, "totals": totals, "tax_actual": tax_actual, "tax_paid": tax_paid, "tax_alloc": tax_alloc,
+            "balances": balances}
+
+
+DRILL = {
+    "income_total": INCOME_KINDS, "bills_total": BILL_KINDS, "savings_part": ("savings_transfer",),
+    "allocs_total": (ALLOC_KIND,), "reserve_payments": ("reserve_payment",), "card_invoices": ("card_invoice",),
+    "fixed": BILL_GROUPS["fixed"], "subs": BILL_GROUPS["subs"], "autogiro": BILL_GROUPS["autogiro"],
+}
+
+
+def drill(conn, year, metric, month=None):
+    if metric in ("living_budget", "extra", "left", "disposable"):
+        result = []
+        for m in ([month] if month else range(1, 13)):
+            mo, items = load_month(conn, year, m)
+            if not mo:
+                continue
+            if metric != "living_budget":
+                for i in items:
+                    if i["kind"] in INCOME_KINDS + BILL_KINDS or (metric != "left" and i["kind"] == ALLOC_KIND):
+                        amount = eff(i) if i["kind"] in INCOME_KINDS else -eff(i)
+                        result.append(dict(i, year=year, month=m, actual=amount))
+            if metric in ("living_budget", "extra"):
+                result.append(dict(year=year, month=m, label="Levnadsbudget", kind="", actual=None,
+                                   budget=mo["living_budget"] * (-1 if metric == "extra" else 1)))
+        return result
+    kinds = DRILL.get(metric)
+    if not kinds:
+        raise ValueError("Okänt mått")
+    ph = ",".join("?" * len(kinds))
+    q = (f"SELECT i.*, mo.year, mo.month FROM items i JOIN months mo ON mo.id=i.month_id "
+         f"WHERE mo.year=? AND i.kind IN ({ph})")
+    args = [year, *kinds]
+    if month:
+        q += " AND mo.month=?"
+        args.append(month)
+    q += " ORDER BY mo.month, i.sort, i.id"
+    return [dict(r) for r in conn.execute(q, args)]
+
+
+# ---------- Kalkyler (egna parametrar, inga förinställda regler) ----------
+
+def _amt(params, key):
+    v = params.get(key)
+    try:
+        return money.to_ore(v) or 0
+    except money.AmountError:
+        raise ValueError(f"Ogiltigt belopp för {key}")
+
+
+def _num(params, key, default=0):
+    v = params.get(key, default)
+    if v in (None, ""):
+        return default
+    try:
+        return float(str(v).replace(",", ".").replace(" ", ""))
+    except ValueError:
+        raise ValueError(f"Ogiltigt tal för {key}")
+
+
+def calc_preview(ctype, params):
+    """Returnerar {'lines': [...], 'total': öre, 'text': formel}. Alla parametrar anges av användaren."""
+    lines = []
+    if ctype == "underhall":
+        total = 0
+        for i, p in enumerate(params.get("persons") or []):
+            name = p.get("name") or f"Person {i+1}"
+            base = _amt(p, "monthly")
+            days = _num(p, "days")
+            per_day = _amt(p, "deduction_per_day")
+            other = _amt(p, "other_deduction")
+            ded = int(round(days * per_day)) + other
+            res = base - ded
+            if params.get("floor_zero", True) and res < 0:
+                res = 0
+            total += res
+            lines.append({"label": name, "amount": res,
+                          "text": f"{name}: {_f(base)} − ({days:g} dagar × {_f(per_day)} + {_f(other)}) = {_f(res)}"})
+        return {"lines": lines, "total": total, "text": f"Underhåll totalt = {_f(total)}"}
+    if ctype in ("boende", "parkering", "fordon", "fri"):
+        total = 0
+        for r in params.get("rows") or []:
+            amount = _amt(r, "amount")
+            per = _num(r, "per_months", 1) or 1
+            qty = _num(r, "qty", 1)
+            share = _num(r, "share_pct", 100)
+            val = int(round(amount * qty / per * share / 100))
+            total += val
+            lines.append({"label": r.get("label") or "Rad", "amount": val,
+                          "text": f"{r.get('label') or 'Rad'}: {_f(amount)} × {qty:g} / {per:g} mån × {share:g} % = {_f(val)}"})
+        return {"lines": lines, "total": total, "text": f"Per månad = {_f(total)}"}
+    raise ValueError("Okänd kalkyltyp")
+
+
+def iso_today():
+    return dt.date.today().isoformat()
+
+
+__all__ = ["summarize", "month_summary", "copy_month", "sync_subscriptions", "year_summary", "account_ledger",
+           "debt_ledger", "drill", "calc_preview", "reserve_id"]

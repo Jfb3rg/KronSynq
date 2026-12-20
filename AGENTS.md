@@ -1,0 +1,5 @@
+# Arbetsregler för KronSynq
+Arbeta på dev. Inga stabila versioner, ändringar på main eller ingrepp i andra tjänster utan uttryckligt godkännande. Läs STATUS.md och CHANGELOG.md samt START.md och KRAV.md i den separata referenskatalogen om den finns. Skriv svenska användartexter. En skribent per fil vid delegering. Använd enbart fiktiva data i tester. Skicka aldrig arbetsböcker, databaser, driftuppgifter, hemligheter eller skärmbilder till Git eller Docker. Granska filval före publicering.
+Belopp är heltal i ören. Håll beräkningarna i Python. Förhandsvisningar ska vara läsande, skrivningar transaktionella. Säkerhetskopiera före migrering. Kör testerna enligt README och dokumentera utfall och avvikelser vid leverans.
+
+Kör python -m tools.make_test_xlsx före unittest discover. Förnya aldrig testdata med en privat fil. Kontrollera både fullständigt testutfall och antal prov. Granska den faktiska avbildens filinnehåll. Håll maskinnamn, lokala driftkommandon och GUI-rapporter utanför Git. Installera endast verifierad dev-revision och lämna första kontot till ägaren.

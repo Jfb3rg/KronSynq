@@ -1,0 +1,257 @@
+"""Läsande kopieringsförslag och prognos. Endast apply och undo skriver."""
+
+import hashlib
+import json
+
+from . import calc, db, money, subs
+
+
+def charges(conn, dst, existing):
+    start, end = subs.month_bounds(*dst)
+    linked = {i["subscription_id"] for i in existing}
+    for s in db.rows(conn.execute("SELECT * FROM subscriptions ORDER BY id")):
+        if s["id"] in linked:
+            continue
+        prices = db.rows(
+            conn.execute("SELECT * FROM sub_prices WHERE sub_id=?", (s["id"],))
+        )
+        for date in subs.charge_dates(s, start, end):
+            p = subs.price_at(prices, date)
+            if not p:
+                continue
+            rate, rid, _ = subs.rate_for(conn, p["currency"], date)
+            sek = subs.convert(p["amount"], rate)
+            note = s["note"] or ""
+            if p["currency"] != "SEK":
+                note += f" {money.fmt(p['amount'], False)} {p['currency']} × {rate / 1e6:.4f}"
+            yield dict(
+                kind=s["kind"] if s["kind"] in calc.BILL_KINDS else "card_sub",
+                label=s["name"],
+                category=s["category"] or "Abonnemang",
+                budget=sek,
+                due_date=date.isoformat(),
+                method=s["method"],
+                note=note,
+                recurring=0,
+                subscription_id=s["id"],
+                orig_amount=p["amount"],
+                orig_currency=p["currency"],
+                fx_rate_id=rid,
+                series_key=f"sub-{s['id']}",
+                rate=rate,
+                paid=0,
+                actual=None,
+            )
+
+
+def signature(row):
+    return (
+        row["kind"],
+        row["label"].strip().casefold(),
+        row.get("account_id"),
+        row.get("debt_id"),
+    )
+
+
+def contract_match(row, rows):
+    """Ett manuellt bokat avtal kan ligga som räkning, autogiro eller kortpost."""
+    return any(
+        i["kind"] in ("bill", "autogiro", "card_sub")
+        and row["kind"] in ("bill", "autogiro", "card_sub")
+        and i["label"].strip().casefold() == row["label"].strip().casefold()
+        for i in rows
+    )
+
+
+def eligible(i):
+    return (
+        not i["subscription_id"]
+        and i["kind"] not in calc.CASHFLOW_ONLY
+        and not (
+            i["method"] == "kreditkort"
+            and not i["recurring"]
+            and i["kind"] == "bill"
+            and (i["actual"] is not None or i["paid"])
+        )
+    )
+
+
+def digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def preview(conn, src, dst, mode="full", selected=None, once=False):
+    if mode not in ("full", "recurring", "select", "empty"):
+        raise ValueError("Ogiltigt val")
+    target, existing = calc.load_month(conn, *dst)
+    if mode == "empty" and target:
+        raise ValueError("Månaden finns redan")
+    source, items = (None, []) if mode == "empty" else calc.load_month(conn, *src)
+    if mode != "empty" and (not source or src == dst):
+        raise ValueError("Välj en annan, befintlig källmånad")
+    fields = {}
+    if source and not target and mode != "select":
+        fields = {k: source[k] for k in ("gross", "living_budget", "note")}
+    rows, conflicts, notes, choices = [], [], [], []
+    if target:
+        notes.append(
+            "Befintliga poster, bruttolön, levnadsbudget och månadsanteckning behålls."
+        )
+    contracts = [] if not source else list(charges(conn, dst, existing))
+    keys = {i["series_key"] for i in existing}
+    names = {signature(i) for i in existing + contracts}
+    for i in items:
+        if not eligible(i):
+            notes.append(
+                f"{i['label']} styrs av avtal eller är en separat betalning eller ett köp."
+            )
+            continue
+        choices.append(
+            dict(
+                id=i["id"],
+                label=i["label"],
+                budget=i["budget"],
+                recurring=i["recurring"],
+            )
+        )
+        if mode == "select":
+            if i["id"] not in (selected or []):
+                continue
+        elif not i["recurring"] and not (once and mode == "full"):
+            notes.append(f"{i['label']} är en engångspost och ingår inte.")
+            continue
+        row = {k: i[k] for k in calc.COPY_FIELDS}
+        row["series_key"] = i["series_key"] or f"rad-{i['id']}"
+        if (
+            row["series_key"] in keys
+            or signature(i) in names
+            or contract_match(i, contracts)
+        ):
+            conflicts.append(i["label"])
+            continue
+        if i["due_date"]:
+            day = i["anchor_day"] or subs.parse_date(i["due_date"]).day
+            date = subs.add_months(subs.month_bounds(*dst)[0], 0, day)
+            row.update(due_date=date.isoformat(), anchor_day=day)
+            if date.day != day:
+                notes.append(
+                    f"{i['label']} flyttas från dag {day} till {date.isoformat()}."
+                )
+        rows.append(row)
+    for row in contracts:
+        if contract_match(row, existing) or signature(row) in {
+            signature(i) for i in existing
+        }:
+            conflicts.append(row["label"])
+        else:
+            rows.append(row)
+    data = dict(
+        src=src,
+        dst=dst,
+        fields=fields,
+        rows=rows,
+        conflicts=conflicts,
+        notes=notes,
+        choices=choices,
+        created=not target,
+    )
+    data["revision"] = digest([data, target, existing])
+    return data
+
+
+def insert(conn, mid, record):
+    row = dict(record, month_id=mid)
+    if "rate" in row:
+        row["fx_rate_id"] = subs.lock_rate_used(
+            conn,
+            row["orig_currency"],
+            subs.parse_date(row["due_date"]),
+            row.pop("rate"),
+            row["fx_rate_id"],
+        )
+    return conn.execute(
+        f"INSERT INTO items({','.join(row)}) VALUES({','.join('?' for _ in row)})",
+        list(row.values()),
+    ).lastrowid
+
+
+def undo_key(dst):
+    return f"copy-{dst[0]}-{dst[1]}"
+
+
+def apply(conn, plan):
+    dst = plan["dst"]
+    mid, created = db.get_or_create_month(conn, *dst)
+    if created and plan["fields"]:
+        conn.execute(
+            "UPDATE months SET gross=:gross,living_budget=:living_budget,note=:note WHERE id=:id",
+            dict(plan["fields"], id=mid),
+        )
+    ids = {insert(conn, mid, r) for r in plan["rows"]}
+    if created or ids:
+        month, rows = calc.load_month(conn, *dst)
+        state = dict(
+            month=month if created else None, rows=[i for i in rows if i["id"] in ids]
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES(?,?)",
+            (undo_key(dst), json.dumps(state)),
+        )
+    return dict(month_id=mid, created=created, added=len(ids))
+
+
+def undo(conn, dst):
+    key = undo_key(dst)
+    stored = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    if not stored:
+        raise ValueError("Ingen kopiering att ångra")
+    state = json.loads(stored[0])
+    month, rows = calc.load_month(conn, *dst)
+    for i in state["rows"]:
+        if i in rows:
+            conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
+    if month and month == state["month"]:
+        conn.execute(
+            "DELETE FROM months WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=?)",
+            (month["id"], month["id"]),
+        )
+    conn.execute("DELETE FROM meta WHERE key=?", (key,))
+
+
+def forecast(conn, year):
+    """Fyll bara luckor efter senaste budget. Lagda rader ersätter antaganden."""
+    accounts = calc.accounts_by_id(conn)
+    prev = conn.execute(
+        "SELECT year,month FROM months WHERE year<? ORDER BY year DESC,month DESC LIMIT 1",
+        (year,),
+    ).fetchone()
+    base, template = calc.load_month(conn, *prev) if prev else (None, [])
+    result = []
+    for m in range(1, 13):
+        month, items = calc.load_month(conn, year, m)
+        if month:
+            base, template = month, items
+        else:
+            items = [
+                dict(i, actual=None, paid=0)
+                for i in template
+                if eligible(i) and i["recurring"]
+            ]
+            # Befintlig månad är användarens plan, även om avtal saknas där.
+            contracts = list(charges(conn, (year, m), items))
+            items = [i for i in items if not contract_match(i, contracts)] + contracts
+        sm = calc.summarize(base, items, accounts)
+        result.append(
+            dict(
+                month=m,
+                planned=bool(month),
+                income=sm["income_total"],
+                bills=sm["bills_total"],
+                savings=sm["savings_part"],
+                extra=sm["extra"],
+                cash=sm["cashflow"]["net"],
+                actual=sm["real"]["net"],
+                remaining=sm["cashflow"]["net"] - sm["real"]["net"],
+            )
+        )
+    return result

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>KronSynq</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/styles.css">
+<script src="/core.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/planning.js" defer></script>
+<script src="/views2.js" defer></script>
+<script src="/views3.js" defer></script>
+</head>
+<body>
+<header class="top hidden" id="top">
+  <div class="top-inner">
+    <div class="brand">Kron<span>Synq</span></div>
+    <div class="spacer"></div>
+    <button class="btn ghost icon" id="theme-btn" type="button" aria-label="Byt tema" title="Ljust/mörkt läge">◐</button>
+    <button class="btn ghost" id="logout-btn" type="button">Logga ut</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Huvudmeny">
+    <a href="#/manad" data-v="manad">Månad</a>
+    <a href="#/ar" data-v="ar">År</a>
+    <a href="#/konton" data-v="konton">Skulder &amp; sparande</a>
+    <a href="#/abonnemang" data-v="abonnemang">Abonnemang</a>
+    <a href="#/kalkyler" data-v="kalkyler">Kalkyler</a>
+    <a href="#/import" data-v="import">Import/Export</a>
+    <a href="#/installningar" data-v="installningar">Inställningar</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1"><p class="muted">Laddar…</p></main>
+<div id="toasts" aria-live="polite"></div>
+<noscript>KronSynq kräver JavaScript.</noscript>
+</body>
+</html>

@@ -1,0 +1,185 @@
+"""SQLite-databas: schema, anslutning och hjälpfunktioner."""
+import os
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+
+SCHEMA_VERSION = 1
+APP_ID = "kronsynq"
+WRITE_LOCK = threading.RLock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL,
+  created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL,
+  created INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+
+CREATE TABLE IF NOT EXISTS accounts(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('bank','savings','child_savings','reserve')),
+  purpose TEXT DEFAULT '',            -- reserv: transport / tax / other
+  owner TEXT DEFAULT '',
+  opening INTEGER,                     -- NULL = okänt ingångssaldo
+  opening_year INTEGER, opening_month INTEGER,
+  goal INTEGER, goal_date TEXT, note TEXT DEFAULT '', archived INTEGER DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS debts(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'loan' CHECK(kind IN ('loan','credit','internal')),
+  lender TEXT DEFAULT '', rate_bp INTEGER DEFAULT 0,
+  opening INTEGER, opening_year INTEGER, opening_month INTEGER,
+  note TEXT DEFAULT '', archived INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS debt_balances(
+  id INTEGER PRIMARY KEY, debt_id INTEGER NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+  year INTEGER NOT NULL, month INTEGER NOT NULL, balance INTEGER NOT NULL,
+  source_ref TEXT, import_batch INTEGER, UNIQUE(debt_id, year, month));
+
+CREATE TABLE IF NOT EXISTS months(
+  id INTEGER PRIMARY KEY, year INTEGER NOT NULL, month INTEGER NOT NULL CHECK(month BETWEEN 1 AND 12),
+  gross INTEGER DEFAULT 0, living_budget INTEGER DEFAULT 0, note TEXT DEFAULT '',
+  import_batch INTEGER, UNIQUE(year, month));
+
+CREATE TABLE IF NOT EXISTS items(
+  id INTEGER PRIMARY KEY, month_id INTEGER NOT NULL REFERENCES months(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', category TEXT DEFAULT '',
+  budget INTEGER NOT NULL DEFAULT 0, actual INTEGER, paid INTEGER NOT NULL DEFAULT 0,
+  due_date TEXT, anchor_day INTEGER, pay_day INTEGER, method TEXT DEFAULT '', note TEXT DEFAULT '',
+  recurring INTEGER NOT NULL DEFAULT 1, marker TEXT DEFAULT '', source_ref TEXT DEFAULT '',
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+  debt_id INTEGER REFERENCES debts(id) ON DELETE SET NULL,
+  subscription_id INTEGER REFERENCES subscriptions(id) ON DELETE SET NULL,
+  amort INTEGER, interest INTEGER, ack INTEGER NOT NULL DEFAULT 0,
+  orig_amount INTEGER, orig_currency TEXT, fx_rate_id INTEGER,
+  series_key TEXT, sort INTEGER DEFAULT 0, import_batch INTEGER,
+  created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS items_month ON items(month_id);
+CREATE INDEX IF NOT EXISTS items_series ON items(series_key);
+
+CREATE TABLE IF NOT EXISTS subscriptions(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT DEFAULT '',
+  cycle TEXT NOT NULL CHECK(cycle IN ('month','quarter','year','once','lifetime')),
+  start_date TEXT NOT NULL, end_date TEXT, cancelled_on TEXT, notice_days INTEGER DEFAULT 0,
+  method TEXT DEFAULT 'kort', note TEXT DEFAULT '', kind TEXT DEFAULT 'card_sub');
+CREATE TABLE IF NOT EXISTS sub_prices(
+  id INTEGER PRIMARY KEY, sub_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  valid_from TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'SEK',
+  UNIQUE(sub_id, valid_from));
+
+CREATE TABLE IF NOT EXISTS fx_rates(
+  id INTEGER PRIMARY KEY, currency TEXT NOT NULL, date TEXT NOT NULL,
+  rate_micro INTEGER NOT NULL,          -- SEK per 1 enhet * 1 000 000
+  source TEXT NOT NULL DEFAULT 'manual', locked INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(currency, date));
+
+CREATE TABLE IF NOT EXISTS calcs(
+  id INTEGER PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}', updated TEXT DEFAULT CURRENT_TIMESTAMP);
+
+CREATE TABLE IF NOT EXISTS import_batches(
+  id INTEGER PRIMARY KEY, file_sha256 TEXT NOT NULL, filename TEXT, year INTEGER,
+  created TEXT DEFAULT CURRENT_TIMESTAMP, undone INTEGER NOT NULL DEFAULT 0,
+  snapshot TEXT, summary TEXT);
+CREATE TABLE IF NOT EXISTS supplementary_sheets(
+  id INTEGER PRIMARY KEY, import_batch INTEGER REFERENCES import_batches(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, cells TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit(
+  id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, detail TEXT);
+"""
+
+DEFAULT_SETTINGS = {
+    "fx_fallback_EUR": "11500000",
+    "fx_fallback_USD": "10500000",
+    "fx_fallback_GBP": "13500000",
+    "fx_auto_enabled": "0",
+    "fx_auto_url": "",
+    "weeks_per_month": "4",
+    "notify_ha_enabled": "0", "notify_ha_url": "", "notify_ha_entity": "notify.mobilen",
+    "notify_tg_enabled": "0", "notify_tg_chat": "",
+    "notify_days_before": "3",
+}
+
+
+def data_dir():
+    d = os.environ.get("DATA_DIR") or os.path.join(os.getcwd(), "data")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def db_path():
+    return os.path.join(data_dir(), "kronsynq.sqlite")
+
+
+def connect(path=None):
+    conn = sqlite3.connect(path or db_path(), timeout=10, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=10000")
+    return conn
+
+
+def init_db(path=None):
+    with WRITE_LOCK:
+        conn = connect(path)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(SCHEMA)
+            with tx(conn):
+                conn.execute("INSERT OR IGNORE INTO meta VALUES('app', ?)", (APP_ID,))
+                conn.execute("INSERT OR IGNORE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+                for k, v in DEFAULT_SETTINGS.items():
+                    conn.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
+                if not conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+                    conn.execute("INSERT INTO accounts(name, kind) VALUES('Lönekonto','bank')")
+                    conn.execute("INSERT INTO accounts(name, kind, purpose) VALUES('Transportreserv','reserve','transport')")
+                    conn.execute("INSERT INTO accounts(name, kind, purpose) VALUES('Fordonsskatt','reserve','tax')")
+        finally:
+            conn.close()
+
+
+@contextmanager
+def tx(conn):
+    """Skrivtransaktion med processlås (en skrivare i taget)."""
+    with WRITE_LOCK:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def new_series():
+    return uuid.uuid4().hex[:16]
+
+
+def get_setting(conn, key, default=None):
+    r = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def rows(cur):
+    return [dict(r) for r in cur]
+
+
+def audit(conn, action, detail=""):
+    conn.execute("INSERT INTO audit(action, detail) VALUES(?,?)", (action, str(detail)[:2000]))
+
+
+def reserve_id(conn, purpose):
+    r = conn.execute("SELECT id FROM accounts WHERE kind='reserve' AND purpose=? AND archived=0 ORDER BY id LIMIT 1",
+                     (purpose,)).fetchone()
+    return r["id"] if r else None
+
+
+def get_or_create_month(conn, year, month):
+    r = conn.execute("SELECT id FROM months WHERE year=? AND month=?", (year, month)).fetchone()
+    if r:
+        return r["id"], False
+    cur = conn.execute("INSERT INTO months(year, month) VALUES(?,?)", (year, month))
+    return cur.lastrowid, True
