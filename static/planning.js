@@ -127,7 +127,7 @@ async function createMonth(y,m,src) {
       plan.rows.some(i=>i.kind==="card_invoice") ? h("p", null,
         "Kortfakturor i kassaflödet " + fmt(sum(["card_invoice"])) + ". Köpen ingår redan i budgeten.") : null,
       plan.fields.gross!==undefined?h("p",null,"Brutto "+fmt(plan.fields.gross)+" · Levnadsbudget "+fmt(plan.fields.living_budget)):null,
-      nothing?null:h("p",{class:"small muted"},"Betaldstatus och utfall kopieras inte. Avtal följer sina debiteringsdatum utom vid tom månad."),
+      nothing?null:h("p",{class:"small muted"},"Betaldstatus och utfall kopieras inte. Schemalagda abonnemang följer sina debiteringsdatum utom vid tom månad."),
       plan.conflicts.length?h("p",{class:"info"},"Hoppas över för att behålla befintliga belopp: "+plan.conflicts.join(", ")):null,
       plan.notes.map(note=>h("p",{class:"small muted"},note)),
       plan.rows.map(i=>h("div",{class:"planline"},h("span",null,i.label," ",i.due_date||""),amtSpan(i.budget)))));
@@ -140,7 +140,7 @@ async function createMonth(y,m,src) {
 }
 
 function payments(d) {
-  const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase);
+  const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase&&!i.idle_subscription);
   const paid=rows.filter(i=>i.paid).length;
   return h("div",{class:"toolbar payment-tools"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
@@ -163,11 +163,11 @@ function payments(d) {
 }
 
 function forecastCard(d) {
-  const cols=[["actual","Utfall netto"],["remaining","Återstår netto"],["cash","Prognos netto"],["income","Inkomster"],["bills","Räkningar"],["savings","Varav sparande"],["extra","Extra utrymme"]];
+  const cols=[["actual","Utfall netto"],["remaining","Återstår netto"],["cash","Prognos netto"],["income","Inkomster"],["bills","Räkningar"],["savings","Planerat sparande"],["extra","Extra utrymme"]];
   const values=rows=>cols.map(([key])=>h("td",{class:"r"},amtSpan(rows.reduce((a,r)=>a+r[key],0))));
   return h("section",{class:"card"},h("h2",null,"Årsprognos · "+d.year),
     h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
-    h("p",{class:"muted small"},"* Befintlig månad följer registrerade rader. Synka abonnemang vid behov. Saknad månad bygger på senaste tidigare budgetens återkommande poster och avtal enligt kalendern. Före första budgeten ingår bara avtal. Inga poster sparas."),
+    h("p",{class:"muted small"},"* Befintlig månad följer registrerade rader. Synka abonnemang vid behov. Saknad månad bygger på senaste tidigare budgetens återkommande poster och schemalagda abonnemang. Före första budgeten ingår bara schemalagda abonnemang. Inga poster sparas."),
     h("div",{class:"tablewrap"},h("table",{class:"forecast"},
       h("thead",null,h("tr",null,h("th",null,"Månad"),cols.map(c=>h("th",{class:"r"},c[1])))),
       h("tbody",null,d.forecast.map(r=>h("tr",null,h("th",null,cap(MONTHS_SHORT[r.month-1]),r.planned?"":"*"),values([r])))),

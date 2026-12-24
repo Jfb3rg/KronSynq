@@ -35,3 +35,8 @@ Prova kalenderåret på reservkortet, i Månad för månad, i årsöversikten oc
 Testa Excel med tvetydiga skatter, flera reserver, manuell kontokoppling och återimport. Förhandsgranska alltid tolkningen av H14 och H15. En avsättning och en betalning är skilda händelser och ett budgetbelopp intygar ingen genomförd betalning.
 
 Prova uppehåll och återstart med olika priser. Kontrollera månadskopiering, förnyelse, synkning, registrerade belopp och kalender. Kontrollera versionsnumret i sidhuvudet på mobil, inloggningssidan och under Inställningar.
+
+## Kontroller från 0.3.5-dev
+Prova Starta igen på vanliga månadsrader och på schemalagda abonnemang var för sig. Kontrollera tom nollrad, nollutfall, betald rad, dubbla klick, inaktuell revision och uppehåll. Vid återstart utan rad ska betalsättet följa med. Kontrollera att kreditköp inte ger en extra utbetalning. Räkna aldrig ett framtida pris som tidigare pris.
+
+Stäm av sparrader mot både plan, bokföring och räkningar. Testa två konton, en okopplad rad, samma namn vid kopiering och egna reservsyften genom Excel. Överföringar får aldrig kopplas till befintliga konton enbart utifrån beloppet.

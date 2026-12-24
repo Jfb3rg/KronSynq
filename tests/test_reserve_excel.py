@@ -187,6 +187,20 @@ class RoundTripTest(ReserveBase):
         self.add("reserve_payment", "Linser", kr(600), account_id=self.tax, payment_class="lenses")
         self.add("reserve_payment", "Bilservice", kr(900), account_id=self.transport)
 
+    def test_eget_syfte_vid_nytt_konto_och_sammanfogning(self):
+        aid = self.account("Fritid", purpose="other:Cykelservice")
+        self.add("reserve_alloc", "Cykel", kr(39), account_id=aid)
+        self.add("reserve_payment", "Slang", kr(18), account_id=aid)
+        data = self.export()
+        self.commit(self.preview(data), strategy="merge")
+        self.assertEqual(len([r for r in self.items() if r["account_id"] == aid]), 2)
+        self.conn.execute("DELETE FROM items WHERE account_id=?", (aid,))
+        self.conn.execute("DELETE FROM accounts WHERE id=?", (aid,))
+        self.commit(self.preview(data, 2030))
+        row = self.conn.execute("SELECT id, purpose FROM accounts WHERE name='Fritid'").fetchone()
+        self.assertEqual(row["purpose"], "other:Cykelservice")
+        self.assertEqual(len([r for r in self.items(2030) if r["account_id"] == row["id"]]), 2)
+
     def test_nytt_ar_och_ersatt_behaller_konton(self):
         self.fill()
         want = sorted((i["kind"], i["budget"], i["account_id"], i["payment_class"]) for i in self.items())

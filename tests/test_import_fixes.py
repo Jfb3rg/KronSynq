@@ -223,7 +223,7 @@ class SubscriptionMerge(Base):
         p = self.preview(book("1"))
         flag, = self.flags(p, "merge_conflict")
         self.assertEqual(flag["ref"], "L2")
-        self.assertIn("avtal", flag["text"])
+        self.assertIn("schemalagt abonnemang", flag["text"])
         self.assert_blocked(p, "merge")
         self.commit(p, "merge", **{flag["id"]: "skip"})
         self.assertEqual([i["budget"] for i in self.named("Streaming")], [kr(140)])

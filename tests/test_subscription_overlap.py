@@ -123,7 +123,7 @@ class SubscriptionOverlapTest(TempDataMixin, unittest.TestCase):
         self.assertEqual([m["bills"] for m in forecast], [MANUELL] + [0] * 11)
         plan = self.kopiera()
         self.assertFalse(plan["rows"])
-        self.assertIn("följer avtalet", " ".join(plan["notes"]))
+        self.assertIn("följer betalningsschemat", " ".join(plan["notes"]))
         self.assertEqual(len(planning.preview(self.conn, JAN, (2032, 1))["rows"]), 1)
 
     def test_contract_starting_later_preserves_current_plan(self):

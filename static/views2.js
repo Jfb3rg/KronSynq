@@ -5,9 +5,10 @@
 const YEAR_ROWS = [
   ["income_total", "Nettoinkomster", true], ["gross","Bruttolön (separat)",true], ["fixed_only", "Fasta räkningar", true], ["loans", "Lån", true],
   ["subs", "Abonnemang", true],
-  ["autogiro_only", "Autogiro", true], ["savings_part", "Sparande", true], ["bills_total", "Summa räkningar", true],
+  ["autogiro_only", "Autogiro", true], ["savings_part", "Sparande i räkningar", true], ["bills_total", "Summa räkningar", true],
   ["left", "Kvar efter räkningar", true], ["allocs_total", "Transport och reserver", true], ["disposable", "Disponibelt", true],
   ["living_budget", "Levnadsbudget", true], ["extra", "Möjligt extra sparande", true],
+  ["savings_budget", "Planerat sparande", true], ["savings_actual", "Bokfört sparande", true],
   ["reserve_payments", "Uttag ur reserv · plan med utfall", true], ["card_invoices", "Kortfakturor · plan med utfall", true],
 ];
 const val = (m, k) => !m.exists ? null : (["fixed", "subs", "autogiro"].includes(k) ? m.bills[k] : m[k]);
@@ -49,7 +50,7 @@ VIEWS.ar = async (args, tok) => {
   const tiles = h("div", { class: "hero" },
     tile("Nettoinkomster " + y, t.income_total, `Brutto ${fmt(t.gross)} (separat)`, null),
     tile("Disponibelt " + y, t.disposable, `Räkningar ${fmt(t.bills_total)} · avsättningar ${fmt(t.allocs_total)}`, null),
-    tile("Möjligt extra sparande", t.extra, `Sparöverföringar ${fmt(t.savings_part)}`, null));
+    tile("Möjligt extra sparande", t.extra, `Bokfört sparande ${fmt(t.savings_actual)}`, null));
   const main = $("#main");
   main.replaceChildren(
     h("div", { class: "toolbar" }, h("h1", null, "Årsöversikt"), h("div", { class: "spacer" }), ysel, csel,
@@ -194,7 +195,7 @@ function compareCard(a, b) {
 
 /* ---------- skulder & sparande ---------- */
 const DEBT_KIND = { loan: "Lån", credit: "Kredit", internal: "Internt lån" };
-const PURPOSE = { "": "—", transport: "Transport", tax: "Fordonsskatt & linser", other: "Övrigt" };
+const PURPOSE = { "": "—", transport: "Transport", tax: "Fordonsskatt & linser", other: "Övrigt", custom: "Eget syfte" };
 
 VIEWS.konton = async (args, tok) => {
   const y=Number(args[0]) || ST.year;
@@ -231,7 +232,7 @@ VIEWS.konton = async (args, tok) => {
             h("td",{class:"r"},h("button",{class:"btn ghost",onclick:()=>accountDialog(a)},"Ändra"))) :
           h("tr", null,
           h("td", null, a.name, a.archived?h("span",{class:"badge"},"Arkiverat"):null, a.owner ? h("div", { class: "muted small" }, a.owner) : null),
-          h("td", null, ACC_KIND[a.kind], a.purpose ? h("div", { class: "muted small" }, PURPOSE[a.purpose]) : null),
+          h("td", null, ACC_KIND[a.kind], a.purpose ? h("div", { class: "muted small" }, a.purpose.startsWith("other:") ? a.purpose.slice(6) : PURPOSE[a.purpose]) : null),
           h("td", { class: "r" }, amtSpan(a.year_opening)),
           h("td", { class: "r" }, amtSpan(a.balance)),
           h("td", { class: "r" }, bookedAmount(a)),
@@ -282,8 +283,12 @@ function debtLedgerDialog(x) {
 function accountDialog(a) {
   const isNew = !a;
   a = a || { name: "", kind: "savings", purpose: "", owner: "", opening: null, opening_year: null, opening_month: null, goal: null, goal_date: null, note: "" };
+  const own=a.purpose?.startsWith("other:");
+  const purposeText=h("input",{value:own?a.purpose.slice(6):"",maxlength:60});
+  const ownField=field("Beskriv syftet",purposeText);
+  const savingsInfo=h("p",{class:"muted small"},"Varje sparkonto har eget saldo. Välj kontot på sparraden i Månad → Sparande. Markera Betald eller fyll i Utfall när du har fört över pengarna.");
   const f = {
-    name: h("input", { value: a.name }), kind: select(Object.entries(ACC_KIND), a.kind), purpose: select(Object.entries(PURPOSE), a.purpose || ""),
+    name: h("input", { value: a.name }), kind: select(Object.entries(ACC_KIND), a.kind), purpose: select(Object.entries(PURPOSE), own?"custom":a.purpose || ""),
     owner: h("input", { value: a.owner || "", placeholder: "t.ex. barnets namn" }), opening: amountInput(a.opening, { placeholder: "okänt" }),
     opening_year: h("input", { type: "number", value: a.opening_year ?? "", min: 1900, max: 2200 }),
     opening_month: select([["", "—"], ...MONTHS.map((n, i) => [i + 1, cap(n)])], a.opening_month ?? ""),
@@ -293,11 +298,17 @@ function accountDialog(a) {
   const budgetOnly=h("input",{type:"checkbox",checked:!!a.budget_only});
   const annual=amountInput(a.annual_cost);
   const options=h("div",{class:"reserve-settings"},
+    field("Syfte",f.purpose),ownField,
     h("label",{class:"check"},separate,"Separat sparkonto · betalningar dras direkt härifrån"),
     h("label",{class:"check"},budgetOnly,"Följ endast budgeten utan saldopåminnelser"),
     field("Beräknad årskostnad (valfri)",annual),
     h("p",{class:"small muted"},"Kontotyp och separat sparkonto gäller alla månader. För att stämma av en enskild månad använder du Stäm av saldo i månadsvyn."));
-  const syncOptions=()=>{options.hidden=f.kind.value!=="reserve";};
+  const syncOptions=()=>{
+    options.hidden=f.kind.value!=="reserve";
+    ownField.hidden=f.purpose.value!=="custom";
+    savingsInfo.hidden=!["savings","child_savings"].includes(f.kind.value);
+  };
+  f.purpose.onchange=syncOptions;
   f.kind.onchange=syncOptions;
   syncOptions();
   if(a.opening!=null && a.opening_year && a.opening_month) {
@@ -306,14 +317,14 @@ function accountDialog(a) {
   const btns = [];
   if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort konto", "Konton med poster arkiveras i stället för att raderas.", "Ta bort", true))) return false; await api("DELETE", `/api/accounts/${a.id}?year=${ST.year}`); route(); } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
-    const p = { name: f.name.value, kind: f.kind.value, purpose: f.purpose.value, owner: f.owner.value, opening: readAmount(f.opening),
+    const p = { name: f.name.value, kind: f.kind.value, purpose: f.kind.value!=="reserve"?"":f.purpose.value==="custom"?"other:"+purposeText.value.trim():f.purpose.value, owner: f.owner.value, opening: readAmount(f.opening),
       opening_year: f.opening_year.value ? Number(f.opening_year.value) : null, opening_month: f.opening_month.value ? Number(f.opening_month.value) : null,
       goal: readAmount(f.goal), goal_date: f.goal_date.value || null, note: f.note.value };
     if(f.kind.value==="reserve") Object.assign(p,{separate:separate.checked,budget_only:budgetOnly.checked,annual_cost:readAmount(annual)});
     await api(isNew ? "POST" : "PATCH", isNew ? "/api/accounts" : `/api/accounts/${a.id}`, p); toast("Sparat"); route();
   } });
-  dialog(isNew ? "Nytt konto" : a.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Syfte (reserver)", f.purpose), field("Ägare", f.owner),
-    field("Ingångssaldo (kräver år och månad)", f.opening), field("Gäller från år", f.opening_year), field("Månad", f.opening_month), field("Sparmål", f.goal), field("Måldatum", f.goal_date)),options,field("Anteckning", f.note)), btns);
+  dialog(isNew ? "Nytt konto" : a.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Ägare", f.owner),
+    field("Ingångssaldo (kräver år och månad)", f.opening), field("Gäller från år", f.opening_year), field("Månad", f.opening_month), field("Sparmål", f.goal), field("Måldatum", f.goal_date)),savingsInfo,options,field("Anteckning", f.note)), btns);
 }
 
 function debtDialog(x) {
@@ -347,27 +358,62 @@ const CYCLE = { month: "Månad", quarter: "Kvartal", year: "År", once: "Engång
 const CUR = ["SEK", "EUR", "USD", "GBP"];
 const fmtCur = (minor, cur) => cur === "SEK" ? fmt(minor) : `${fmt(minor, { unit: false })} ${cur}`;
 
-function monthlySubscriptions(month, hasContracts) {
+function restartMonthly(month,entry) {
+  const price=amountInput(entry.previous);
+  const info=currencyInput(price);
+  const copy=h("input",{type:"checkbox",checked:!!entry.recurring});
+  dialog("Starta igen – "+entry.label,h("div",null,
+    h("p",null,"Priset gäller "+period([month.year,month.month])+". Tidigare och redan skapade månader behåller sina belopp."),
+    entry.previous?h("p",{class:"muted small"},"Senaste beloppet är förifyllt. Ändra om priset har ändrats."):null,
+    field("Pris",price),info,
+    entry.method?h("p",{class:"muted small"},"Betalsätt · "+METHOD_LABEL[entry.method]):null,
+    h("label",{class:"check"},copy,"Ta med när jag kopierar månaden"),
+    h("p",{class:"muted small"},"Detta ändrar bara din budget. Du behöver själv starta tjänsten hos leverantören.")),
+    [{label:"Avbryt"},{label:"Starta igen",cls:"primary",onClick:async()=>{
+      const q=await price.quote();
+      if(q===false) return false;
+      const budget=q?.sek??readAmount(price,{allowEmpty:false});
+      if(budget<=0) throw new Error("Ange ett pris över noll.");
+      const result=await api("POST","/api/month/"+month.year+"/"+month.month+"/restart-sub",
+        {budget,budget_fx:q,recurring:copy.checked,revision:entry.revision});
+      renderMonth(result);
+      toast("Abonnemanget är med i månadens budget.");
+    }}]);
+}
+
+function restartButton(month,entry) {
+  return h("button",{type:"button",class:"btn restart-sub",title:"Starta igen – "+entry.label,
+    onclick:ev=>{ev.stopPropagation();restartMonthly(month,entry);}},"Starta igen");
+}
+
+function monthlySubscriptions(month, hasContracts, restart) {
+  const earlier=restart.filter(e=>e.item_id==null);
+  const available=new Map(restart.map(e=>[e.item_id,e]));
   const title = period([month.year, month.month]);
   const rows = month.items.filter(i => i.kind === "card_sub");
   const other = month.items.filter(i => i.kind !== "card_sub" && i.subscription_id);
+  const zero=rows.filter(i=>i.eff===0).length;
   const heading = h("div", {class:"card-head"},
     h("h2", null, title),
     month.exists ? h("strong", null, amtSpan(month.summary.bills.subs)) : null);
   const entry = i => {
-    const source = i.subscription_id ? "Avtal" : i.source_ref ? "Excel" : "Månadspost";
+    const source = i.subscription_id ? "Schemalagt" : i.source_ref ? "Excel" : "Månadspost";
     const group = i.kind === "card_sub" ? "" : " · " + month.kinds[i.kind];
     return h("li", null, h("button", {type:"button", onclick:()=>itemDialog(month, i),
       "aria-label":"Ändra månadspost " + i.label},
       h("span", null, h("strong", null, i.label), h("small", {class:"muted"}, source + group +
-        (i.credit_purchase ? " · Kreditköp" : i.paid ? " · Betald" : " · Obetald"))),
-      amtSpan(i.eff), h("span", {"aria-hidden":"true"}, "›")));
+        (i.idle_subscription ? " · Ingen kostnad" : i.credit_purchase ? " · Kreditköp" : i.paid ? " · Betald" : " · Obetald"))),
+      amtSpan(i.eff), h("span", {"aria-hidden":"true"}, "›")),
+      available.has(i.id)?restartButton(month,available.get(i.id)):null);
   };
   return h("section", {class:"card month-subs", "aria-label":"Månadens abonnemang"}, heading,
     month.exists ? [
+      rows.length?h("p",{class:"sub-count"},rows.length+" abonnemang · "+(rows.length-zero)+" med belopp · "+zero+" med 0 kr"):null,
       h("p", {class:"muted"}, "Samma poster som under Abonnemang i Månad. Ändringar gäller bara " + monthName(month.month) + "."),
       rows.length ? h("ul", null, rows.map(entry)) : h("p", null, "Inga poster i gruppen Abonnemang ännu."),
-      other.length ? [h("h3",null,"Avtal som ingår i andra grupper"),
+      earlier.length?h("details",null,h("summary",null,"Tidigare abonnemang som saknas denna månad ("+earlier.length+")"),
+        earlier.map(e=>h("div",{class:"row earlier-sub"},h("strong",null,e.label),restartButton(month,e)))):null,
+      other.length ? [h("h3",null,"Abonnemang som ingår i andra grupper"),
         h("p",{class:"muted small"},"Dessa ingår redan i sina grupper och räknas inte i summan ovan."),
         h("ul",null,other.map(entry))] : null,
       h("div", {class:"row"},
@@ -387,7 +433,7 @@ function subscriptionHistory(year, rows) {
   };
   return h("section",{class:"card sub-history"},
     h("h2",null,"Abonnemang månad för månad · "+year),
-    h("p",{class:"muted small"},"Varje månad visar bokförda belopp och eventuell plan. Streck betyder att månadspost saknas. Poster med samma namn summeras. Välj ett belopp för att öppna månaden."),
+    h("p",{class:"muted small"},"Varje månad visar bokförda belopp och eventuell plan. Streck betyder att månaden saknar belopp eller har en tom nollrad. Poster med samma namn summeras. Välj ett belopp för att öppna månaden."),
     h("div",{class:"tablewrap"},h("table",{class:"year-table"},
       h("thead",null,h("tr",null,h("th",null,"Namn"),MONTHS_SHORT.map(m=>h("th",{class:"r"},cap(m))))),
       h("tbody",null,rows.map(row=>h("tr",null,h("td",null,row.name),
@@ -407,16 +453,16 @@ VIEWS.abonnemang = async (args, tok) => {
   $("#main").replaceChildren(
     calendarBar(month),
     h("h1", null, "Abonnemang och prenumerationer"),
-    monthlySubscriptions(month, d.subscriptions.length),
+    monthlySubscriptions(month, d.subscriptions.length, month.restart),
     subscriptionHistory(month.year,d.history),
-    h("div", {class:"toolbar"}, h("h2", null, "Avtal · "+period([month.year,month.month])), h("div", {class:"spacer"}),
-      h("button", {class:"btn primary", onclick:()=>subDialog(null)}, "+ Nytt avtal")),
-    h("p", {class:"muted"}, "Poster från Excel behöver inte registreras igen. Använd avtal för prisändringar, uppsägning och betalningar varje månad, kvartal eller år."),
+    h("div", {class:"toolbar"}, h("h2", null, "Betalningsschema · "+period([month.year,month.month])), h("div", {class:"spacer"}),
+      h("button", {class:"btn primary", onclick:()=>subDialog(null)}, "+ Nytt betalningsschema")),
+    h("p", {class:"muted"}, "Valfritt för abonnemang med fasta datum. Här kan du planera prisändringar, uppsägning och betalningar per månad, kvartal eller år."),
     ...(d.subscriptions.length ? [
     h("p", {class:"muted small"}, "Pris och jämförelse gäller vald månad. Nästa debitering räknas från månadens början. Efter ett uppehåll väljer du Starta igen för en ny period. Synka abonnemang hämtar saknade debiteringar till vald månad."),
     h("div", { class: "hero" },
-      tile("Avtal · jämförbart per månad", d.monthly_comparable_total, `${active.length} aktiva avtal`, null),
-      tile("Planerade avtalsbetalningar "+month.year, yearCharges, `${cal.from} – ${cal.to}`, null),
+      tile("Schemalagt per månad", d.monthly_comparable_total, `${active.length} aktiva scheman`, null),
+      tile("Schemalagda betalningar "+month.year, yearCharges, `${cal.from} – ${cal.to}`, null),
       tile("Nästa debitering", 0, "", null)),
     h("section", { class: "card" }, h("div", { class: "tablewrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Period"), h("th", { class: "r" }, "Debitering"), h("th", { class: "r" }, "I SEK"), h("th", { class: "r" }, "Jämförbar/mån"), h("th", null, "Nästa"), h("th", null, "Nästa uppsägningsfrist"), h("th", null, "Status"), h("th"))),
@@ -432,8 +478,8 @@ VIEWS.abonnemang = async (args, tok) => {
         h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: () => subDialog(x) }, "Ändra"),
           x.end_date && x.cycle!=="once" && x.cycle!=="lifetime" && !d.subscriptions.some(a=>a.name===x.name && a.start_date>x.end_date) ?
             h("button",{class:"btn",onclick:()=>subDialog(null,x)},"Starta igen"):null))))))),
-    h("section", { class: "card" }, h("h2", null, "Avtalskalender "+month.year),
-      h("p", { class: "muted small" }, "Planerade debiteringar enligt avtalsperioderna. Kalendern visar även uppsägningsfrister."),
+    h("section", { class: "card" }, h("h2", null, "Betalningskalender "+month.year),
+      h("p", { class: "muted small" }, "Planerade debiteringar enligt betalningsschemat. Kalendern visar även uppsägningsfrister."),
       Object.keys(byMonth).length ? Object.entries(byMonth).map(([ym, evs]) => h("div", { class: "cal-month" },
         h("h3", null, `${monthName(Number(ym.slice(5)))} ${ym.slice(0, 4)}`),
         h("table", null, h("tbody", null, evs.map((e) => h("tr", null, h("td", { style: null }, e.date), h("td", null, e.name),
@@ -460,7 +506,7 @@ function subDialog(x, previous=null) {
   x = x || { name: "", category: "", cycle: "month", start_date: todayISO().slice(0,7)===selected.slice(0,7)?todayISO():selected, end_date: null, cancelled_on: null, notice_days: 0, method: "kort", note: "", kind: "card_sub", prices: [] };
   const cur = x.current || (x.prices && x.prices[x.prices.length - 1]) || { amount: 0, currency: "SEK" };
   const f = {
-    name: h("input", { value: x.name }), category: h("input", { value: x.category || "" }), cycle: select(Object.entries(CYCLE), x.cycle),
+    name: h("input", { value: x.name, disabled: !!previous }), category: h("input", { value: x.category || "" }), cycle: select(Object.entries(CYCLE), x.cycle),
     start_date: h("input", { type: "date", value: x.start_date }), end_date: h("input", { type: "date", value: x.end_date || "" }),
     cancelled_on: h("input", { type: "date", value: x.cancelled_on || "" }), notice_days: h("input", { type: "number", min: 0, max: 400, value: x.notice_days || 0 }),
     method: select(Object.entries(METHOD_LABEL), x.method || ""), kind: select([["card_sub", "Abonnemang"], ["bill", "Fast räkning"], ["autogiro", "Autogiro"]], x.kind || "card_sub"),
@@ -483,9 +529,9 @@ function subDialog(x, previous=null) {
     if (isNew) { const price=await convertedPrice(f.amount,f.currency); if(!price)return false; Object.assign(p,price); }
     await api(isNew ? "POST" : "PATCH", isNew ? "/api/subscriptions" : `/api/subscriptions/${x.id}`, p); toast("Sparat"); route();
   } });
-  dialog(previous?"Starta igen":isNew ? "Nytt avtal" : x.name, h("div", null,
+  dialog(previous?"Starta igen":isNew ? "Nytt betalningsschema" : x.name, h("div", null,
     previous?h("p",{class:"info"},"Förra perioden slutade "+previous.end_date+". Kontrollera första debitering och pris. Tidigare månader behåller sina belopp."):null,
-    h("p",{class:"small muted"},"Skriv 15 EUR för att spara ett fast pris i kronor. För ett avtal i euro skriver du 15 och väljer EUR i valutalistan."),
+    h("p",{class:"small muted"},"Skriv 15 EUR för att spara ett fast pris i kronor. För ett pris i euro skriver du 15 och väljer EUR i valutalistan."),
     h("div", { class: "grid2" }, field("Namn", f.name), field("Kategori", f.category), field("Period", f.cycle), field("Start / första debitering", f.start_date),
       isNew ? h("div",null,field("Pris", f.amount),priceInfo) : null, isNew ? field("Valuta", f.currency) : null,
       field("Uppsagd datum", f.cancelled_on), field("Sista giltighetsdag", f.end_date), field("Uppsägningstid (dagar)", f.notice_days), field("Betalningssätt", f.method), field("Bokförs som", f.kind)),

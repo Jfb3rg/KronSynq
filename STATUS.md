@@ -1,3 +1,10 @@
+# KronSynq 0.3.5-dev
+
+## Abonnemang och sparande
+391 godkända prov lokalt i fyra grupper (17, 143, 82 och 149). Nyinstallation och uppgradering från 0.3.4-dev godkända med fiktiva uppgifter i isolerad Docker. Claude Code granskade bland annat betalsätt vid återstart, snabb inmatning, årsbelopp och egna syften vid återimport. Dessa områden har fått rättningar och utökade prov.
+
+Starta igen gäller den valda månaden. För en schemalagd tjänst finns en separat återstart med datum. Kontrollera efter uppdatering att versionen visas i sidhuvudet. Ladda om öppna flikar. Konto väljs på sparraden och ingen historisk överföring flyttas vid installation.
+
 # KronSynq 0.3.4-dev
 
 ## Kalenderår och reserver

@@ -195,7 +195,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
                 notes.append(f"{i['label']} är en kortfaktura som inte är markerad som återkommande och ingår inte.")
                 continue
             notes.append(
-                f"{i['label']} styrs av avtal eller är en separat betalning eller ett köp."
+                f"{i['label']} följer ett betalningsschema eller är en separat betalning eller ett köp."
             )
             continue
         choices.append(
@@ -219,6 +219,12 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             if i["account_id"] in filled or legacy_zero:
                 conflicts.append(i["label"])
                 continue
+        if i["kind"] == "savings_transfer" and any(
+                other["kind"] == "savings_transfer"
+                and contract_name(other["label"]) == contract_name(i["label"])
+                and (not i["account_id"] or not other["account_id"]) for other in existing):
+            conflicts.append(i["label"])
+            continue
         row = {k: i[k] for k in calc.COPY_FIELDS}
         row["series_key"] = i["series_key"] or f"rad-{i['id']}"
         if (
@@ -230,7 +236,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             conflicts.append(i["label"])
             continue
         if mode != "select" and follows_schedule(i, scheduled):
-            notes.append(f"{i['label']} följer avtalet och har ingen ny debitering denna månad.")
+            notes.append(f"{i['label']} följer betalningsschemat och har ingen ny debitering denna månad.")
             continue
         if i["due_date"]:
             date, day, offset, kept = move_due_date(i, src, dst)
@@ -376,7 +382,7 @@ def forecast(conn, year):
                 planned=bool(month),
                 income=sm["income_total"],
                 bills=sm["bills_total"],
-                savings=sm["savings_part"],
+                savings=sm["savings_budget"],
                 extra=sm["extra"],
                 cash=sm["cashflow"]["net"],
                 actual=sm["real"]["net"],

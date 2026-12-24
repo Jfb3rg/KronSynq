@@ -112,6 +112,12 @@ def weeks_per_month(conn):
     return w if 1 <= w <= 6 else 4
 
 
+def idle_subscription(item):
+    """En öppen nollrad kan användas igen. Även noll är ett uttryckligt utfall."""
+    return (item["kind"] == "card_sub" and not item.get("subscription_id") and not item.get("paid")
+            and item.get("actual") is None and item["budget"] == 0)
+
+
 def summarize(month, items, accounts, weeks=4):
     """Månadens budget, formler och kassaflöde. Ren funktion (ingen databas)."""
     month = month or {"gross": 0, "living_budget": 0}
@@ -127,6 +133,10 @@ def summarize(month, items, accounts, weeks=4):
     groups = {g: total(ks) for g, ks in BILL_GROUPS.items()}
     bills_total = sum(groups.values())
     savings_part = total(("savings_transfer",))
+    transfers_to_savings = by.get("savings_transfer", [])
+    savings_budget = sum(i["budget"] for i in transfers_to_savings)
+    savings_booked = [i for i in transfers_to_savings if i["paid"] or i["actual"] is not None]
+    savings_actual = sum(map(eff, savings_booked))
     debt_part = total(("debt_payment",))
     display = dict.fromkeys(BILL_KINDS, 0)
     for k in BILL_KINDS:
@@ -148,7 +158,7 @@ def summarize(month, items, accounts, weeks=4):
     disp_week = money.div_round(disposable, weeks) if weeks else 0
 
     outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i)]
-    unpaid = [i for i in outflows if not i["paid"]]
+    unpaid = [i for i in outflows if not i["paid"] and not idle_subscription(i)]
     remaining = sum(eff(i) for i in unpaid)
     paid_total = sum(eff(i) for i in outflows if i["paid"])
     reserve_payments = sum(eff(i) for i in by.get("reserve_payment", []))
@@ -214,11 +224,15 @@ def summarize(month, items, accounts, weeks=4):
     actual_items = [i for k in BILL_KINDS for i in by.get(k, []) if i["actual"] is not None]
     for key, name, rows in (
         ("loans", "Varav lån", [i for i in items if display_kind(i) == "debt_payment"]),
-        ("savings", "Varav sparande", by.get("savings_transfer", [])),
+        ("savings", "Sparande i räkningar", by.get("savings_transfer", [])),
         ("actual_bills", "Utfall räkningar", actual_items),
         ("paid_total", "Betalda poster", [i for i in outflows if i["paid"]]),
     ):
         fx[key] = _formula(name, [(i["label"], eff(i), "+") for i in rows], sum(map(eff, rows)))
+    fx["savings_budget"] = _formula("Planerade sparöverföringar",
+        [(i["label"], i["budget"], "+") for i in transfers_to_savings], savings_budget)
+    fx["savings_actual"] = _formula("Bokförda sparöverföringar",
+        [(i["label"], eff(i), "+") for i in savings_booked], savings_actual)
     for purpose, title in (("transport", "Transport"), ("tax", "Skattereserv och linser")):
         terms = [(i["label"], eff(i), "+") for i in by.get(ALLOC_KIND, [])
                  if (accounts.get(i.get("account_id")) or {}).get("purpose") == purpose]
@@ -231,6 +245,7 @@ def summarize(month, items, accounts, weeks=4):
         "fixed_only": display["bill"], "autogiro_only": display["autogiro"], "loans": display["debt_payment"],
         "bills": groups, "bills_total": bills_total,
         "savings_part": savings_part, "debt_part": debt_part,
+        "savings_budget": savings_budget, "savings_actual": savings_actual,
         "consumption_part": bills_total - savings_part,
         "left": left, "allocs": allocs, "allocs_total": allocs_total,
         "disposable": disposable, "living_budget": living, "weeks": weeks,
@@ -504,7 +519,7 @@ def starts_after(row, year):
 
 
 METRICS = ("income_total", "bills_total", "left", "allocs_total", "disposable", "living_budget", "extra",
-           "fixed_only", "loans", "autogiro_only", "savings_part", "reserve_payments", "card_invoices", "gross")
+           "fixed_only", "loans", "autogiro_only", "savings_part", "savings_budget", "savings_actual", "reserve_payments", "card_invoices", "gross")
 
 
 def archived_in_year(conn, row, year, *, debt=False):
@@ -584,6 +599,11 @@ DRILL = {
 
 
 def drill(conn, year, metric, month=None):
+    if metric in ("savings_budget", "savings_actual"):
+        rows = drill(conn, year, "savings_part", month)
+        if metric == "savings_actual":
+            return [r for r in rows if r["paid"] or r["actual"] is not None]
+        return [dict(r, actual=None) for r in rows]
     if metric in ("tax_actual", "lenses_actual", "tax_alloc", "tax_alloc_actual"):
         kind = "reserve_alloc" if metric.startswith("tax_alloc") else "reserve_payment"
         rows = drill(conn, year, "allocs_total" if kind == "reserve_alloc" else "reserve_payments", month)

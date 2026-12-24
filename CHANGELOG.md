@@ -1,4 +1,10 @@
 # Ändringslogg
+## 0.3.5-dev
+- Starta igen finns på vanliga tomma abonnemangsrader i både Månad och Abonnemang. Den befintliga raden används även vid Excel-import. Tidigare abonnemang som saknas i månaden kan hämtas med tidigare betalsätt. Betalningsschema är valfritt.
+- Tomma nollrader räknas inte som obetalda. Registrerade utfall på noll finns kvar i historiken.
+- Planerat och bokfört sparande visas separat. Välj sparkonto direkt på sparraden. Årsvyn visar också hur mycket av sparandet som ingår i räkningarna.
+- Syfte visas bara för reserver. Eget syfte kan anges i text och följer med vid Excel-export av insättningar och uttag.
+
 ## 0.3.4-dev
 - Versionen syns vid logotypen, vid inloggning och under Inställningar.
 - Abonnemang visar registrerade belopp månad för månad. Starta igen skapar en ny avtalsperiod efter ett uppehåll. Avtal räknas i jämförelsen under de månader de gäller.

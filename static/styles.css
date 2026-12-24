@@ -260,9 +260,11 @@ pre.code { background: var(--surface-2); padding: 10px; border-radius: 8px; over
 .month-state select{border-left:6px solid var(--state-color);min-height:40px;width:auto;cursor:pointer}
 .month-state select:disabled{opacity:1;cursor:default}
 .month-subs ul{list-style:none;padding:0;margin:12px 0}
+.month-subs li,.earlier-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.month-subs .earlier-sub{justify-content:space-between;margin:10px 0}
 .month-subs li{border-top:1px solid var(--border)}
 .month-subs li:last-child{border-bottom:1px solid var(--border)}
-.month-subs li button{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;text-align:left;
+.month-subs li>button:first-child{flex:1 1 200px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;text-align:left;
   width:100%;padding:10px 4px;gap:10px;border:none;background:transparent;color:inherit;cursor:pointer;font:inherit}
 .month-subs li button:hover{background:var(--surface-2)}
 .month-subs strong{overflow-wrap:anywhere}
@@ -481,5 +483,9 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
   .year-ledger td.r::before { content:attr(data-title); font-size:.9em; color:var(--text-2); }
   .year-ledger a { padding:.7rem 0; }
 }
-.sub-history td:first-child { max-width:min(38vw,16rem);overflow-wrap:anywhere; }
+.sub-history td:first-child { min-width:min(36vw,9rem);max-width:min(38vw,16rem);overflow-wrap:anywhere; }
 .sub-history a { flex-direction:column;justify-content:center;align-items:flex-end;white-space:nowrap; }
+
+.restart-sub{white-space:nowrap;margin:3px 0}
+.savings-target{overflow-wrap:anywhere;white-space:normal;text-align:left}
+.month-subs li .restart-sub{margin-left:auto}

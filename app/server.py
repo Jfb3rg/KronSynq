@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.4-dev"
+VERSION = "0.3.5-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -247,10 +247,12 @@ def month_payload(conn, y, m):
     exists = {(r[0], r[1]) for r in conn.execute("SELECT year, month FROM months")}
     latest_before = conn.execute("SELECT year, month FROM months WHERE year*12+month-1 < ? "
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
+    restart = restart_candidates(conn, y, m, mo, items)
     for i in items:
         # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
         i["revision"] = planning.digest(dict(i, year=y, month=m))
         i["eff"] = calc.eff(i)
+        i["idle_subscription"] = calc.idle_subscription(i)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
         for key in ("budget_fx","actual_fx"):
@@ -264,7 +266,7 @@ def month_payload(conn, y, m):
         a["simple_transport"] = calc.simple_transport(conn, a, (y, m))
         if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
-    return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
+    return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
             "accounts": accounts, "debts": debts,
             "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
             "available": sorted(exists), "month_states": states, "status_revision": revision,
@@ -410,6 +412,11 @@ def item_details(req, fields, old=None):
         acc = req.conn.execute("SELECT kind FROM accounts WHERE id=?", (merged.get("account_id"),)).fetchone()
         if not acc or acc[0]!="reserve":
             raise ApiError(400, "Välj en reserv som konto.")
+    if merged.get("kind") == "savings_transfer" and merged.get("account_id") and (
+            old.get("kind") != "savings_transfer" or merged["account_id"] != old.get("account_id")):
+        account = req.conn.execute("SELECT kind FROM accounts WHERE id=?", (merged["account_id"],)).fetchone()
+        if not account or account["kind"] == "reserve":
+            raise ApiError(400, "Välj ett sparkonto, barnsparande eller bankkonto för sparöverföringen.")
     for key in ("budget","actual"):
         name = key+"_fx"
         data = req.json().get(name)
@@ -630,13 +637,23 @@ def year_drill(req, y):
 
 # ---------- konton, reserver, skulder ----------
 
+def reserve_purpose(value):
+    if value in ("", "transport", "tax", "other"):
+        return value
+    if isinstance(value, str) and value.startswith("other:"):
+        label = v_str(value[6:], "Eget syfte", 60)
+        if label:
+            return "other:" + label
+    raise ApiError(400, "Ange ett syfte för reserven.")
+
+
 ACCOUNT_FIELDS = {
     "separate": lambda v: int(bool(v)),
     "budget_only": lambda v: int(bool(v)),
     "annual_cost": lambda v: v_int(v,"Årskostnad",0,null=True),
     "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
     "kind": lambda v: v if v in ("bank", "savings", "child_savings", "reserve") else (_ for _ in ()).throw(ApiError(400, "Ogiltig kontotyp")),
-    "purpose": lambda v: v if v in ("", "transport", "tax", "other") else (_ for _ in ()).throw(ApiError(400, "Ogiltigt syfte")),
+    "purpose": reserve_purpose,
     "owner": lambda v: v_str(v, "Ägare", 60),
     "opening": lambda v: v_int(v, "Ingångssaldo", null=True),
     "opening_year": lambda v: None if v in (None, "") else v_int(v, "År", 1900, 2200),
@@ -828,6 +845,69 @@ def _currency(v):
     return v
 
 
+def restart_candidates(conn, year, month, mo=None, items=None):
+    """Tidigare månadsrader, aldrig framtida priser eller rader som styrs av avtal."""
+    if items is None:
+        mo, items = calc.load_month(conn, year, month)
+    if not mo:
+        return []
+    def key(row):
+        return planning.contract_name(row["label"])
+    busy = {key(i) for i in items if i["kind"] in ("card_sub", "autogiro", "bill")
+            and not calc.idle_subscription(i)}
+    # Ett avtal har en egen återstart som bevarar avtalshistoriken.
+    end = subs.month_bounds(year, month)[1].isoformat()
+    busy.update(planning.contract_name(r[0]) for r in conn.execute(
+        "SELECT name FROM subscriptions WHERE start_date<=?", (end,)))
+    candidates = {}
+    for item in items:
+        if calc.idle_subscription(item) and key(item) not in busy:
+            candidates.setdefault(key(item), (item, None))
+    for row in conn.execute(
+        "SELECT i.*, m.year, m.month FROM items i JOIN months m ON m.id=i.month_id "
+        "WHERE i.kind='card_sub' AND i.subscription_id IS NULL AND (m.year,m.month)<(?,?) "
+        "AND COALESCE(i.actual,i.budget)>0 ORDER BY m.year DESC,m.month DESC,i.id DESC", (year, month)):
+        name = key(row)
+        if name in busy:
+            continue
+        current, previous = candidates.get(name, (None, None))
+        if previous is None:
+            candidates[name] = (current, dict(row))
+    result = []
+    for current, previous in candidates.values():
+        source = current or previous
+        result.append(dict(label=source["label"], item_id=current["id"] if current else None,
+                           previous=calc.eff(previous) if previous else None,
+                           recurring=source["recurring"], method=source["method"], category=source["category"],
+                           revision=planning.digest([mo["id"], year, month, current, previous])))
+    return result
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/restart-sub")
+def restart_monthly_subscription(req, y, m):
+    y, m = v_ym(y, m)
+    data = req.json()
+    amount = v_int(data.get("budget"), "Pris", 1)
+    with db.tx(req.conn):
+        entry = next((e for e in restart_candidates(req.conn, y, m) if e["revision"] == data.get("revision")), None)
+        if not entry:
+            raise ApiError(409, "Abonnemanget har ändrats. Ladda om månaden innan du försöker igen.")
+        fields = {"budget": amount, "kind": "card_sub"}
+        item_details(req, fields)
+        recurring = int(bool(data.get("recurring", entry["recurring"])))
+        fx = fields.get("budget_fx")
+        if entry["item_id"]:
+            req.conn.execute("UPDATE items SET budget=?,budget_fx=?,recurring=? WHERE id=?",
+                             (amount, fx, recurring, entry["item_id"]))
+        else:
+            mid, _ = db.get_or_create_month(req.conn, y, m)
+            req.conn.execute("INSERT INTO items(month_id,kind,label,budget,budget_fx,recurring,series_key,method,category) "
+                             "VALUES(?,'card_sub',?,?,?,?,?,?,?)",
+                             (mid, entry["label"], amount, fx, recurring, db.new_series(),
+                              entry["method"], entry["category"]))
+    return month_payload(req.conn, y, m)
+
+
 @route("GET", "/api/subscriptions")
 def list_subs(req):
     today = dt.date.fromisoformat(req.query["today"]) if re.fullmatch(r"\d{4}-\d\d-\d\d", req.query.get("today", "")) else dt.date.today()
@@ -886,21 +966,23 @@ def subscription_history(conn, year):
     """Visa bara registrerade månadsposter. Samma namn kan återkomma efter ett uppehåll."""
     groups = {}
     for item in conn.execute(
-        "SELECT m.month, i.label, i.actual, i.budget, i.paid FROM items i JOIN months m ON m.id=i.month_id "
+        "SELECT m.month, i.label, i.actual, i.budget, i.paid, i.kind, i.subscription_id FROM items i JOIN months m ON m.id=i.month_id "
         "WHERE m.year=? AND (i.kind='card_sub' OR i.subscription_id IS NOT NULL) ORDER BY m.month,i.id",
         (year,)):
+        if calc.idle_subscription(dict(item)):
+            continue
         name = planning.contract_name(item["label"])
         row = groups.setdefault(name, {"name": item["label"], "months": [None] * 12})
         idx = item["month"] - 1
         if row["months"][idx] is None:
             row["months"][idx] = {"booked": 0, "plan": 0, "has_booked": False, "pending": False}
         cell = row["months"][idx]
-        cell["plan"] += calc.eff(item)
         if item["paid"] or item["actual"] is not None:
             cell["has_booked"] = True
             cell["booked"] += calc.eff(item)
         else:
             cell["pending"] = True
+            cell["plan"] += calc.eff(item)
     return [groups[key] for key in sorted(groups)]
 
 
@@ -909,7 +991,7 @@ def validate_contract_period(row):
     if row.get("cancelled_on") and not last:
         raise ApiError(400, "Ange sista giltighetsdag så att framtida debiteringar upphör.")
     if last and last < row["start_date"]:
-        raise ApiError(400, "Sista giltighetsdagen får inte ligga före avtalsstarten.")
+        raise ApiError(400, "Sista giltighetsdagen får inte ligga före första debiteringen.")
 
 
 @route("POST", "/api/subscriptions")
@@ -925,14 +1007,16 @@ def add_sub(req):
     with db.tx(req.conn):
         if d.get("restart_of") is not None:
             original = req.conn.execute("SELECT * FROM subscriptions WHERE id=?",
-                                        (v_int(d["restart_of"], "Avtal", 1),)).fetchone()
+                                        (v_int(d["restart_of"], "Betalningsschema", 1),)).fetchone()
             if not original or not original["end_date"] or f["start_date"] <= original["end_date"]:
                 raise ApiError(409, "Den nya perioden måste börja efter föregående periods slut.")
+            if planning.contract_name(f["name"]) != planning.contract_name(original["name"]):
+                raise ApiError(409, "Behåll namnet vid återstart eller skapa ett nytt betalningsschema.")
             for other in req.conn.execute("SELECT * FROM subscriptions"):
                 if (planning.contract_name(other["name"]) == planning.contract_name(f["name"])
                         and other["start_date"] <= (f.get("end_date") or "9999-12-31")
                         and (other["end_date"] or "9999-12-31") >= f["start_date"]):
-                    raise ApiError(409, "Det finns redan en avtalsperiod med det namnet under vald tid.")
+                    raise ApiError(409, "Det finns redan ett betalningsschema med det namnet under vald tid.")
         sid = req.conn.execute(f"INSERT INTO subscriptions({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
                                list(f.values())).lastrowid
         req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?)",
@@ -948,7 +1032,7 @@ def patch_sub(req, sid):
     with db.tx(req.conn):
         old = req.conn.execute("SELECT * FROM subscriptions WHERE id=?", (int(sid),)).fetchone()
         if not old:
-            raise ApiError(404, "Avtalet finns inte.")
+            raise ApiError(404, "Betalningsschemat finns inte.")
         validate_contract_period({**dict(old), **f})
         req.conn.execute(f"UPDATE subscriptions SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(sid)])
     return list_subs(req)

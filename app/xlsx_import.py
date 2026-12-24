@@ -727,7 +727,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                             cls = next((k for k, v in RESERVE_TYPES.items() if v == info_of("alloc_type", r)), "other")
                             lines.append(dict(kind="reserve_alloc", label=label or name or "Övriga reserver", ref=ci["ref"],
                                               amount=amt, group="other", marker="", info="", empty=False,
-                                              account_ref=_account_ref(cls, name, info_of("alloc_id", r))))
+                                              account_ref=_account_ref(cls, name, info_of("alloc_id", r),
+                                                                       purpose=_custom_purpose(info_of("alloc_type", r)))))
                 if lines:
                     items.extend(lines)
                     if broken or sum(i["amount"] for i in lines) != (other_value or 0):
@@ -932,15 +933,17 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 amount,err=amount_of(take("X",row))
                 typ=text_of(take("Y",row))
                 name=text_of(take("Z",row))
-                if err or amount is None or typ not in EXTRA_TYPES:
+                purpose = _custom_purpose(typ)
+                if err or amount is None or (not purpose and typ not in EXTRA_TYPES):
                     flag("text_amount",sname,f"X{row}","Kontrollera extra betalning. Belopp eller typ saknas. Raden hoppas över.")
                     continue
                 kind="card_invoice" if typ=="Kreditkortsfaktura" else "reserve_payment"
                 it=dict(label=label or typ,amount=amount,group="review",ref=f"X{row}",
                         marker="",info="",empty=False,kind=kind)
                 if kind=="reserve_payment":
-                    cls, payment_class = EXTRA_TYPES[typ]
-                    it.update(account_ref=_account_ref(cls, name, info_of("pay_account", row)), payment_class=payment_class)
+                    cls, payment_class = ("other", None) if purpose else EXTRA_TYPES[typ]
+                    it.update(account_ref=_account_ref(cls, name, info_of("pay_account", row), purpose=purpose),
+                              payment_class=payment_class)
                 items.append(it)
 
         if extended and len(methods) < len(METHOD_COLUMNS) and any(
@@ -1189,9 +1192,18 @@ def _file_id(text, prefix):
     return int(m.group(1)) if m else None
 
 
-def _account_ref(cls, name, fid, kind=""):
+def _custom_purpose(value):
+    prefix = RESERVE_TYPES["other"] + " · "
+    if (value or "").startswith(prefix):
+        label = value[len(prefix):].strip()
+        if 1 <= len(label) <= 60:
+            return "other:" + label
+    return None
+
+
+def _account_ref(cls, name, fid, kind="", purpose=None):
     """name=None betyder att filen bara har en summa utan uppgift om konto."""
-    return {"cls": cls, "name": name, "id": _file_id(fid, "K"), "kind": kind}
+    return {"cls": cls, "name": name, "id": _file_id(fid, "K"), "kind": kind, "purpose": purpose}
 
 
 def _set_link_keys(preview):
@@ -1386,6 +1398,10 @@ def _link_plan(conn, preview):
         keys = [k for k in keys if k[2]]
         for k, sure, why, fresh, target in decide(keys, rows, "account", account_name, lambda k: cls):
             plan[k]["kind"] = uses[k][0][1]["account_ref"]["kind"]
+            if cls == "other":
+                purposes = {it["account_ref"].get("purpose") for _, it in uses[k]} - {None}
+                if len(purposes) == 1:
+                    plan[k]["purpose"] = purposes.pop()
             new = [(f"new:{fresh[0]}", f"Skapa nytt konto '{fresh[0]}'")]
             if sure and target.startswith("new:"):
                 why = "finns inte i appen"
@@ -1431,7 +1447,7 @@ def _lost_links(conn, m, month_id, resolved, targets):
         if r["debt"] and (r["kind"], f"debt:{r['debt_id']}") not in kept:
             lost[f"'{r['label']}' till lånet {r['debt']}"] = 1
         if r["sub"]:
-            lost[f"'{r['label']}' till avtalet {r['sub']}"] = 1
+            lost[f"'{r['label']}' till betalningsschemat {r['sub']}"] = 1
     return list(lost)
 
 
@@ -1503,7 +1519,8 @@ def _merge_plan(conn, preview, m, month_id, links):
 
     def _same_reserve(r, link, ptype):
         target = links[link]["target"]
-        account = target == f"account:{r['account_id']}" if target else (r["purpose"] or "other") == link[1]
+        cls = r["purpose"] if r["purpose"] in ("transport", "tax") else "other"
+        account = target == f"account:{r['account_id']}" if target else cls == link[1]
         return account and (link[1] != "tax" or payment_class(r) == ptype)
 
     def same(e, r):
@@ -1573,7 +1590,7 @@ def _merge_plan(conn, preview, m, month_id, links):
             why = "filen har fler rader med samma namn än månaden i appen."
         elif e["kinds"].intersection(("card_sub", "autogiro", "bill")) and any(
                 r["subscription_id"] and _norm(e["label"]) == _norm(r["label"]) for r in rows):
-            why = "ett avtal med samma namn är redan bokfört i en annan grupp."
+            why = "ett schemalagt abonnemang med samma namn är redan bokfört i en annan grupp."
         elif e["names"] & removed:
             why = "posten importerades tidigare men har tagits bort eller ersatts i appen."
         elif e.get("pays") and any(r["kind"] == "reserve_payment" and _same_reserve(r, *e["pays"]) for r in free):
@@ -1664,7 +1681,7 @@ def commit(conn, preview, decisions=None, strategies=None):
                 made[slot] = conn.execute("INSERT INTO debts(name, kind) VALUES(?,?)", (name, _debt_kind(name))).lastrowid
                 snapshot["created_debts"].append(made[slot])
             else:
-                purpose = link["scope"]
+                purpose = link.get("purpose") or link["scope"]
                 kind = "reserve"
                 if purpose == "bank":
                     kind, purpose = "bank", ""

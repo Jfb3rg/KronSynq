@@ -82,6 +82,12 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             _text(ws, f"{info_col}{r}", e["info"], bad)
 
 
+def _reserve_type(purpose):
+    if (purpose or "").startswith("other:"):
+        return RESERVE_TYPES["other"] + " · " + purpose[6:]
+    return RESERVE_TYPES.get(purpose, RESERVE_TYPES["other"])
+
+
 def _label(item):
     """En äldre import kan ha sparat exportens gamla rubrik som namn. Den sa betald även om posten var obetald."""
     return OWN_LABELS.get(item["label"].strip().lower(), item["label"])
@@ -205,7 +211,7 @@ def build_with_warnings(conn, year):
                         elif purpose == "tax":
                             ws[f"Y{row}"] = "Linser" if calc.payment_class(i) == "lenses" else "Fordonsskatt"
                         else:
-                            ws[f"Y{row}"] = "Transport" if purpose == "transport" else "Övrig reserv"
+                            _text(ws, f"Y{row}", _reserve_type(purpose), bad)
                         if acc:
                             _text(ws, f"Z{row}", acc["name"], bad)
                             ws[f"{META['pay_account']}{row}"] = f"K{acc['id']}"
@@ -226,7 +232,7 @@ def build_with_warnings(conn, year):
                     _text(ws, f"{META['alloc_label']}{row}", i["label"], bad)
                     ws[f"{META['alloc_amount']}{row}"] = kr(calc.eff(i))
                     if acc:
-                        ws[f"{META['alloc_type']}{row}"] = RESERVE_TYPES.get(acc["purpose"], RESERVE_TYPES["other"])
+                        _text(ws, f"{META['alloc_type']}{row}", _reserve_type(acc["purpose"]), bad)
                         _text(ws, f"{META['alloc_name']}{row}", acc["name"], bad)
                         ws[f"{META['alloc_id']}{row}"] = f"K{acc['id']}"
                 col = META["alloc_amount"]

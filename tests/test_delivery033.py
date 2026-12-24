@@ -351,7 +351,8 @@ class Browser(unittest.TestCase):
         test_ui.expect(p.locator("td.c-meth").first).to_be_visible()
         for name in (
             "Varav lån",
-            "Varav sparande",
+            "Planerade sparöverföringar",
+            "Bokförda sparöverföringar",
             "Utfall räkningar",
             "Skattereserv och linser",
         ):
