@@ -6,6 +6,7 @@
 - Skydd mot dubbelimport från föregående version och möjlighet att flytta tidigare importerade linsräkningar.
 - Valutasuffix för EUR, USD och GBP med daterad kurs, lokala alternativ och bevarat underlag i månadsposter.
 - Automatisk säkerhetskopia före uppgradering till databasschema 2.
+- Utvecklingsversion cd6059a verifierad med 147 tester lokalt och i GitHub Actions, därefter installerad och kontrollerad på Unraid.
 
 ## 0.1.0-dev
 - Första utvecklingsversionen av KronSynq med svensk månadsbudget, årsvy, avtal, konton, kalkyler och lokal Excel-hantering.
