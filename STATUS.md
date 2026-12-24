@@ -1,6 +1,9 @@
 # KronSynq 0.2.1-dev
 
-## Inför 0.2.1-dev den 24 december 2026
+## Verifierad utvecklingsleverans 2026-12-24
+[Actions 51518664076](https://github.com/Jfb3rg/KronSynq/actions/runs/51518664076) körde 200 godkända prov och byggde 7da9861495f409f0f782325ab84795d49d6f63b0. Den första Actions-körningen stoppade bygget när en andra import påbörjades för tidigt i ett webbläsarprov. Formuläret låses nu under sparandet och provet väntar på historikraden. Verifierat även med fördröjda svar. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:3fa293fc2a2884c2ef682af6e3a08e481694ff67e0ad0455f4b560c8798221b6`. Anonym hämtning och alla 27 programfiler kontrollerade. Unraid kör den verifierade avbilden. Säkerhetskopia validerad före byte. Hälsokontroll, beständig databas, filrättigheter, inloggningsvy och nekad obehörig åtkomst verifierade.
+
+## Rättningar i 0.2.1-dev
 De nio avvikelserna i granskningen har fått rättningar och tester. Claude Code skrev sex transporttester samt importändringar och 34 importprov. En ny oberoende granskning gav tre ytterligare fall. Tom C22 hålls skild från noll genom export och återimport, äldre export med kortfaktura och saknade betalsätt ger varning, och möjliga dubbletter av manuella inkomst- och betalningsposter får en konfliktfråga. Tidigare importerade månader skrivs inte om automatiskt. Databasschemat förblir 2. Alla 200 lokala tester godkända. Docker-byte från 0.2.0-dev med fiktiv databas godkänt.
 
 ## Utveckling 2026-12-24
@@ -17,7 +20,7 @@ Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ur
 [Actions 50695211145](https://github.com/Jfb3rg/KronSynq/actions/runs/50695211145) körde 127 godkända tester och byggde f881439a00398aa436fa5ed92e74715571621bce. Både dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:9c11477a30072ffe9d176b275a626556250806213d1356805c04079e097e125f`. Anonym hämtning verifierad. Unraid körde då avbilden låst till denna digest. OCI-revision, hälsokontroll, beständig databas efter containerbyte, filrättigheter, nekad obehörig åtkomst och första kontovyn är verifierade. Inget konto skapades på servern.
 
 ## Granskning 2026-12-24
-Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Inga rättningar eller driftändringar har genomförts i denna granskning.
+Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Granskningen låg till grund för 0.2.1-dev.
 
 ## Nästa steg
 Prova Transport, kortinbetalning som vanlig räkning och månadsbyte på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.

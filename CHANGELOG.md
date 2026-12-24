@@ -4,6 +4,7 @@
 - Betalda och Obetalda summerar synliga betalningar. Kreditköp ligger kvar i budgeten och räknas via fakturan i betalningslistan. Betalningssätt följer med i nya Excel-exporter.
 - Tomma Excel-blad hoppas över som förval. Importen granskar flyttade summarader och visar konflikter vid sammanfogning. För en tidigare skapad tom månad går det att hämta bruttolön och levnadsbudget med ett separat val.
 - Ångra kopiering skyddar avstämda månader. En andra bokning av samma kalkyl i samma månad kräver bekräftelse.
+- Importformuläret väntar på sparandet innan nästa fil kan väljas. 200 tester godkända lokalt och i GitHub Actions. Utvecklingsversion 7da9861 verifierad på Unraid.
 
 ## 0.2.0-dev
 - Beloppen för Transport och Skattereserv kan ändras direkt i månadsöversikten.
