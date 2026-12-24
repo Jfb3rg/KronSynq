@@ -1,5 +1,8 @@
 # KronSynq 0.3.9-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[GitHub Actions 51672190119](https://github.com/Jfb3rg/KronSynq/actions/runs/51672190119) godkände samtliga 409 prov för `043ba3248c9cad6128f655167fda2f3aade2366b`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:a48d86feb0df64cee89d27e2ffcc1ff02d2a7e15da300dee43fb7fe35eea68b4`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.8-dev med kontrollerad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Inloggad redigering provades lokalt med fiktiva uppgifter. Stabil version väntar på godkännande.
+
 ## Redigera med hopfällda grupper
 409 lokalt godkända prov i fyra grupper (21, 144, 85 och 159). Kontrollerat nyinstallation och byte från 0.3.8-dev med fiktiva uppgifter. Claude Code granskade vybyte, webbläsarlagring och åtkomst till fälten på mobil.
 
