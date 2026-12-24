@@ -1,5 +1,10 @@
 # KronSynq 0.3.10-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[GitHub Actions 51678449384](https://github.com/Jfb3rg/KronSynq/actions/runs/51678449384) godkände samtliga 411 prov för `66f45a6f63495e17c17071a6faab4512eb8f0df5`. Den första körningen ersattes efter långsam hämtning av teckensnitt. Samma 411 prov godkändes även lokalt i en ren kopia.
+
+Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:972fab9d4222c4a57def40223a373bfccafd84cd0297ccbd4d40a0d171f2868f`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.9-dev med kontrollerad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Inloggad redigering provades lokalt med fiktiva uppgifter. Stabil version väntar på godkännande.
+
 ## Betalning per abonnemang
 411 godkända lokala prov i fyra grupper (22, 144, 85 och 160). Kontrollerat nyinstallation och byte från 0.3.9-dev med fiktiva uppgifter. Claude Code granskade bland annat betalningsfilter, förfallopåminnelser, kortfakturor och månadskopiering.
 
