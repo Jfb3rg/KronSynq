@@ -44,9 +44,13 @@ class Client:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.csrf = None
+        self.item_versions = {}
 
     def req(self, method, path, body=None, raw=None, headers=None, csrf=True):
         h = dict(headers or {})
+        # Som webbläsaren använder vi bara versioner som den här klienten har sett.
+        if path in self.item_versions:
+            h.setdefault("If-Match", self.item_versions[path])
         data = None
         if raw is not None:
             data = raw
@@ -61,7 +65,11 @@ class Client:
             with self.opener.open(r) as resp:
                 ct = resp.headers.get("Content-Type", "")
                 b = resp.read()
-                return resp.status, (json.loads(b) if "json" in ct else b), resp.headers
+                result = json.loads(b) if "json" in ct else b
+                if isinstance(result, dict) and "status_revision" in result:
+                    for item in result["items"]:
+                        self.item_versions[f"/api/items/{item['id']}"] = f'"{item["revision"]}"'
+                return resp.status, result, resp.headers
         except urllib.error.HTTPError as e:
             b = e.read()
             try:

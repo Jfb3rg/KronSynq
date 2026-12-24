@@ -9,7 +9,27 @@ import openpyxl
 
 from .formula import Evaluator, FormulaError, col_to_num
 
+# Tecken som inte får finnas i XML 1.0. Tabb och radbrytning är tillåtna.
+_ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+# Kolumner för tekniska uppgifter i egen export. Vid import söks rubrikerna, inte kolumnbokstäverna.
+META_COLUMNS = {
+    "pay_day": ("AD", "Utbetalningsdag"),
+    "sav_name": ("AE", "Sparkonto"), "sav_kind": ("AF", "Sparkontotyp"), "sav_id": ("AG", "Sparkonto-id"),
+    "pay_debt": ("AH", "Lån-id för betalning"), "bal_debt": ("AI", "Lån-id för saldo"),
+    "alloc_label": ("AJ", "Avsättning"), "alloc_amount": ("AK", "Avsatt belopp"), "alloc_type": ("AL", "Reservtyp"),
+    "alloc_name": ("AM", "Reservkonto för avsättning"), "alloc_id": ("AN", "Reservkonto-id för avsättning"),
+    "pay_account": ("AO", "Reservkonto-id för betalning"),
+}
+RESERVE_TYPES = {"other": "Övrig reserv", "transport": "Transport", "tax": "Fordonsskatt & linser"}
+MERGED = "Sammanslaget"
+
 NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def clean_text(value):
+    """Ta bort osynliga tecken som inte kan sparas i XLSX."""
+    return _ILLEGAL.sub("", value)
 
 
 def evaluate_workbook(wb, skip=()):
@@ -95,4 +115,4 @@ def col(c):
     return col_to_num(c)
 
 
-__all__ = ["save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]
+__all__ = ["META_COLUMNS", "MERGED", "RESERVE_TYPES", "clean_text", "save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]

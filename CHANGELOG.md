@@ -1,4 +1,14 @@
 # Ändringslogg
+## 0.3.2-dev
+- Lånesaldon tar hänsyn till nollutfall och saknad fördelning av betalningen. Årsvyn döljer framtida ingångssaldon. Kalkyler med ogiltigt antal månader eller dagar stoppas.
+- Återkommande kortfakturor ingår i kopiering och prognos. Förfallodag i angränsande månad och underlag för kopierade valutabelopp följer med.
+- Abonnemang visar nästa möjliga uppsägningsdag. En kurstjänst med fel basvaluta avvisas.
+- Äldre flikar kan inte skriva över nya betalningar. Misslyckade ändringar återställs och mobilkort och tabell visar samma uppgifter.
+- Avstämt underskott skyddas mot upprepad täckning. En ändring mellan fordonsskatt och linser öppnar månaden igen.
+- Inställningarna fungerar efter säkerhetskopiering, temavalet sparas och löner i årsvyn öppnar Inkomster.
+- Excel-import skiljer lån med samma namn och varnar för förlorade kopplingar. Nya exporter bevarar fler uppgifter om sparande, reserver, autogiro, lån och utbetalningsdag.
+- 320 godkända lokala tester inklusive nya fall för samtliga 22 granskningspunkter.
+
 ## 0.3.1-dev
 - Röd månad är ej påbörjad, gul är påbörjad och grön är klar. Markera själv månaden som klar i Status. Betalningar och belopp påverkas inte.
 - Kortabonnemang heter nu Abonnemang. Månadens poster kan redigeras från båda flikarna. Avtal för schemalagda betalningar hanteras separat.

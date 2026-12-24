@@ -6,6 +6,7 @@ Alla belopp är heltal i ören. Principer:
   aldrig disponibelt en gång till (kostnaden är redan budgeterad via avsättningen / de bokförda köpen).
 """
 import datetime as dt
+import math
 import re
 
 from . import money, subs
@@ -275,6 +276,8 @@ def account_ledger(conn, account_id, until=None):
         start = (acc["opening_year"], acc["opening_month"])
         keys = [k for k in keys if _ym(*k) >= _ym(*start)]
     bal = acc["opening"]  # None = okänt
+    if until and start and _ym(*until) < _ym(*start):
+        bal = None  # kontot hade inte börjat följas
     moved = 0
     out = []
     primary = conn.execute("SELECT MIN(id) FROM accounts WHERE kind='bank' AND archived=0").fetchone()[0]
@@ -329,7 +332,29 @@ def reserve_warnings(conn, year, month, items):
     return warns
 
 
+def debt_split(item):
+    """Amortering, ränta och om fördelningen stämmer med det som har betalats.
+
+    Utan utfall gäller planen. Uttryckligt nollutfall betyder att inget betalades.
+    Vid annat belopp än fördelningen gissar vi inte vad som är ränta och amortering.
+    """
+    if item["actual"] == 0:
+        return 0, 0, True
+    amort, interest = item["amort"], item["interest"]
+    if amort is None and interest is None:
+        # En betalning utan uppdelning kan också komma från ett avvikande utfall i Excel.
+        known = eff(item) == 0
+    else:
+        settled = item["paid"] or item["actual"] is not None
+        known = not settled or debt_payment_amount(amort, interest) == eff(item)
+    return amort or 0, interest or 0, known
+
+
 def debt_ledger(conn, debt_id):
+    """Skuldens historik. Saldo None = okänt, till exempel efter ett utfall utan känd fördelning.
+
+    Rader med split_mismatch har amort och interest None. Ett avläst saldo gäller alltid.
+    """
     d = conn.execute("SELECT * FROM debts WHERE id=?", (debt_id,)).fetchone()
     if not d:
         return None
@@ -337,12 +362,14 @@ def debt_ledger(conn, debt_id):
     snaps = {(r["year"], r["month"]): r["balance"] for r in conn.execute(
         "SELECT year, month, balance FROM debt_balances WHERE debt_id=?", (debt_id,))}
     pays = {}
-    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual FROM items i "
+    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual, i.paid FROM items i "
                           "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,)):
-        p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0})
-        p["amort"] += r["amort"] or 0
-        p["interest"] += r["interest"] or 0
+        p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
+        amort, interest, known = debt_split(r)
+        p["amort"] += amort
+        p["interest"] += interest
         p["paid"] += eff(r)
+        p["mismatch"] = p["mismatch"] or not known
     keys = sorted(set(snaps) | set(pays))
     start = (d["opening_year"], d["opening_month"]) if d["opening_year"] and d["opening_month"] else None
     if start:
@@ -350,16 +377,18 @@ def debt_ledger(conn, debt_id):
     bal = d["opening"]
     rows = []
     for k in keys:
-        p = pays.get(k, {"amort": 0, "interest": 0, "paid": 0})
+        p = pays.get(k, {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
+        mismatch = p["mismatch"]
         opening = bal
         if k in snaps:
             bal = snaps[k]
             src = "avläst"
         else:
-            bal = None if bal is None else bal - p["amort"]
+            bal = None if bal is None or mismatch else bal - p["amort"]
             src = "beräknat"
-        rows.append({"year": k[0], "month": k[1], "opening": opening, "amort": p["amort"],
-                     "interest": p["interest"], "paid": p["paid"], "closing": bal, "source": src})
+        rows.append({"year": k[0], "month": k[1], "opening": opening,
+                     "amort": None if mismatch else p["amort"], "interest": None if mismatch else p["interest"],
+                     "paid": p["paid"], "closing": bal, "source": src, "split_mismatch": mismatch})
     return {"debt": d, "rows": rows, "balance": bal}
 
 
@@ -400,6 +429,11 @@ def sync_subscriptions(conn, year, month):
 
 
 # ---------- År ----------
+
+def starts_after(row, year):
+    """Lån eller konto vars ingångsmånad ligger efter året har inget saldo att visa."""
+    return bool(row["opening_year"] and row["opening_month"] and row["opening_year"] > year)
+
 
 METRICS = ("income_total", "bills_total", "left", "allocs_total", "disposable", "living_budget", "extra",
            "fixed_only", "loans", "autogiro_only", "savings_part", "reserve_payments", "card_invoices", "gross")
@@ -443,18 +477,19 @@ def year_summary(conn, year):
                     tax_actual += eff(r)
             elif r["kind"] == "reserve_alloc":
                 tax_alloc += eff(r)
-    last = max([m["month"] for m in months if m["exists"]], default=None)
     balances = {"debts": [], "accounts": []}
     for d in conn.execute("SELECT id FROM debts WHERE archived=0"):
         led = debt_ledger(conn, d["id"])
+        if starts_after(led["debt"], year):
+            continue
         rows_y = [r for r in led["rows"] if r["year"] <= year]
         balances["debts"].append({"id": d["id"], "name": led["debt"]["name"], "kind": led["debt"]["kind"],
                                   "balance": rows_y[-1]["closing"] if rows_y else led["debt"]["opening"],
                                   "as_of": f"{rows_y[-1]['year']}-{rows_y[-1]['month']:02d}" if rows_y else None})
     for a in accs.values():
-        if a["kind"] == "bank" or a["archived"] or simple_transport(conn, a):
+        if a["kind"] == "bank" or a["archived"] or starts_after(a, year) or simple_transport(conn, a):
             continue
-        led = account_ledger(conn, a["id"], (year, last or 12))
+        led = account_ledger(conn, a["id"], (year, 12))
         balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],
                                      "balance": led["balance"], "movement": led["movement"]})
     return {"year": year, "months": months, "totals": totals, "lenses_actual":lenses_actual, "tax_actual": tax_actual, "tax_paid": tax_paid, "tax_alloc": tax_alloc,
@@ -518,9 +553,12 @@ def _num(params, key, default=0):
     if v in (None, ""):
         return default
     try:
-        return float(str(v).replace(",", ".").replace(" ", ""))
+        value = float(str(v).replace(",", ".").replace(" ", ""))
     except ValueError:
         raise ValueError(f"Ogiltigt tal för {key}")
+    if not math.isfinite(value):
+        raise ValueError(f"Ogiltigt tal för {key}")
+    return value
 
 
 def calc_preview(ctype, params):
@@ -532,6 +570,8 @@ def calc_preview(ctype, params):
             name = p.get("name") or f"Person {i+1}"
             base = _amt(p, "monthly")
             days = _num(p, "days")
+            if days < 0:
+                raise ValueError(f"Antal dagar kan inte vara negativt för {name}.")
             per_day = _amt(p, "deduction_per_day")
             other = _amt(p, "other_deduction")
             ded = int(round(days * per_day)) + other
@@ -546,7 +586,9 @@ def calc_preview(ctype, params):
         total = 0
         for r in params.get("rows") or []:
             amount = _amt(r, "amount")
-            per = _num(r, "per_months", 1) or 1
+            per = _num(r, "per_months", 1)
+            if per <= 0:
+                raise ValueError(f"Antal månader måste vara större än 0 för {r.get('label') or 'Rad'}.")
             qty = _num(r, "qty", 1)
             share = _num(r, "share_pct", 100)
             val = int(round(amount * qty / per * share / 100))

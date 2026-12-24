@@ -87,13 +87,16 @@ def next_charge(sub, today):
 
 
 def cancel_deadline(sub, today):
-    """Sista dag att säga upp före nästa förnyelse (notice_days före)."""
+    """Nästa dag, från och med today, då en uppsägning hinner före en förnyelse.
+
+    Om fristen för närmaste förnyelse har passerat gäller den första förnyelse som går att hinna med.
+    """
     if sub["cycle"] in ("once", "lifetime") or sub.get("cancelled_on"):
         return None
-    n = next_charge(sub, today)
-    if not n:
-        return None
-    return n - dt.timedelta(days=int(sub.get("notice_days") or 0))
+    notice = dt.timedelta(days=int(sub.get("notice_days") or 0))
+    earliest = today + notice
+    renewals = charge_dates(sub, earliest, add_months(earliest, 25))
+    return renewals[0] - notice if renewals else None
 
 
 # ---------- Valuta ----------
@@ -135,9 +138,12 @@ def lock_rate_used(conn, currency, date, rate_micro, rate_id):
 
 def parse_auto_rates(payload):
     """Tolka svar från en kurs-tjänst i formatet {"date": "...", "rates": {"EUR": 11.5, ...}} (SEK per enhet)
-    eller Frankfurter-format med base=SEK ({"base":"SEK","rates":{"EUR":0.087}}). Returnerar {valuta: rate_micro}."""
+    eller Frankfurter-format med base=SEK ({"base":"SEK","rates":{"EUR":0.087}}).
+    Returnerar (datum, {valuta: rate_micro}). Annan angiven bas ger ValueError."""
+    base = payload.get("base")
+    if base not in (None, "", "SEK"):
+        raise ValueError("Kurstjänsten använder en annan basvaluta än SEK. Inga kurser sparades.")
     rates = payload.get("rates") or {}
-    base = payload.get("base", "")
     out = {}
     for c in ("EUR", "USD", "GBP"):
         v = rates.get(c)

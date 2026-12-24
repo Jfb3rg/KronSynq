@@ -153,7 +153,7 @@ async function drillDialog(year, metric, month, label) {
   dialog(`${label} – ${month ? cap(monthName(month)) + " " : ""}${year}`, h("div", null,
     r.items.length ? h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Mån"), h("th", null, "Post"), h("th", null, "Typ"), h("th", { class: "r" }, "Belopp"))),
-      h("tbody", null, r.items.map((i) => h("tr", { class: "clickable", onclick: () => { $$("dialog").forEach((x) => x.remove()); gotoMonth(i.year, i.month); } },
+      h("tbody", null, r.items.map((i) => h("tr", { class: "clickable", onclick: () => { $$("dialog").forEach((x) => x.remove()); if (INCOME_KINDS.includes(i.kind)) location.hash = `#/inkomster/${i.year}/${i.month}`; else gotoMonth(i.year, i.month); } },
         h("td", null, MONTHS_SHORT[i.month - 1]), h("td", null, i.label, i.source_ref ? h("div", { class: "src muted small" }, i.source_ref) : null),
         h("td", { class: "small muted" }, kinds[i.kind] || i.kind), h("td", { class: "r" }, amtSpan(i.eff))))),
       h("tfoot", null, h("tr", null, h("td", { colspan: 3 }, "Summa"), h("td", { class: "r" }, amtSpan(r.total)))))
@@ -181,6 +181,7 @@ VIEWS.konton = async (args, tok) => {
   const main = $("#main");
   const accRows = d.accounts.filter((a) => !a.archived);
   const debts = d.debts.filter((x) => !x.archived);
+  const unknown = debts.filter(x => x.balance == null).length;
   const totalDebt = debts.reduce((s2, x) => s2 + (x.balance || 0), 0);
   const totalSave = accRows.filter((a) => a.kind !== "bank").reduce((s2, a) => s2 + (a.balance || 0), 0);
   main.replaceChildren(
@@ -189,9 +190,10 @@ VIEWS.konton = async (args, tok) => {
       h("button", { class: "btn", onclick: () => debtDialog(null) }, "+ Lån / kredit")),
     h("div", { class: "info" }, "Saldot på en skuld är skilt från månadsbetalningen. Månadsbetalning = amortering + ränta och läggs som post i månaden. Okända ingångssaldon visas som okänt – inte som noll."),
     h("div", { class: "hero" },
-      tile("Total skuld (senaste)", -totalDebt, `${debts.length} skulder`, null),
+      tile(unknown ? "Kända skulder" : "Total skuld (senaste)", unknown && unknown === debts.length ? null : -totalDebt,
+        unknown ? `${unknown} saknar saldo · se Historik` : `${debts.length} skulder`, null),
       tile("Sparande och reserver (kända)", totalSave, "Okända saldon ingår inte", null),
-      tile("Nettoförmögenhet (känd)", totalSave - totalDebt, "Sparande minus skulder", null)),
+      tile("Nettoförmögenhet (känd)", unknown ? null : totalSave - totalDebt, unknown ? "Skuldsaldo saknas" : "Sparande minus skulder", null)),
     h("section", { class: "card" }, h("h2", null, "Konton, reserver och sparmål"),
       h("div", { class: "tablewrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Typ"), h("th", { class: "r" }, "Ingående"), h("th", { class: "r" }, "Rörelse"), h("th", { class: "r" }, "Saldo"), h("th", null, "Sparmål"), h("th"))),
@@ -245,7 +247,7 @@ function debtLedgerDialog(x) {
       h("thead", null, h("tr", null, h("th", null, "Månad"), h("th", { class: "r" }, "In"), h("th", { class: "r" }, "Amortering"), h("th", { class: "r" }, "Ränta"), h("th", { class: "r" }, "Betalt"), h("th", { class: "r" }, "Saldo"), h("th", null, "Källa"))),
       h("tbody", null, x.ledger.map((r) => h("tr", null, h("td", null, `${r.year}-${String(r.month).padStart(2, "0")}`),
         h("td", { class: "r" }, r.opening === null ? "okänt" : amtSpan(r.opening)), h("td", { class: "r" }, amtSpan(r.amort)), h("td", { class: "r" }, amtSpan(r.interest)),
-        h("td", { class: "r" }, amtSpan(r.paid)), h("td", { class: "r" }, r.closing === null ? "okänt" : h("strong", null, fmt(r.closing))), h("td", { class: "small muted" }, r.source)))))) : h("p", { class: "muted" }, "Ingen historik ännu."),
+        h("td", { class: "r" }, amtSpan(r.paid)), h("td", { class: "r" }, r.closing === null ? "okänt" : h("strong", null, fmt(r.closing))), h("td", { class: "small muted" }, r.source, r.split_mismatch ? h("div",{class:"warn"},"Kontrollera amortering och ränta mot utfallet.") : null)))))) : h("p", { class: "muted" }, "Ingen historik ännu."),
     h("h3", { style: null }, "Registrera avläst saldo"),
     h("div", { class: "grid2" }, field("År", y), field("Månad", m), field("Saldo", bal))),
   [{ label: "Stäng" }, { label: "Spara saldo", cls: "primary", onClick: async () => { await api("POST", `/api/debts/${x.id}/balances`, { year: Number(y.value), month: Number(m.value), balance: readAmount(bal, { allowEmpty: false }) }); toast("Saldo sparat"); route(); } }]);
@@ -366,14 +368,15 @@ VIEWS.abonnemang = async (args, tok) => {
       tile("Planerade avtalsbetalningar 12 mån", yearCharges, `${cal.from} – ${cal.to}`, null),
       tile("Nästa debitering", 0, "", null)),
     h("section", { class: "card" }, h("div", { class: "tablewrap" }, h("table", null,
-      h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Period"), h("th", { class: "r" }, "Debitering"), h("th", { class: "r" }, "I SEK"), h("th", { class: "r" }, "Jämförbar/mån"), h("th", null, "Nästa"), h("th", null, "Säg upp senast"), h("th", null, "Status"), h("th"))),
+      h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Period"), h("th", { class: "r" }, "Debitering"), h("th", { class: "r" }, "I SEK"), h("th", { class: "r" }, "Jämförbar/mån"), h("th", null, "Nästa"), h("th", null, "Nästa uppsägningsfrist"), h("th", null, "Status"), h("th"))),
       h("tbody", null, d.subscriptions.map((x) => h("tr", { class: x.active ? null : "paid" },
         h("td", null, x.name, x.category ? h("div", { class: "muted small" }, x.category) : null), h("td", null, CYCLE[x.cycle]),
         h("td", { class: "r" }, x.current ? fmtCur(x.current.amount, x.current.currency) : "—"),
         h("td", { class: "r" }, x.current_sek === null || x.current_sek === undefined ? "—" : amtSpan(x.current_sek), x.rate_source && x.current && x.current.currency !== "SEK" ? h("div", { class: "muted small" }, x.rate_source === "reserv" ? "reservkurs" : "kurs " + x.rate_source) : null),
         h("td", { class: "r" }, ["once", "lifetime"].includes(x.cycle) ? h("span", { class: "muted" }, "ingen löpande") : amtSpan(x.monthly_comparable)),
         h("td", null, x.next_charge || h("span", { class: "muted" }, x.cycle === "lifetime" ? "förnyas aldrig" : "—")),
-        h("td", null, x.cancel_deadline || "—"),
+        h("td", null, x.cancel_deadline || "—", x.missed_deadline ?
+          h("div", {class:"muted small"}, "Fristen för nästa debitering gick ut " + x.missed_deadline) : null),
         h("td", null, !x.active ? h("span", { class: "badge" }, "avslutad") : x.cancelled_on ? h("span", { class: "badge warn" }, `uppsagd, gäller t.o.m. ${x.end_date || "?"}`) : h("span", { class: "badge good" }, "aktiv")),
         h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: () => subDialog(x) }, "Ändra")))))))),
     h("section", { class: "card" }, h("h2", null, "Kalender – kommande 12 månader"),

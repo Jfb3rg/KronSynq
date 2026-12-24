@@ -73,7 +73,10 @@ async function saveConverted(input,it,key) {
       input.value=fmtIn(q.sek);
       input.dataset.orig=input.value;
       input.showQuote(q);
-    } else input.value=fmtIn(it[key]);
+    } else if(input.value===raw) {
+      input.value=fmtIn(it[key]);
+      input.showQuote(it[key+"_fx"]);
+    }
   } catch(e){ toast(e.message,true); }
 }
 

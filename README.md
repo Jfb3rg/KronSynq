@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.1-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.2-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 ## Kom igång
 
@@ -9,6 +9,8 @@ Välj år och månad. Skapa en tom månad eller importera en XLSX-fil under Impo
 Färgen under varje månad visar hur långt du har kommit. Röd med streckad linje betyder **Ej påbörjad**, gul betyder **Påbörjad** och grön med en bock betyder **Klar**. Blå bakgrund visar vilken månad du tittar på. En tom månad är röd. Budgetbelopp, utfall, avbockning eller månadsanteckning gör den gul. Även kopierade och importerade budgetar med belopp börjar gula.
 
 Välj själv **Klar** i menyn **Status** bredvid år och månad. Du kan också sätta en förberedd månad till **Ej påbörjad** eller öppna en klar månad genom att välja **Påbörjad**. Status ändrar inga belopp eller betalmarkeringar. När du ändrar månadens belopp eller betalningar behöver du markera den som klar igen.
+
+Om en post har ändrats i en annan flik stoppas en äldre sparning. Ladda om månaden och kontrollera den nya raden innan du försöker igen. En ändrad klassificering mellan fordonsskatt och linser öppnar en klar månad för ny granskning.
 
 Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. I **Månad** kan du också redigera en ensam lön direkt. Om raden har utfall ändrar snabbfältet utfallet och visar det i rubriken. Flera löner redigeras var för sig under Inkomster.
 
@@ -20,13 +22,17 @@ Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål,
 
 Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
 
+**Kopiering och kortfakturor.** Kreditkortsfaktura är normalt en engångspost. Markera den som återkommande för att ta med budgetbeloppet i kopiering och kassaflödesprognos. Betalstatus och utfall nollställs. En räkning som förfaller månaden före eller efter budgetmånaden behåller den förskjutningen. Ligger datumet längre bort visas ett förslag i målmånaden som behöver kontrolleras. Valutabelopp kopieras med ursprungligt kursunderlag. Skriv in beloppet på nytt om du vill hämta en annan kurs.
+
+**Lånebetalningar.** Om du inte fyllt i utfall används planen. Utfall på 0 kr ger ingen amortering. Om ett annat utfall avviker från fördelningen mellan ränta och amortering blir beräknat saldo okänt. Kontrollera fördelningen i månaden eller registrera ett avläst saldo under Historik. Årsvyn visar inga saldon före kontots eller skuldens startår.
+
 Årsprognosen fyller luckor med senaste tidigare budgetens återkommande poster. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
 
 ## Abonnemang och prenumerationer
 
 Gruppen **Abonnemang** i Månad hette tidigare Kortabonnemang. Fliken **Abonnemang** visar samma poster och summa för vald månad. Registrera varje kostnad en gång. Du kan ändra posten i båda vyerna. Excel-poster visas direkt. Debiteringar som hör till andra grupper visas separat.
 
-En vanlig månadspost räcker för exempelvis en strömningstjänst som du kopierar till nästa månad. Välj **Nytt avtal** om du vill följa prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Avtalsöversikten utgår från dagens datum.
+En vanlig månadspost räcker för exempelvis en strömningstjänst som du kopierar till nästa månad. Välj **Nytt avtal** om du vill följa prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Avtalsöversikten utgår från dagens datum. Nästa uppsägningsfrist gäller den första förnyelse som fortfarande går att stoppa enligt dina uppgifter. En passerad frist för nästa debitering visas separat.
 
 Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
 
@@ -40,7 +46,9 @@ Transport är normalt ett månadsbelopp. Ange 0 om kostnaden redan ingår i en r
 
 Ange ett ingångssaldo vid månadens början, använd Stäm av saldo för ett känt slutsaldo eller välj Följ endast budgeten. Avstämningen sätter startvärdet för följande månad utan att skapa transaktioner. Bokfört saldo bygger på utfall och avbockade rader. Prognosen räknar även planerade rader. Ange beräknad årskostnad under Ändra konto för ett sparförslag. Endast registrerade betalningar ingår i tolvmånadersprognosen.
 
-Om du bokför samma kalkyl igen i samma månad får du granska de befintliga posterna före en eventuell extra bokning. Det gäller även kopierade kalkylposter.
+Om ett avstämt slutsaldo är negativt, välj **Kontrollera avstämning**. En ny avsättning ändrar inte ett låst slutsaldo. Behåll saldot om det var korrekt. Ändra eller ta bort avstämningen bara om den var felaktig. Kontrollera beloppet innan du använder **Täck från disponibelt**.
+
+Ange fler än noll månader och minst noll dagar i kalkylerna. Om du bokför samma kalkyl igen i samma månad får du granska de befintliga posterna före en eventuell extra bokning. Det gäller även kopierade kalkylposter.
 
 ### Valuta
 Skriv exempelvis 15eur eller 9,50 GBP i Budget eller Utfall. Vid ett valutasuffix hämtas senast publicerade referenskurser via [Frankfurter](https://frankfurter.dev/v1/) eller en egen aktiverad kurstjänst. Standardanropet hämtar en fast tabell för EUR, USD och GBP utan belopp eller namn. Kurser sparas i minnet i högst 15 minuter. Du kan stänga av hämtningen i Inställningar. Lokal kurs eller manuell reservkurs kan användas vid avbrott. Kontrollera kursdatumet och bekräfta varningen. På månadsposten sparas det omräknade kronbeloppet och kursunderlaget. Bankens slutliga debitering kan anges som utfall. På abonnemang ger suffix ett fast pris i kronor. Välj valuta i listan med ett rent sifferbelopp för avtal i utländsk valuta.
@@ -71,7 +79,7 @@ Actions testar innan avbilden byggs. Utvecklingsbyggen får dev och hela Git-rev
 
 Import sker lokalt med förhandsgranskning. Kontrollera flaggor, år och kolumnmappning. Sammanfoga behåller befintliga poster. Vid namnbyte eller annan oklar träff får du välja om raden ska läggas till. Kontrollera förhandsgranskningen för överhoppade rader. Tomma månadsblad hoppas normalt över. Ett inskrivet nollbelopp räknas som ett värde. Kontrollera flaggor för flyttade rader och ändra mappning om förslaget inte stämmer. Ersätt används bara när du vill byta ut en månad. Ångra kan stoppas om underlaget ändrats. Makron och externa länkar körs inte. Komplexa formler och avvikande layout kan behöva manuell hantering.
 
-Exporten är en beloppsöversikt med 19 blad. Synliga belopp läses tillbaka. C25 används för övriga avsättningar och Q–U för sparande och låneuppgifter. Rader utöver mallens utrymme summeras. C22 gäller transport, C23 gemensam avsättning, H14 fordonsskatt och H15 linser när etiketten bekräftar det. W–Z används för andra reservbetalningar och kortfakturor. AA–AC bevarar betalningssätt för fasta utgifter, abonnemang och autogiro i nya exporter. I äldre exporter kan du behöva ange kreditkort manuellt. Vid många rader summeras kreditköp och direktbetalningar var för sig. För äldre H15-rader som importerats som räkning erbjuds flytt i månadsvyn. Fullständig historik, kontokopplingar, avtal och betalstatus kräver SQLite-kopia. Importerade abonnemang blir månadsposter. Registrera avtal separat om intervall behövs. Aviseringar är lokala förhandsvisningar. Manuell uppdatering av kursregistret kräver en egen aktiverad HTTPS-källa.
+Exporten är en beloppsöversikt med 19 blad. Synliga belopp läses tillbaka. C25 används för övriga avsättningar och Q–U för sparande och låneuppgifter. Rader utöver mallens utrymme summeras. C22 gäller transport, C23 gemensam avsättning, H14 fordonsskatt och H15 linser när etiketten bekräftar det. W–Z används för andra reservbetalningar och kortfakturor. AA–AC bevarar betalningssätt för fasta utgifter, abonnemang och autogiro i nya exporter. I äldre exporter kan du behöva ange kreditkort manuellt. Vid många rader summeras kreditköp och direktbetalningar var för sig. För äldre H15-rader som importerats som räkning erbjuds flytt i månadsvyn. Nya exporter använder även AD–AO för utbetalningsdag, konton, lån och uppdelning av reserver. Om flera lån har samma namn väljer du vilket lån varje saldo hör till. Om frågan gäller två olika lån ska de kopplas till var sitt lån. Vid Ersätt visas en varning om kopplingar riskerar att försvinna. Läs varningen innan du väljer att fortsätta. Om osynliga tecken tas bort vid export listas berörda celler i bladet ÄNDRA!!. Behåll originalfilen. Fullständig återställning av historik, kontokopplingar, avtal och betalstatus kräver SQLite-kopia. Importerade abonnemang blir månadsposter. Registrera avtal separat om intervall behövs. Aviseringar är lokala förhandsvisningar. Manuell uppdatering av kursregistret kräver en egen aktiverad HTTPS-källa. Använd SEK som bas eller lämna basen tom när svaret innehåller kronor per valutaenhet.
 
 ## Utveckling och prov
 

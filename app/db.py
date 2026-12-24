@@ -176,6 +176,12 @@ def init_db(path=None):
                     conn.execute("UPDATE accounts SET separate=1 WHERE kind='reserve' AND purpose='tax'")
                     conn.execute("UPDATE accounts SET name='Fordonsskatt & linser' WHERE kind='reserve' AND purpose='tax' AND name='Fordonsskatt'")
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+                # Egen utlösare även för äldre databaser som redan har status_edit_item.
+                conn.execute("""CREATE TRIGGER IF NOT EXISTS status_payment_class
+                    AFTER UPDATE OF payment_class ON items
+                    WHEN OLD.payment_class IS NOT NEW.payment_class BEGIN
+                      DELETE FROM meta WHERE key='month-status-'||NEW.month_id;
+                    END""")
                 for k, v in DEFAULT_SETTINGS.items():
                     conn.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
                 if not conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():

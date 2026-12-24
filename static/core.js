@@ -103,6 +103,8 @@ async function api(method, path, body, opts = {}) {
     toast("Ingen kontakt med servern.", true);
     throw e;
   }
+  if (res.headers.get("X-KronSynq-Export-Warning") === "1")
+    toast("Excel-filen saknar några osynliga tecken. Se bladet ÄNDRA!! för berörda celler.", true);
   const ct = res.headers.get("Content-Type") || "";
   const data = ct.includes("json") ? await res.json() : await res.blob();
   if (!res.ok) {

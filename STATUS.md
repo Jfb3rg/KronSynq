@@ -1,4 +1,9 @@
-# KronSynq 0.3.1-dev
+# KronSynq 0.3.2-dev
+
+## Rättningar 2026-12-24
+Granskningen omfattade 22 punkter. Radversioner skyddar ändring och borttagning. Avstämda saldon spärrar täckning. En ny SQLite-utlösare öppnar månaden när betalningsklass ändras. Databasschema 2 behålls. Webbläsarprov för två flikar, nätfel, säkerhetskopiering, mobilvisning och val mellan två likadant namngivna lån godkända. Claude Code utvecklade Excel-rättningar och beräkningar samt granskade integrationen. Slutgranskningen ledde till extra skydd för reservrader utan konto, bankkonton och okänt skuldsaldo vid återimport. Äldre test som uteslöt alla kortfakturor ersattes med ett prov som särskiljer återkommande faktura, engångsfaktura och reservuttag.
+
+Samtliga 320 prov godkända lokalt i två delar, 290 och 30. Docker-byte från 0.3.1-dev och prov av säkerhetskopia med fiktiva uppgifter godkända. Nästa steg är att verifiera Actions, avbild och installation. Behåll tidigare säkerhetskopior för kontroll av äldre importer. Historiska saldon ändras inte automatiskt i databasen.
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [Actions 51627571622](https://github.com/Jfb3rg/KronSynq/actions/runs/51627571622) godkände 229 tester och byggde d3d8c9b0ea240a091e4bf472bdf3fb0b08e0a3ec. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:273b037780a399b4f886ba3f070f806e425987eea185392e929cd4163f3639e0`. Anonym hämtning och alla 28 programfiler verifierades. Den publicerade avbilden klarade separata prov med fiktiva uppgifter för status, årsskifte och årsavgift. Säkerhetskopian validerades före bytet på Unraid. Revision, databas, statusutlösare, filrättigheter, hälsa, nekad obehörig åtkomst och inloggningsvy kontrollerades efteråt.

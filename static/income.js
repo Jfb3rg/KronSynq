@@ -3,7 +3,7 @@
 
 function monthInput(d, key, label) {
   const input = amountInput(d.data[key], {"aria-label":label, "data-fk":key});
-  bindAmount(input, d.data[key], value => api("PATCH", `/api/month/${d.year}/${d.month}`, {[key]:value}));
+  bindAmount(input, d.data[key], value => api("PATCH", `/api/month/${d.year}/${d.month}`, {[key]:value, before:{[key]:d.data[key]}}));
   return input;
 }
 
@@ -43,7 +43,7 @@ function incomeSummary(d) {
     value = amountInput(sm.income.net_salary, {"aria-label":"Lön efter skatt", "data-fk":"salary"});
     bindAmount(value, sm.income.net_salary, amount =>
       api("POST", `/api/month/${d.year}/${d.month}/salary`,
-        {amount, id:salary?.id, budget:salary?.budget, actual:salary?.actual}));
+        {amount, id:salary?.id, revision:salary?.revision, budget:salary?.budget, actual:salary?.actual}));
   } else if (!incomeView()) {
     value = h("a", {href:link, title:"Ändra lönerna under Inkomster"}, value, " ↗");
   }
@@ -68,7 +68,7 @@ function canDeactivateIncome(it) {
 async function deactivateIncome(it) {
   const text = `Budgeten för ${it.label} ändras från ${fmt(it.budget)} till 0 kr i ${monthName(ST.month)} ${ST.year}. Raden finns kvar bland inaktiva inkomster. Andra månader påverkas inte.`;
   if (await confirmDialog("Inaktivera inkomst", text, "Sätt till 0 kr")) {
-    renderMonth(await api("PATCH", "/api/items/" + it.id, {budget:0}));
+    renderMonth(await itemRequest(it, "PATCH", {budget:0}));
   }
 }
 

@@ -5,7 +5,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from . import calc, money
-from .xlsx_util import save_with_cache
+from .db import reserve_id
+from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text, save_with_cache
 
 SHEET_ORDER = ["ÄNDRA!!"] + [str(i) for i in range(1, 13)] + ["Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd",
                                                               "Unerhåll uträkning avdrag", "Blad1"]
@@ -25,7 +26,22 @@ def kr(ore):
     return int(v) if v == int(v) else float(v)
 
 
-def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None):
+CLEANED = "Osynliga tecken togs bort i exporten"
+META = {key: col for key, (col, _) in META_COLUMNS.items()}
+
+
+def _text(ws, cref, value, bad=None):
+    """Skriv text som aldrig tolkas som formel. Tecken som Excel inte kan spara tas bort och redovisas."""
+    value = "" if value is None else str(value)
+    clean = clean_text(value)
+    if clean != value and bad is not None:
+        bad.append(f"{ws.title}!{cref}")
+    ws[cref] = clean
+    if clean:
+        ws[cref].data_type = "s"
+
+
+def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None, bad=None):
     """Fyll rader; överskott slås ihop i sista raden så att summan alltid stämmer."""
     if len(entries) > len(rows):
         # Slå aldrig ihop kreditköp med direktbetalningar i samma summarad.
@@ -38,30 +54,40 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             if group:
                 label = "Övriga kreditköp" if credit else "Övrigt"
                 head.append({"label": f"{label} ({len(group)} poster)", "amount": sum(e["amount"] for e in group),
-                             "method": "kreditkort" if credit else "", "marker": "", "info": ""})
+                             "method": "kreditkort" if credit else "", "marker": "", "info": "",
+                             "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in group) else {}})
         entries = head
     for r, e in zip(rows, entries):
         if e.get("kind") == "savings_transfer":
             ws[f"Q{r}"] = "Sparande"
+        if e.get("kind") == "autogiro":
+            ws[f"Q{r}"] = "Autogiro"
         if e.get("kind") == "debt_payment":
             ws[f"R{r}"] = "Lånebetalning"
             ws[f"S{r}"], ws[f"T{r}"] = kr(e["amort"]), kr(e["interest"])
-            ws[f"U{r}"] = e["debt"]
-            ws[f"U{r}"].data_type = "s"
-        ws[f"{lab_col}{r}"] = e["label"]
-        ws[f"{lab_col}{r}"].data_type = "s"
+            _text(ws, f"U{r}", e["debt"], bad)
+        for key, value in e.get("meta", {}).items():
+            if isinstance(value, int):
+                ws[f"{META[key]}{r}"] = value
+            elif value:
+                _text(ws, f"{META[key]}{r}", value, bad)
+        _text(ws, f"{lab_col}{r}", e["label"], bad)
         ws[f"{val_col}{r}"] = kr(e["amount"])
         if method_col and e.get("method"):
             ws[f"{method_col}{r}"] = e["method"]
         if marker_col and e.get("marker"):
-            ws[f"{marker_col}{r}"] = e["marker"]
-            ws[f"{marker_col}{r}"].data_type = "s"
+            _text(ws, f"{marker_col}{r}", e["marker"], bad)
         if info_col and e.get("info"):
-            ws[f"{info_col}{r}"] = e["info"]
-            ws[f"{info_col}{r}"].data_type = "s"
+            _text(ws, f"{info_col}{r}", e["info"], bad)
 
 
 def build(conn, year):
+    return build_with_warnings(conn, year)[0]
+
+
+def build_with_warnings(conn, year):
+    """Returnerar (filens innehåll, varningar). Varningarna står även på bladet ÄNDRA!!."""
+    bad = []
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     for name in SHEET_ORDER:
@@ -74,7 +100,11 @@ def build(conn, year):
         for r in conn.execute("SELECT name, cells FROM supplementary_sheets WHERE import_batch=?", (b["id"],)):
             supp[r["name"]] = json.loads(r["cells"])
 
-    debts = [dict(d) for d in conn.execute("SELECT * FROM debts WHERE archived=0 ORDER BY id")]
+    # Arkiverade lån hör till historiken och tas med de månader som har uppgifter. Aktiva lån går först.
+    debts = [dict(d) for d in conn.execute("SELECT * FROM debts ORDER BY archived, id")]
+    debt_names = {d["id"]: d["name"] for d in debts}
+    # Bladets egna celler gäller ett enda konto. Andra konton av samma typ redovisas var för sig.
+    primary = {p: reserve_id(conn, p) for p in ("transport", "tax")}
     ledgers = {d["id"]: calc.debt_ledger(conn, d["id"]) for d in debts}
 
     for m in range(1, 13):
@@ -95,21 +125,35 @@ def build(conn, year):
             for col, group in zip(("AA", "AB", "AC"), ("fasta", "abonnemang", "autogiro")):
                 ws[f"{col}1"] = "Betalsätt " + group
                 ws.column_dimensions[col].width = 24
+            for col, title in META_COLUMNS.values():
+                ws[f"{col}1"] = title
+                ws.column_dimensions[col].width = 24
+
+            def meta(i):
+                acc = accounts.get(i["account_id"])
+                if i["kind"] in calc.INCOME_KINDS:
+                    return {"pay_day": i["pay_day"]}
+                if i["kind"] == "debt_payment" and i["debt_id"]:
+                    return {"pay_debt": f"L{i['debt_id']}"}
+                if i["kind"] == "savings_transfer" and acc:
+                    return {"sav_name": acc["name"], "sav_kind": acc["kind"], "sav_id": f"K{acc['id']}"}
+                return {}
+
             def ent(kinds):
                 return [{"kind":i["kind"], "method":i["method"], "amort":i["amort"], "interest":i["interest"],
-                         "debt": next((d["name"] for d in debts if d["id"]==i["debt_id"]), ""),
+                         "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i),
                          "label": i["label"], "amount": calc.eff(i), "marker": i["marker"] or "",
                          "info": i["note"] or (f"{i['pay_day']}:e" if i["pay_day"] else "")}
                         for i in items if i["kind"] in kinds]
-            _fill(ws, INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D")
-            _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA")
-            _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB")
-            _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC")
+            _fill(ws, INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D", bad=bad)
+            _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA", bad=bad)
+            _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB", bad=bad)
+            _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC", bad=bad)
             tax_pay = lenses = 0
             extra = []
             for i in items:
                 acc = accounts.get(i["account_id"]) or {}
-                if i["kind"] == "reserve_payment" and acc.get("purpose")=="tax":
+                if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"]:
                     if calc.payment_class(i) == "lenses":
                         lenses += calc.eff(i)
                     else:
@@ -122,37 +166,50 @@ def build(conn, year):
                 for col,label in zip("WXYZ",("Övrig betalning","Belopp","Typ","Reservkonto")):
                     ws[col+"1"] = label
                 for row,(i,acc) in enumerate(extra,2):
-                    ws[f"W{row}"] = i["label"]
-                    ws[f"W{row}"].data_type = "s"
+                    _text(ws, f"W{row}", i["label"], bad)
                     ws[f"X{row}"] = kr(calc.eff(i))
                     if i["kind"]=="card_invoice":
                         ws[f"Y{row}"] = "Kreditkortsfaktura"
                     else:
-                        ws[f"Y{row}"] = "Transport" if acc.get("purpose")=="transport" else "Övrig reserv"
-                        ws[f"Z{row}"] = acc.get("name","Övriga reserver")
-                        ws[f"Z{row}"].data_type = "s"
+                        purpose = acc.get("purpose")
+                        if purpose == "tax":
+                            ws[f"Y{row}"] = "Linser" if calc.payment_class(i) == "lenses" else "Fordonsskatt"
+                        else:
+                            ws[f"Y{row}"] = "Transport" if purpose == "transport" else "Övrig reserv"
+                        if acc:
+                            _text(ws, f"Z{row}", acc["name"], bad)
+                            ws[f"{META['pay_account']}{row}"] = f"K{acc['id']}"
             tr = None  # tom C22 är inte samma sak som en vald nolla
-            tax = other = 0
+            tax = 0
+            other = []
             for i in items:
                 if i["kind"] == "reserve_alloc":
-                    acc = accounts.get(i["account_id"]) or {}
-                    if acc.get("purpose") == "tax":
+                    acc = accounts.get(i["account_id"])
+                    if acc and acc["id"] == primary["tax"]:
                         tax += calc.eff(i)
-                    elif acc.get("purpose") == "transport":
+                    elif acc and acc["id"] == primary["transport"]:
                         tr = (tr or 0) + calc.eff(i)
                     else:
-                        other += calc.eff(i)
+                        other.append((i, acc))
             if other:
-                ws["B25"], ws["C25"] = "Övriga reserver", kr(other)
+                for row, (i, acc) in enumerate(other, 2):
+                    _text(ws, f"{META['alloc_label']}{row}", i["label"], bad)
+                    ws[f"{META['alloc_amount']}{row}"] = kr(calc.eff(i))
+                    if acc:
+                        ws[f"{META['alloc_type']}{row}"] = RESERVE_TYPES.get(acc["purpose"], RESERVE_TYPES["other"])
+                        _text(ws, f"{META['alloc_name']}{row}", acc["name"], bad)
+                        ws[f"{META['alloc_id']}{row}"] = f"K{acc['id']}"
+                col = META["alloc_amount"]
+                ws["B25"], ws["C25"] = "Övriga reserver", f"=SUM({col}2:{col}{max(60, len(other) + 1)})"
             ws["C22"], ws["C23"] = kr(tr), kr(tax)
             drow = []
             for d in debts:
                 row = next((r for r in ledgers[d["id"]]["rows"] if (r["year"], r["month"]) == (year, m)), None)
                 if row and row["closing"] is not None:
-                    drow.append({"label": d["name"], "amount": row["closing"]})
-            _fill(ws, DEBT_ROWS, "N", "O", drow)
+                    drow.append({"label": d["name"], "amount": row["closing"], "meta": {"bal_debt": f"L{d['id']}"}})
+            _fill(ws, DEBT_ROWS, "N", "O", drow, bad=bad)
             if mo["note"]:
-                ws["B35"] = "Anteckning: " + mo["note"]
+                _text(ws, "B35", "Anteckning: " + mo["note"], bad)
         # Summaformler. H14:H15 är betalningar ur reserv/kreditkort och ingår inte i H33 (ingen dubbelbelastning).
         ws["C15"] = "=SUM(C4:C14)"
         ws["H33"] = "=SUM(H2:H13)+SUM(H16:H32)"
@@ -195,7 +252,7 @@ def build(conn, year):
         if a["kind"] == "bank" or calc.simple_transport(conn, a):
             continue
         led = calc.account_ledger(conn, a["id"], (year, 12))
-        sp.cell(row=r, column=2, value=a["name"]).data_type = "s"
+        _text(sp, f"B{r}", a["name"], bad)
         sp.cell(row=r, column=3, value=a["kind"])
         sp.cell(row=r, column=4, value=kr(led["balance"]) if led["balance"] is not None else "okänt")
         r += 1
@@ -204,7 +261,14 @@ def build(conn, year):
         ws = wb[name]
         if name in supp:
             for cell in supp[name]["cells"]:
-                entry = ws.cell(row=cell["r"], column=cell["c"], value=cell["f"] or cell["v"])
+                value = cell["f"] or cell["v"]
+                if isinstance(value, str):
+                    if value.startswith(CLEANED):
+                        continue  # varning från en tidigare export
+                    if clean_text(value) != value:
+                        bad.append(f"{name}!{cell['ref']}")
+                        value = clean_text(value)
+                entry = ws.cell(row=cell["r"], column=cell["c"], value=value)
                 if entry.data_type == "f":
                     entry.data_type = "s"
         elif name == "ÄNDRA!!":
@@ -212,4 +276,10 @@ def build(conn, year):
             ws["A2"] = "H14:H15 är betalningar ur reserv/kreditkortsfaktura och ingår inte i H33."
     if "ÅRS Ekonomi" in supp:
         ys["J1"] = "Ursprungligt underlag finns i appen (Import → Underlag)."
-    return save_with_cache(wb)
+    warnings = []
+    if bad:
+        cells = ", ".join(bad[:10]) + (f" och {len(bad) - 10} till" if len(bad) > 10 else "")
+        warnings.append(f"{CLEANED}: {cells}. Beloppen påverkas inte. Rätta namnen i appen.")
+        ws = wb["ÄNDRA!!"]
+        ws.cell(row=ws.max_row + 1, column=1, value=warnings[0]).data_type = "s"
+    return save_with_cache(wb), warnings

@@ -106,13 +106,23 @@ function bookCalc(c) {
 }
 
 /* ---------- import / export ---------- */
-const FLAG_TITLE = {loan_split:"Lånebetalningens fördelning",
+const FLAG_TITLE = {
+  loan_link: "Välj lån för skuldraderna", account_link: "Välj konto", replace_links: "Kopplingar som kan försvinna vid Ersätt",
+  pay_day: "Kontrollera utbetalningsdag", reserve_sum: "Kontrollera reservbelopp", loan_split:"Lånebetalningens fördelning",
   review: "Granska H14:H15 (skatt/reserv)", outside_sum: "Belopp utanför summor", year_single_month: "Årsformler som bara refererar en månad",
   formula_no_cache: "Formler utan sparat resultat", empty_value: "Tomma värden", autogiro_savings: "Sparande i autogiro", moved_row: "Flyttade rader",
   layout: "Osäker radplacering – måste väljas", extra_row: "Belopp utan säker summa – måste väljas", merge_conflict: "Sammanfoga: osäkra poster – måste väljas",
   empty_month: "Tomma månadsblad", label_check: "Oväntad etikett", method_check: "Betalsätt att kontrollera",
   text_amount: "Text i beloppsceller", no_label: "Belopp utan etikett", debt_incomplete: "Ofullständiga skuldrader",
 };
+function fileField(label, input) {
+  const name = h("span",{class:"file-name", "aria-live":"polite"}, "Ingen fil vald");
+  input.addEventListener("change", () => { name.textContent = input.files[0]?.name || "Ingen fil vald"; });
+  if (!input.hasAttribute("aria-label")) input.setAttribute("aria-label",label);
+  return field(label,h("span",{class:"file-picker"},
+    h("span",{class:"btn","aria-hidden":"true"},"Välj fil"), name, input),{cls:"file-field"});
+}
+
 const IMP = { preview: null, decisions: {}, strategies: {} };
 
 VIEWS.import = async (args, tok) => {
@@ -138,13 +148,13 @@ VIEWS.import = async (args, tok) => {
     h("h1", null, "Import och export"),
     h("section", { id: "imp-form", class: "card" }, h("h2", null, "Importera Excel (lokalt)"),
       h("p", { class: "muted small" }, "Filen läses bara i minnet och ändras aldrig. Makron körs inte och externa länkar följs inte. Du ser allt innan något sparas; importen sker i en transaktion och kan ångras."),
-      h("div", { class: "row" }, field("Välj Excel-fil (.xlsx)", file), field("År för månadsbladen 1–12", year), h("button", { class: "btn primary", onclick: doPreview }, "Förhandsgranska")),
+      h("div", { class: "row" }, fileField("Välj Excel-fil (.xlsx)", file), field("År för månadsbladen 1–12", year), h("button", { class: "btn primary", onclick: doPreview }, "Förhandsgranska")),
       h("details", null, h("summary", null, "Kolumnmappning (valfritt)"),
         h("p", { class: "muted small" }, "Standard: brutto C2, inkomster B/C/D 4–14, fasta G/H 2–13 och 16–32, granskning H14:H15, abonnemang K/L 2–30, skuldsaldon N/O 2–15, autogiro N/O 20–30, levnad C20, transport C22, skattereserv C23. Flyttade rader hittas via summarader och etiketter. Ange avvikelser som JSON om placeringen är osäker. Rader du anger själv används alltid."),
         field("Mappning i JSON-format", mapping))),
     result,
     h("section", { class: "card" }, h("h2", null, "Exportera"),
-      h("p", { class: "muted small" }, "Riktig XLSX i samma struktur (19 blad, månader 1–12) med formler och sparade resultat. Beloppsöversikt, inte säkerhetskopia. Överskjutande poster slås ihop. Använd SQLite-kopian för full återställning."),
+      h("p", { class: "muted small" }, "Riktig XLSX i samma struktur (19 blad, månader 1–12) med formler och sparade resultat. Filen visar beloppen. Överskjutande poster slås ihop. Använd SQLite-kopian för full återställning."),
       h("div", { class: "row" }, field("År", exYear), h("button", { class: "btn", onclick: async () => { const b = await api("GET", `/api/export/${exYear.value}.xlsx`); download(b, `kronsynq-${exYear.value}.xlsx`); } }, "Ladda ned XLSX"))),
     h("section", { class: "card" }, h("h2", null, "Importhistorik"),
       hist.imports.length ? h("div", { class: "tablewrap" }, h("table", null,
@@ -164,17 +174,22 @@ function renderImportPreview(box) {
   const p = IMP.preview;
   const groups = {};
   const merging = (month) => IMP.strategies[month] === "merge";
-  for (const f of p.flags) if (f.type !== "merge_conflict" || merging(f.data.month)) (groups[f.type] ||= []).push(f);
+  for (const f of p.flags) {
+    if (f.type === "merge_conflict" && !merging(f.data.month)) continue;
+    if (f.type === "replace_links" && IMP.strategies[f.data.month] !== "replace") continue;
+    (groups[f.type] ||= []).push(f);
+  }
   const mergePlans = (p.merge_plan || []).filter((x) => merging(x.month));
   const flagCards = Object.entries(groups).map(([type, fl]) => {
     const opts = fl[0].options;
-    const bulk = opts.length ? select([["", "Sätt alla till…"], ...opts.map((o) => [o.value, o.label])], "", { "aria-label": "Sätt alla" }) : null;
+    const single = ["loan_link","account_link","replace_links","pay_day","reserve_sum"].includes(type);
+    const bulk = opts.length && !single ? select([["", "Sätt alla till…"], ...opts.map((o) => [o.value, o.label])], "", { "aria-label": "Sätt alla" }) : null;
     if (bulk) bulk.addEventListener("change", () => { if (!bulk.value) return; for (const f of fl) if (f.options.some((o) => o.value === bulk.value)) IMP.decisions[f.id] = bulk.value; renderImportPreview(box); });
-    return h("details", { class: "card", open: ["review", "outside_sum", "year_single_month", "moved_row", "layout", "extra_row", "merge_conflict", "label_check", "method_check"].includes(type) || null },
+    return h("details", { class: "card", open: single || ["review", "outside_sum", "year_single_month", "moved_row", "layout", "extra_row", "merge_conflict", "label_check", "method_check"].includes(type) || null },
       h("summary", null, h("strong", null, `${FLAG_TITLE[type] || type} (${fl.length})`)),
       bulk ? h("div", { class: "row" }, bulk) : null,
       h("table", { class: "flagtable" }, h("tbody", null, fl.map((f) => h("tr", null, h("td", { class: "small" }, f.text),
-        h("td", null, f.options.length ? (() => { const sel = select(f.options.map((o) => [o.value, o.label]), IMP.decisions[f.id]); sel.addEventListener("change", () => { IMP.decisions[f.id] = sel.value; refreshCompare(); }); return sel; })() : h("span", { class: "badge" }, "info")))))));
+        h("td", null, f.options.length ? (() => { const sel = select(f.options.map((o) => [o.value, o.label]), IMP.decisions[f.id], {"aria-label":f.text}); sel.addEventListener("change", () => { IMP.decisions[f.id] = sel.value; refreshCompare(); }); return sel; })() : h("span", { class: "badge" }, "info")))))));
   });
   const compareBox = h("div", { id: "imp-compare" });
   box.replaceChildren(
@@ -290,7 +305,7 @@ VIEWS.installningar = async (args, tok) => {
   if (stale(tok)) return;
   const s0 = st.settings;
   const theme = select([["system", "Följ systemet"], ["light", "Ljust"], ["dark", "Mörkt"]], currentTheme());
-  theme.addEventListener("change", () => { localStorage.setItem("me-theme", theme.value); applyTheme(theme.value); });
+  theme.addEventListener("change", () => { localStorage.setItem("kronsynq-theme", theme.value); applyTheme(theme.value); });
   const weeks = h("input", { type: "number", min: 1, max: 6, value: s0.weeks_per_month });
   const cur = h("input", { type: "password", autocomplete: "current-password" }), nw = h("input", { type: "password", autocomplete: "new-password" });
   const restoreFile = h("input", { type: "file", accept: ".sqlite,.db" });
@@ -321,7 +336,7 @@ VIEWS.installningar = async (args, tok) => {
         h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: async () => download(await api("GET", `/api/backups/${b.name}`), b.name) }, "Ladda ned"),
           h("button", { class: "btn ghost danger", onclick: async () => { const pw = await askPw(`Återställ ${b.name}`); if (pw === null) return; afterRestore(await api("POST", `/api/backups/${b.name}/restore`, { password: pw })); } }, "Återställ")))))))
         : h("p", { class: "muted" }, "Inga säkerhetskopior ännu."),
-      h("div", { class: "row" }, field("Välj SQLite-säkerhetskopia", restoreFile), h("button", { class: "btn", onclick: async () => {
+      h("div", { class: "row" }, fileField("Välj SQLite-säkerhetskopia", restoreFile), h("button", { class: "btn", onclick: async () => {
         if (!restoreFile.files[0]) { toast("Välj en fil", true); return; }
         const pw = await askPw("Återställ från fil"); if (pw === null) return;
         afterRestore(await api("POST", "/api/restore-upload", undefined, { raw: await readFile(restoreFile.files[0]), headers: { "X-Confirm-Password": pw } }));

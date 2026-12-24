@@ -471,14 +471,18 @@ class KravManadsbyteTest(DbTestCase):
         self.assertNotIn("card_invoice", kinds)
         self.assertNotIn("Engångsköp", labels)
 
-    def test_faktiska_uttag_dupliceras_aldrig_aven_med_aterkommande_flagga(self):
+    def test_reservuttag_och_engangsfaktura_utelamnas_aterkommande_faktura_far_bara_budget(self):
         self.acceptance_month(2025, 1)
-        self.add(2025, 1, "reserve_payment", "Fordonsskatt", kr(1500), account_id=self.tax)  # recurring=1
-        self.add(2025, 1, "card_invoice", "Kortfaktura", kr(900))
+        self.add(2025, 1, "reserve_payment", "Fordonsskatt", kr(1500), account_id=self.tax, recurring=1)
+        # API och formulär sätter recurring=0 på en ny kortfaktura tills användaren väljer annat.
+        self.add(2025, 1, "card_invoice", "Kortfaktura", kr(900), recurring=0)
+        self.add(2025, 1, "card_invoice", "Återkommande", kr(500), recurring=1, paid=1, actual=kr(400))
         calc.copy_month(self.conn, (2025, 1), (2025, 2))
-        kinds = [i["kind"] for i in self.items(2025, 2)]
-        self.assertNotIn("reserve_payment", kinds)
-        self.assertNotIn("card_invoice", kinds)
+        copied = self.items(2025, 2)
+        self.assertNotIn("reserve_payment", [i["kind"] for i in copied])
+        self.assertEqual([(i["label"], i["budget"], i["actual"], i["paid"])
+                          for i in copied if i["kind"] == "card_invoice"],
+                         [("Återkommande", kr(500), None, 0)])
 
     def test_skuld_kopieras_som_planerad_betalning_inte_som_saldo(self):
         did = self.conn.execute("INSERT INTO debts(name, opening, opening_year, opening_month) "

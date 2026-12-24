@@ -68,9 +68,11 @@ def contract_match(row, rows):
 
 
 def eligible(i):
+    """Uttag ur reserv kopieras aldrig. En kortfaktura kräver att den är återkommande."""
     return (
         not i["subscription_id"]
-        and i["kind"] not in calc.CASHFLOW_ONLY
+        and i["kind"] != "reserve_payment"
+        and (i["kind"] != "card_invoice" or bool(i["recurring"]))
         and not (
             i["method"] == "kreditkort"
             and not i["recurring"]
@@ -78,6 +80,31 @@ def eligible(i):
             and (i["actual"] is not None or i["paid"])
         )
     )
+
+
+def move_due_date(item, src, dst):
+    """Behåll avståndet till budgetmånaden, till exempel en räkning för januari som förfaller 1 februari.
+
+    Returnerar (datum, ursprunglig dag, förskjutning, bevarad). Ett datum mer än en månad bort
+    läggs i målmånaden, så att ett gammalt eller felskrivet årtal inte följer med.
+    """
+    due = subs.parse_date(item["due_date"])
+    day = item["anchor_day"] or due.day
+    offset = (due.year - src[0]) * 12 + due.month - src[1]
+    kept = abs(offset) <= 1
+    date = subs.add_months(subs.month_bounds(*dst)[0], offset if kept else 0, day)
+    return date, day, offset, kept
+
+
+def copied_fx(item):
+    """Valutaunderlaget följer bara med när det fortfarande motsvarar budgetbeloppet."""
+    try:
+        fx = json.loads(item["budget_fx"] or "null")
+        if fx and subs.convert(fx["amount"], fx["rate_micro"]) == item["budget"]:
+            return fx
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def digest(data):
@@ -153,6 +180,9 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     names = {signature(i) for i in existing + contracts}
     for i in items:
         if not eligible(i):
+            if i["kind"] == "card_invoice" and not i["subscription_id"]:
+                notes.append(f"{i['label']} är en kortfaktura som inte är markerad som återkommande och ingår inte.")
+                continue
             notes.append(
                 f"{i['label']} styrs av avtal eller är en separat betalning eller ett köp."
             )
@@ -192,13 +222,24 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             notes.append(f"{i['label']} följer avtalet och har ingen ny debitering denna månad.")
             continue
         if i["due_date"]:
-            day = i["anchor_day"] or subs.parse_date(i["due_date"]).day
-            date = subs.add_months(subs.month_bounds(*dst)[0], 0, day)
+            date, day, offset, kept = move_due_date(i, src, dst)
             row.update(due_date=date.isoformat(), anchor_day=day)
             if date.day != day:
                 notes.append(
                     f"{i['label']} flyttas från dag {day} till {date.isoformat()}."
                 )
+            if not kept:
+                notes.append(f"{i['label']} förföll {i['due_date']}, långt från källmånaden. "
+                             f"Kontrollera det nya datumet {date.isoformat()}.")
+            elif offset:
+                when = "månaden efter" if offset > 0 else "månaden före"
+                notes.append(f"{i['label']} förfaller {date.isoformat()}, {when} budgetmånaden som i källan.")
+        fx = copied_fx(i)
+        if fx:
+            row["budget_fx"] = i["budget_fx"]
+            notes.append(f"{i['label']} kopieras som {money.fmt(i['budget'])}. Underlaget "
+                         f"{money.fmt(fx['amount'], False)} {fx['currency']} och kursen"
+                         f"{' från ' + fx['date'] if fx.get('date') else ''} behålls. Ingen ny kurs hämtas.")
         rows.append(row)
     for row in contracts:
         if contract_match(row, existing) or signature(row) in {

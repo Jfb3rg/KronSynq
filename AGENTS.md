@@ -17,3 +17,9 @@ Prova Inkomster och Månad för samma period, med och utan tidigare lön, utfall
 
 ## Kontroller från 0.3.1-dev
 Grön månad kräver ett aktivt användarval. Testa status efter ändring och återställning av belopp, betalning, kopiering, ångra och radering. Kontrollera utlösarna i db.SCHEMA på både en befintlig och en ny databas. Status får aldrig ändra ekonomiska uppgifter. Kontrollera även månadsgruppens summa mot abonnemangsfliken, avtal som ligger i andra grupper, årsförfall, prognos, upprepad synkning och Excel-sammanfogning.
+
+## Kontroller från 0.3.2-dev
+Spara månadsrader med den revision som klienten fick när raden visades. Kontrollera If-Match inom samma skrivtransaktion vid ändring, radering och täckning. Prova gammal flik och återanvänt radnummer, snabb inmatning, misslyckad sparning, byte av skärmbredd samt nästa anrop efter en säkerhetskopia. Testa avstämd negativ reserv med två betalningar och nytt försök. Håll uttryckligt nollutfall skilt från saknat utfall på lån.
+
+Vid ändring av Excel-formatet ska både äldre arbetsböcker och nya exporter provas. Prova namnkrockar för lån, arkivering, flera egna reserver, sparande och utbetalningsdag med siffror i anteckningen. Kontrollera kontokopplingar efter Ersätt och hela utgångsläget efter Ångra. Visa alla nya importval på svenska. Förvara lokala granskningsrapporter och driftskript utanför repot.
+Testa återkommande kreditkortsfaktura skilt från engångsfaktura, reservuttag och kreditköp. Testa förfallodag på andra sidan ett månadsskifte och bibehållet kursunderlag utan nätanrop. Kontrollera uttryckligt nollutfall, avvikande betalning och avläst saldo på lån samt årsvisning före kontots start. Kör hela sviten inklusive webbläsarprov före leverans.

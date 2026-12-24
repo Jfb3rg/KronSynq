@@ -124,6 +124,8 @@ async function createMonth(y,m,src) {
         plan.can_fill?" Bruttolön och levnadsbudget kan hämtas med rutan ovan.":""):null,
       nothing?null:h("p",null,"Inkomster "+fmt(sum(INCOME_KINDS))+" · Räkningar "+fmt(sum(BILL_KINDS))+
         " · Transport och reserver "+fmt(sum(["reserve_alloc"]))),
+      plan.rows.some(i=>i.kind==="card_invoice") ? h("p", null,
+        "Kortfakturor i kassaflödet " + fmt(sum(["card_invoice"])) + ". Köpen ingår redan i budgeten.") : null,
       plan.fields.gross!==undefined?h("p",null,"Brutto "+fmt(plan.fields.gross)+" · Levnadsbudget "+fmt(plan.fields.living_budget)):null,
       nothing?null:h("p",{class:"small muted"},"Betaldstatus och utfall kopieras inte. Avtal följer sina debiteringsdatum utom vid tom månad."),
       plan.conflicts.length?h("p",{class:"info"},"Hoppas över för att behålla befintliga belopp: "+plan.conflicts.join(", ")):null,

@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import reserves, fx_quote, planning, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
+from .xlsx_util import clean_text
+
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -32,7 +34,8 @@ class ApiError(Exception):
 
 
 class Raw:
-    def __init__(self, body, ctype, filename=None, status=200):
+    def __init__(self, body, ctype, filename=None, status=200, headers=None):
+        self.headers = headers or {}
         self.body, self.ctype, self.filename, self.status = body, ctype, filename, status
 
 
@@ -65,6 +68,8 @@ def v_str(v, name, maxlen=200, null=False):
         v = ""
     if not isinstance(v, str):
         raise ApiError(400, f"{name} måste vara text")
+    if clean_text(v) != v:
+        raise ApiError(400, f"{name} innehåller ett ogiltigt osynligt tecken. Skriv om texten.")
     v = v.strip()
     if len(v) > maxlen:
         raise ApiError(400, f"{name} är för lång")
@@ -237,6 +242,8 @@ def month_payload(conn, y, m):
     latest_before = conn.execute("SELECT year, month FROM months WHERE year*12+month-1 < ? "
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     for i in items:
+        # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
+        i["revision"] = planning.digest(dict(i, year=y, month=m))
         i["eff"] = calc.eff(i)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
@@ -342,12 +349,17 @@ def patch_month(req, y, m):
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
         mid, _ = db.get_or_create_month(req.conn, y, m)
+        if "before" in d:
+            old = req.conn.execute("SELECT * FROM months WHERE id=?", (mid,)).fetchone()
+            if d["before"] != {key: old[key] for key in f}:
+                raise ApiError(409, "Uppgiften har ändrats. Ladda om månaden.")
         req.conn.execute(f"UPDATE months SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), mid])
     return month_payload(req.conn, y, m)
 
 
 @route("POST", r"/api/month/(\d{4})/(\d{1,2})/sync-subs")
 def sync_subs(req, y, m):
+    req.json()
     y, m = v_ym(y, m)
     with db.tx(req.conn):
         n = calc.sync_subscriptions(req.conn, y, m)
@@ -371,15 +383,20 @@ def delete_month(req, y, m):
 def _fix_debt_budget(f, current=None):
     cur = dict(current or {})
     cur.update(f)
-    if cur.get("kind") == "debt_payment" and (("amort" in f) or ("interest" in f)) and \
-            (cur.get("amort") is not None or cur.get("interest") is not None):
-        f["budget"] = calc.debt_payment_amount(cur.get("amort"), cur.get("interest"))
+    if cur.get("kind") == "debt_payment" and (cur.get("amort") is not None or cur.get("interest") is not None):
+        amount = calc.debt_payment_amount(cur.get("amort"), cur.get("interest"))
+        if "amort" in f or "interest" in f:
+            f["budget"] = amount
+        elif "budget" in f and f["budget"] != amount:
+            raise ApiError(400, "Ändra amortering och ränta för att ändra betalningen.")
     return f
 
 
 def item_details(req, fields, old=None):
     old = old or {}
     merged = {**old, **fields}
+    if old.get("kind") == "debt_payment" and merged["kind"] != "debt_payment":
+        fields.update(debt_id=None, amort=None, interest=None)
     if merged.get("kind")=="reserve_payment" and any(
             k in fields and fields[k]!=old.get(k) for k in ("account_id","budget","actual")):
         fields["ack"]=0
@@ -423,6 +440,11 @@ def check_balance(req,aid):
             raise ApiError(400,"Välj en aktiv reserv.")
         if not calc.load_month(req.conn,y,m)[0]:
             raise ApiError(400,"Skapa månaden först.")
+        if "before" in d:
+            old = req.conn.execute("SELECT balance FROM reserve_checks WHERE account_id=? AND year=? AND month=?",
+                                   (aid, y, m)).fetchone()
+            if d["before"] != (old[0] if old else None):
+                raise ApiError(409, "Avstämningen har ändrats. Ladda om månaden innan du fortsätter.")
         if balance is None:
             req.conn.execute("DELETE FROM reserve_checks WHERE account_id=? AND year=? AND month=?",(aid,y,m))
         else:
@@ -441,6 +463,8 @@ def set_salary(req, y, m):
         mo, items = calc.load_month(req.conn, y, m)
         rows = [i for i in items if i["kind"] == "net_salary"]
         row = rows[0] if rows else {}
+        if row and "revision" in data and data["revision"] != planning.digest(dict(row, year=y, month=m)):
+            raise ApiError(409, "Lönen har ändrats. Ladda om månaden.")
         if not mo or len(rows) > 1 or any(row.get(k) != data.get(k) for k in ("id", "budget", "actual")):
             raise ApiError(409, "Löneunderlaget har ändrats. Kontrollera fliken Inkomster.")
         if not row:
@@ -468,6 +492,8 @@ def set_allocation(req,y,m):
         if len(rows)>1:
             raise ApiError(409,"Det finns flera avsättningar. Ändra respektive rad.")
         row=rows[0] if rows else {}
+        if row and "revision" in d and d["revision"] != planning.digest(dict(row, year=y, month=m)):
+            raise ApiError(409, "Avsättningen har ändrats. Ladda om månaden.")
         if row.get("id")!=d.get("item_id") or row.get("budget")!=d.get("before") or row.get("actual")!=d.get("actual"):
             raise ApiError(409,"Raden har ändrats. Ladda om månaden.")
         if row:
@@ -515,40 +541,53 @@ def _item_month(conn, iid):
     return dict(r)
 
 
+def _checked_item(req, iid):
+    """Kontrollera hela ursprungsraden, inklusive period och serie, under skrivlåset."""
+    item = _item_month(req.conn, int(iid))
+    if req.headers.get("If-Match") != '"' + planning.digest(item) + '"':
+        raise ApiError(409, "Posten har ändrats. Ladda om månaden och kontrollera uppgifterna.")
+    return item
+
+
 @route("PATCH", r"/api/items/(\d+)")
 def patch_item(req, iid):
-    it = _item_month(req.conn, int(iid))
     f = clean(ITEM_FIELDS, req.json())
     if not f:
         raise ApiError(400, "Inget att uppdatera")
-    if "due_date" in f and f["due_date"] != it["due_date"]:
-        f["anchor_day"] = None
-    _fix_debt_budget(f, it)
-    item_details(req,f,it)
     with db.tx(req.conn):
+        it = _checked_item(req, iid)
+        if "due_date" in f and f["due_date"] != it["due_date"]:
+            f["anchor_day"] = None
+        _fix_debt_budget(f, it)
+        item_details(req, f, it)
         req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
-    return month_payload(req.conn, it["year"], it["month"])
+        return month_payload(req.conn, it["year"], it["month"])
 
 
 @route("DELETE", r"/api/items/(\d+)")
 def delete_item(req, iid):
-    it = _item_month(req.conn, int(iid))
     with db.tx(req.conn):
+        it = _checked_item(req, iid)
         req.conn.execute("DELETE FROM items WHERE id=?", (it["id"],))
     return month_payload(req.conn, it["year"], it["month"])
 
 
 @route("POST", r"/api/items/(\d+)/cover-shortage")
 def cover_shortage(req, iid):
-    """Täck underskott i reserven genom en extra avsättning (belastar disponibelt en gång)."""
-    it = _item_month(req.conn, int(iid))
-    if it["kind"] != "reserve_payment" or not it["account_id"]:
-        raise ApiError(400, "Posten är ingen betalning ur reserv")
-    led = calc.account_ledger(req.conn, it["account_id"], (it["year"], it["month"]))
-    row = next((r for r in led["rows"] if (r["year"], r["month"]) == (it["year"], it["month"])), None)
-    if not row or row["closing"] is None or row["closing"] >= 0:
-        raise ApiError(400, "Det finns inget känt underskott att täcka")
+    """Räkna om under skrivlåset så att ett nytt försök inte kan dubblera avsättningen."""
+    expected = req.json().get("shortage")
     with db.tx(req.conn):
+        it = _checked_item(req, iid)
+        if it["kind"] != "reserve_payment" or not it["account_id"]:
+            raise ApiError(400, "Posten är ingen betalning ur reserv")
+        led = calc.account_ledger(req.conn, it["account_id"], (it["year"], it["month"]))
+        row = next((r for r in led["rows"] if (r["year"], r["month"]) == (it["year"], it["month"])), None)
+        if not row or row["closing"] is None or row["closing"] >= 0:
+            raise ApiError(400, "Det finns inget känt underskott att täcka")
+        if row.get("check") is not None:
+            raise ApiError(409, "Slutsaldot är avstämt. Kontrollera avstämningen innan du täcker underskottet.")
+        if expected != -row["closing"]:
+            raise ApiError(409, "Underskottet har ändrats. Ladda om månaden.")
         req.conn.execute("INSERT INTO items(month_id, kind, label, budget, account_id, recurring, series_key, note) "
                          "VALUES(?,?,?,?,?,0,?,?)", (it["month_id"], "reserve_alloc", "Täckning av underskott",
                                                      -row["closing"], it["account_id"], db.new_series(),
@@ -746,6 +785,10 @@ def list_subs(req):
         s["next_charge"] = nxt.isoformat() if nxt else None
         dl = subs.cancel_deadline(s, today)
         s["cancel_deadline"] = dl.isoformat() if dl else None
+        if nxt and not s["cancelled_on"] and s["cycle"] not in ("once", "lifetime"):
+            deadline = nxt - dt.timedelta(days=s["notice_days"] or 0)
+            if deadline < today:
+                s["missed_deadline"] = deadline.isoformat()
         s["active"] = not (s["end_date"] and s["end_date"] < today.isoformat())
         out.append(s)
     total_monthly = sum(s.get("monthly_comparable") or 0 for s in out if s["active"])
@@ -889,6 +932,8 @@ def fx_auto(req):
     fetch = AUTO_FX_FETCHER or _fetch_json
     try:
         payload = fetch(url)
+        if isinstance(payload, dict) and payload.get("base") not in (None, "", "SEK"):
+            raise ApiError(502, "Kurstjänsten använder en annan basvaluta än SEK. Inga kurser sparades.")
         date, rates = subs.parse_auto_rates(payload)
         date = v_date(date or dt.date.today().isoformat(), "Datum", null=False)
     except ApiError:
@@ -1034,7 +1079,10 @@ def book_calc(req, cid):
         r = req.conn.execute("SELECT * FROM calcs WHERE id=?", (int(cid),)).fetchone()
         if not r:
             raise ApiError(404, "Kalkylen finns inte")
-        prev = calc.calc_preview(r["type"], json.loads(r["params"]))
+        try:
+            prev = calc.calc_preview(r["type"], json.loads(r["params"]))
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
         if d.get("expected_total") is not None and d["expected_total"] != prev["total"]:
             raise ApiError(409, "Kalkylen har ändrats sedan förhandsgranskningen. Granska igen.")
         mid, _ = db.get_or_create_month(req.conn, y, m)
@@ -1054,7 +1102,10 @@ def book_calc(req, cid):
 # ---------- import / export ----------
 
 def import_revision(conn, year):
-    return xlsx_import.import_state(conn, year), xlsx_import.item_state(conn, year)
+    # Även konton och lån utan aktuellt årssaldo kan vara mål för importen.
+    links = planning.digest([db.rows(conn.execute("SELECT id,name,kind,purpose,archived FROM accounts ORDER BY id")),
+                             db.rows(conn.execute("SELECT id,name,archived FROM debts ORDER BY id"))])
+    return xlsx_import.import_state(conn, year), xlsx_import.item_state(conn, year), links
 
 
 def _purge_imports():
@@ -1176,8 +1227,9 @@ def supp_sheet(req, bid, name):
 
 @route("GET", r"/api/export/(\d{4})\.xlsx")
 def export_xlsx(req, y):
-    data = xlsx_export.build(req.conn, int(y))
-    return Raw(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"kronsynq-{y}.xlsx")
+    data, warnings = xlsx_export.build_with_warnings(req.conn, int(y))
+    return Raw(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+               f"kronsynq-{y}.xlsx", headers={"X-KronSynq-Export-Warning": "1"} if warnings else None)
 
 
 # ---------- säkerhetskopior ----------
@@ -1189,6 +1241,7 @@ def get_backups(req):
 
 @route("POST", "/api/backups")
 def make_backup(req):
+    req.json()
     name = backup.create_backup()
     with db.tx(req.conn):
         db.audit(req.conn, "backup", name)
@@ -1282,6 +1335,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, status, body, ctype, extra=None):
         self.send_response(status)
+        # Återanvänd aldrig en anslutning med oläst kropp, t.ex. efter ett tidigt felsvar.
+        if self._body is None and self.headers.get("Content-Length", "0") != "0":
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Content-Security-Policy", CSP)
@@ -1351,7 +1408,7 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 res = fn(self, *m.groups())
                 if isinstance(res, Raw):
-                    extra = {}
+                    extra = dict(res.headers)
                     if res.filename:
                         extra["Content-Disposition"] = f'attachment; filename="{res.filename}"'
                     return self._send(res.status, res.body, res.ctype, extra)

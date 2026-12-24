@@ -23,7 +23,7 @@ function allocationControl(d,purpose,title) {
       if(amount<0) throw new Error("Avsättningen får inte vara negativ.");
       input.disabled=true;
       const r=await api("POST","/api/month/"+d.year+"/"+d.month+"/allocation",
-        {amount,account_id:a.id,item_id:row?.id,before:row?.budget,actual:row?.actual});
+        {amount,account_id:a.id,item_id:row?.id,before:row?.budget,actual:row?.actual,revision:row?.revision});
       if(d.year===ST.year && d.month===ST.month && location.hash.startsWith("#/manad")){
         const open=$("#m-sum details")?.open;
         const focus=document.activeElement?.dataset.fk;
@@ -52,7 +52,7 @@ function reservePanel(d) {
       i.label+" · "+fmt(i.eff)+" är importerad som räkning. ",
       h("button",{class:"btn",onclick:async()=>{
         if(await confirmDialog("Betala från sparkontot?","Flytta den här betalningen till "+tax.name+". Den räknas då inte igen bland räkningarna. Belopp och betalstatus behålls.","Flytta")){
-          renderMonth(await api("PATCH","/api/items/"+i.id,{kind:"reserve_payment",account_id:tax.id,payment_class:"lenses",recurring:false}));
+          renderMonth(await itemRequest(i,"PATCH",{kind:"reserve_payment",account_id:tax.id,payment_class:"lenses",recurring:false}));
         }
       }},"Betala från sparkontot"))):null,
     accounts.map(a=>{
@@ -63,6 +63,7 @@ function reservePanel(d) {
         h("summary",null,h("strong",null,a.name),h("span",null,"Budget "+fmt(c.added??0)),
           a.budget_only?null:h("span",null,c.actual_closing==null?"Saldo ej angivet":"Saldo "+fmt(c.actual_closing))),
         h("p",null,a.separate?"Separat sparkonto. Överföringar går från lönekontot. Betalningar dras direkt härifrån.":"Öronmärkt på lönekontot. Avsättningen är en budgetpost."),
+        h("p",{class:"small muted"},"Budgeten här visar samma avsättning som i månadens lista."),
         h("p",null,"Planerat vid månadens slut "+fmt(c.closing)+" · Avsatt "+fmt(c.added??0)+" · Betalningar "+fmt(c.paid??0)),
         a.budget_only?null:h("p",null,"Bokfört · Ingående "+fmt(c.actual_opening)+" + "+fmt(c.actual_in??0)+" − "+fmt(c.actual_out??0)+" = "+fmt(c.before_check),
           c.check!=null?" · Avstämt slutsaldo "+fmt(c.check):""),
@@ -96,6 +97,6 @@ function reconcile(d,a) {
   dialog("Stäm av "+a.name,h("div",null,
     h("p",null,"Ange kontots saldo vid slutet av "+period([d.year,d.month])+". Det blir ingående saldo nästa månad. Tidigare månader påverkas inte. Töm fältet för att ta bort avstämningen."),
     field("Avstämt slutsaldo",amount)),[{label:"Avbryt"},{label:"Spara",cls:"primary",onClick:async()=>{
-      renderMonth(await api("POST","/api/accounts/"+a.id+"/check",{year:d.year,month:d.month,balance:readAmount(amount)}));
+      renderMonth(await api("POST","/api/accounts/"+a.id+"/check",{year:d.year,month:d.month,balance:readAmount(amount),before:r.check??null}));
     }}]);
 }
