@@ -3,6 +3,7 @@
 - Röd månad är ej påbörjad, gul är påbörjad och grön är klar. Markera själv månaden som klar i Status. Betalningar och belopp påverkas inte.
 - Kortabonnemang heter nu Abonnemang. Månadens poster kan redigeras från båda flikarna. Avtal för schemalagda betalningar hanteras separat.
 - Skydd vid upprepad kopiering, extra blanksteg och olika grupper för samma abonnemang. Årsavtal styr även månader utan debitering i kopiering och prognos. Vid sammanfogning med ett avtal i annan grupp krävs ett val.
+- Alla 229 tester godkända lokalt och i GitHub Actions. Utvecklingsversion d3d8c9b verifierad på Unraid.
 
 ## 0.3.0-dev
 - Egen flik Inkomster före Månad. Redigera lönen direkt i månadsöversikten. Inaktiva inkomster döljs och likvärdiga stavningar av underhållsstöd samlas i ett val.

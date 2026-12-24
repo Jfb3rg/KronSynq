@@ -1,5 +1,8 @@
 # KronSynq 0.3.1-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[Actions 51627571622](https://github.com/Jfb3rg/KronSynq/actions/runs/51627571622) godkände 229 tester och byggde d3d8c9b0ea240a091e4bf472bdf3fb0b08e0a3ec. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:273b037780a399b4f886ba3f070f806e425987eea185392e929cd4163f3639e0`. Anonym hämtning och alla 28 programfiler verifierades. Den publicerade avbilden klarade separata prov med fiktiva uppgifter för status, årsskifte och årsavgift. Säkerhetskopian validerades före bytet på Unraid. Revision, databas, statusutlösare, filrättigheter, hälsa, nekad obehörig åtkomst och inloggningsvy kontrollerades efteråt.
+
 ## Utveckling 2026-12-24
 Användaren markerar själv en månad som klar. Valet sparas per månad i meta. Fem SQLite-utlösare tar bort markeringen när underlaget ändras eller månaden tas bort. Tabellerna ligger kvar på schemaversion 2. Ingen omimport behövs. En ändring i ett annat fönster kräver ny granskning innan status sparas.
 
@@ -34,4 +37,4 @@ Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ur
 Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Granskningen låg till grund för 0.2.1-dev.
 
 ## Nästa steg
-Prova Inkomster, hopfällning, Transport, kortinbetalning och kopiering till nästa månad på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.
+Prova månadsstatus, abonnemang, Inkomster och kopiering till nästa månad på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.
