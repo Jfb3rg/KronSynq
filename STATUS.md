@@ -1,5 +1,10 @@
 # KronSynq 0.3.7-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[GitHub Actions 51665219929](https://github.com/Jfb3rg/KronSynq/actions/runs/51665219929) godkände samtliga 404 prov för `9f3829f785d6e623a952ae25bd61b1d247362e2f`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:62f82a1876c09b2f356fedb88752fd522b63773426b2c95f838586464888c2f7`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Direkt uppgradering från 0.3.5-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Nio befintliga ekonomitabeller var oförändrade vid kontrollen efter installationen.
+
+Sparande för vald månad stämde mellan Månad, Skulder & sparande, År och dess underlag på båda sidor om årsskiftet. Inloggade webbläsarprov med fiktiva uppgifter på Debian i fyra skärmbredder och två teman. Invänta användarens godkännande före stabil version.
+
 ## ISK och marknadsvärden
 404 lokalt godkända prov (20, 144, 82 och 158). Claude Code granskade bland annat värdedatum, arkivering, borttagning och Excel-export. Nyinstallation och direkt uppgradering från 0.3.5-dev provade med fiktiva uppgifter. Mellanbygget 0.3.6-dev godkändes i [GitHub Actions 51663741244](https://github.com/Jfb3rg/KronSynq/actions/runs/51663741244) med 399 prov. Funktionerna ingår i 0.3.7-dev.
 
