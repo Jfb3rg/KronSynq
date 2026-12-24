@@ -13,5 +13,9 @@ Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ur
 ## Verifierad utvecklingsleverans 2026-12-21
 [Actions 50695211145](https://github.com/Jfb3rg/KronSynq/actions/runs/50695211145) körde 127 godkända tester och byggde f881439a00398aa436fa5ed92e74715571621bce. Både dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:9c11477a30072ffe9d176b275a626556250806213d1356805c04079e097e125f`. Anonym hämtning verifierad. Unraid körde då avbilden låst till denna digest. OCI-revision, hälsokontroll, beständig databas efter containerbyte, filrättigheter, nekad obehörig åtkomst och första kontovyn är verifierade. Inget konto skapades på servern.
 
+## Granskning 2026-12-24
+Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Inga rättningar eller driftändringar har genomförts i denna granskning.
+
 ## Nästa steg
+Prioritera testfall för dubbelräkning, överhoppade rader, tomma månadsblad och saldon innan nya funktioner införs. Förenkla månadsvyn så att avsättning och saldo är lätta att skilja åt.
 Prova ändring av Transport och Skattereserv, betalning från sparkonto, eventuell flytt av äldre linsräkningar och valutainmatning på fysisk mobil. Kursuppslag har provats med simulerade svar. Ingen verklig kurstjänst eller avisering anropades under testerna. Se README för avgränsningar. Listning i Unraid Apps återstår. Invänta användarprov och godkännande före sammanslagning till main och stabil publicering.
