@@ -6,6 +6,7 @@ from openpyxl.styles import Font, PatternFill
 
 from . import calc, money
 from .db import reserve_id
+from .xlsx_import import LENSES, MAIN_COLUMNS, OWN_LABELS, VEHICLE_TAX, payment_type
 from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text, save_with_cache
 
 SHEET_ORDER = ["ÄNDRA!!"] + [str(i) for i in range(1, 13)] + ["Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd",
@@ -81,6 +82,27 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             _text(ws, f"{info_col}{r}", e["info"], bad)
 
 
+def _label(item):
+    """En äldre import kan ha sparat exportens gamla rubrik som namn. Den sa betald även om posten var obetald."""
+    return OWN_LABELS.get(item["label"].strip().lower(), item["label"])
+
+
+def _in_main_cells(item):
+    """H14 och H15 är skatt eller linser. En oklar post på samma konto behåller sin egen etikett."""
+    return bool(item["payment_class"]) or payment_type(item["label"]) in ("tax", "lenses") or \
+        item["label"].strip().lower() in ("skatt", "skatten")
+
+
+def _future_account(conn, account, year):
+    """Kontot började användas först efter året. Utan startmånad avgör första posten eller avstämningen."""
+    if account["opening_year"] or account["opening"] is not None:
+        return False  # visible_in_year har redan prövat startmånaden
+    first = conn.execute("SELECT MIN(year) FROM (SELECT m.year FROM items i JOIN months m ON m.id=i.month_id "
+                         "WHERE i.account_id=? UNION ALL SELECT year FROM reserve_checks WHERE account_id=?)",
+                         (account["id"], account["id"])).fetchone()[0]
+    return first is not None and first > year
+
+
 def build(conn, year):
     return build_with_warnings(conn, year)[0]
 
@@ -115,7 +137,7 @@ def build_with_warnings(conn, year):
         ws["B24"], ws["B26"], ws["B27"], ws["B29"] = "Extra sparutrymme", "Delsumma fasta + abonnemang", "Delsumma autogiro", "Totalsumma räkningar"
         ws["G1"], ws["K1"], ws["N1"], ws["N19"] = "Fasta räkningar", "Abonnemang", "Skuldsaldon", "Autogiro"
         ws["G33"], ws["K31"], ws["N31"] = "Summa fasta", "Summa abonnemang", "Summa autogiro"
-        ws["G14"], ws["G15"] = "Fordonsskatt (betald ur reserv)", "Kreditkortsfaktura / övrigt ur reserv"
+        ws["G14"], ws["G15"] = VEHICLE_TAX, "Kreditkortsfaktura / övrigt ur reserv"
         if mo:
             ws["C2"] = kr(mo["gross"])
             ws["C20"] = kr(mo["living_budget"])
@@ -125,9 +147,15 @@ def build_with_warnings(conn, year):
             for col, group in zip(("AA", "AB", "AC"), ("fasta", "abonnemang", "autogiro")):
                 ws[f"{col}1"] = "Betalsätt " + group
                 ws.column_dimensions[col].width = 24
-            for col, title in META_COLUMNS.values():
+            for col, title in [*META_COLUMNS.values(), *MAIN_COLUMNS.values()]:
                 ws[f"{col}1"] = title
                 ws.column_dimensions[col].width = 24
+            # C22 respektive C23, H14 och H15 gäller dessa konton.
+            for row, (purpose, aid) in enumerate(primary.items(), 2):
+                if aid:
+                    ws[f"{MAIN_COLUMNS['main_type'][0]}{row}"] = RESERVE_TYPES[purpose]
+                    _text(ws, f"{MAIN_COLUMNS['main_name'][0]}{row}", accounts[aid]["name"], bad)
+                    ws[f"{MAIN_COLUMNS['main_id'][0]}{row}"] = f"K{aid}"
 
             def meta(i):
                 acc = accounts.get(i["account_id"])
@@ -142,7 +170,7 @@ def build_with_warnings(conn, year):
             def ent(kinds):
                 return [{"kind":i["kind"], "method":i["method"], "amort":i["amort"], "interest":i["interest"],
                          "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i),
-                         "label": i["label"], "amount": calc.eff(i), "marker": i["marker"] or "",
+                         "label": _label(i), "amount": calc.eff(i), "marker": i["marker"] or "",
                          "info": i["note"] or (f"{i['pay_day']}:e" if i["pay_day"] else "")}
                         for i in items if i["kind"] in kinds]
             _fill(ws, INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D", bad=bad)
@@ -153,7 +181,7 @@ def build_with_warnings(conn, year):
             extra = []
             for i in items:
                 acc = accounts.get(i["account_id"]) or {}
-                if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"]:
+                if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"] and _in_main_cells(i):
                     if calc.payment_class(i) == "lenses":
                         lenses += calc.eff(i)
                     else:
@@ -161,18 +189,20 @@ def build_with_warnings(conn, year):
                 elif i["kind"] in ("reserve_payment","card_invoice"):
                     extra.append((i,acc))
             ws["H14"] = kr(tax_pay) if tax_pay else None
-            ws["G15"], ws["H15"] = "Linser ur reserv", kr(lenses) if lenses else None
+            ws["G15"], ws["H15"] = LENSES, kr(lenses) if lenses else None
             if extra:
                 for col,label in zip("WXYZ",("Övrig betalning","Belopp","Typ","Reservkonto")):
                     ws[col+"1"] = label
                 for row,(i,acc) in enumerate(extra,2):
-                    _text(ws, f"W{row}", i["label"], bad)
+                    _text(ws, f"W{row}", _label(i), bad)
                     ws[f"X{row}"] = kr(calc.eff(i))
                     if i["kind"]=="card_invoice":
                         ws[f"Y{row}"] = "Kreditkortsfaktura"
                     else:
                         purpose = acc.get("purpose")
-                        if purpose == "tax":
+                        if purpose == "tax" and not _in_main_cells(i):
+                            ws[f"Y{row}"] = RESERVE_TYPES["tax"]
+                        elif purpose == "tax":
                             ws[f"Y{row}"] = "Linser" if calc.payment_class(i) == "lenses" else "Fordonsskatt"
                         else:
                             ws[f"Y{row}"] = "Transport" if purpose == "transport" else "Övrig reserv"
@@ -250,7 +280,8 @@ def build_with_warnings(conn, year):
     sp["E1"] = "Bokfört saldo"
     r = 2
     for a in accounts.values():
-        if a["kind"] == "bank" or calc.simple_transport(conn, a):
+        if (a["kind"] == "bank" or not calc.visible_in_year(conn, a, year) or _future_account(conn, a, year)
+                or calc.simple_transport(conn, a, (year, 12))):
             continue
         led = calc.account_ledger(conn, a["id"], (year, 12))
         _text(sp, f"B{r}", a["name"], bad)

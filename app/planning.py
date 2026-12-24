@@ -140,6 +140,13 @@ def follows_schedule(item, names):
             and contract_name(item["label"]) in names)
 
 
+def archived_links(conn, year):
+    return ({a["id"] for a in conn.execute("SELECT * FROM accounts WHERE archived=1")
+             if calc.archived_in_year(conn, a, year)},
+            {d["id"] for d in conn.execute("SELECT * FROM debts WHERE archived=1")
+             if calc.archived_in_year(conn, d, year, debt=True)})
+
+
 def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False):
     if mode not in ("full", "recurring", "select", "empty"):
         raise ValueError("Ogiltigt val")
@@ -178,7 +185,11 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     scheduled = scheduled_names(conn, source, dst)
     keys = {i["series_key"] for i in existing}
     names = {signature(i) for i in existing + contracts}
+    archived_accounts, archived_debts = archived_links(conn, dst[0])
     for i in items:
+        if i.get("account_id") in archived_accounts or i.get("debt_id") in archived_debts:
+            notes.append(f"{i['label']} hoppas över eftersom kontot eller skulden är arkiverad.")
+            continue
         if not eligible(i):
             if i["kind"] == "card_invoice" and not i["subscription_id"]:
                 notes.append(f"{i['label']} är en kortfaktura som inte är markerad som återkommande och ingår inte.")
@@ -341,6 +352,7 @@ def forecast(conn, year):
         (year,),
     ).fetchone()
     base, template = calc.load_month(conn, *prev) if prev else (None, [])
+    archived_accounts, archived_debts = archived_links(conn, year)
     result = []
     for m in range(1, 13):
         month, items = calc.load_month(conn, year, m)
@@ -352,6 +364,7 @@ def forecast(conn, year):
                 dict(i, actual=None, paid=0)
                 for i in template
                 if eligible(i) and i["recurring"] and not follows_schedule(i, scheduled)
+                and i.get("account_id") not in archived_accounts and i.get("debt_id") not in archived_debts
             ]
             # Befintlig månad är användarens plan, även om avtal saknas där.
             contracts = list(charges(conn, (year, m), items))

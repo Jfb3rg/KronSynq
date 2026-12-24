@@ -1,4 +1,12 @@
 # Ändringslogg
+## 0.3.4-dev
+- Versionen syns vid logotypen, vid inloggning och under Inställningar.
+- Abonnemang visar registrerade belopp månad för månad. Starta igen skapar en ny avtalsperiod efter ett uppehåll. Avtal räknas i jämförelsen under de månader de gäller.
+- Fordonsskatt & linser och kontohistoriken visar januari–december för valt år. Båda visar insättningar, namngivna uttag, förändring och saldo. Bokförda och planerade belopp visas separat.
+- Skulder & sparande har en årsväljare. Tidigare saldon följer med framåt. Kommande år påverkar inte beräkningen för valt år. En tom månad skapar inga sparöverföringar.
+- Äldre månader och avstämningar visas även före ett känt ingångssaldo. Nya saldon kräver en startmånad, som sedan är låst. Äldre odaterade saldon får en fast beräkningsstart i metadata. Arkivering bevarar tidigare år.
+- Excel skiljer tydligare på fordonsskatt, linser, andra skatter och betalningar ur olika reserver. Exporten beskriver inte en planerad skatt som betald.
+
 ## 0.3.3-dev
 - Skattejämförelsen följer betald skatt. Saldon för lån, sparande och reserver skiljer bokförda belopp från planen. Spar1 har båda kolumnerna.
 - Nästa debitering använder pris och kurs för betalningsdagen. Engångs- och livstidsköp beskrivs som engångsdebiteringar.

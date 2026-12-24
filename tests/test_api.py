@@ -142,6 +142,33 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         s, d, _ = c.req("DELETE", f"/api/fx/{locked[0]['id']}")
         self.assertEqual(s, 409)
 
+    def test_seasonal_contract(self):
+        def create(**fields):
+            return self.c.req("POST", "/api/subscriptions",
+                              dict(name="Provfilm", cycle="month", currency="SEK", **fields))
+        status, first, _ = create(start_date="2031-01-03", amount=kr(70))
+        self.assertEqual(status, 200)
+        sid = first["subscriptions"][0]["id"]
+        path = f"/api/subscriptions/{sid}"
+        stop = dict(cancelled_on="2031-02-15")
+        self.assertEqual(self.c.req("PATCH", path, stop)[0], 400)
+        self.assertEqual(self.c.req("PATCH", path, dict(**stop, end_date="2031-02-28"))[0], 200)
+        self.assertEqual(create(start_date="2031-02-28", amount=kr(80), restart_of=sid)[0], 409)
+        self.assertEqual(create(start_date="2031-08-03", amount=kr(80), restart_of=sid)[0], 200)
+        self.assertEqual(create(start_date="2031-09-03", amount=kr(90), restart_of=sid)[0], 409)
+        for m, amount in enumerate([70,70,0,0,0,0,0,80,80], 1):
+            month = self.c.req("POST", f"/api/month/2031/{m}",
+                               {"copy_from": {"year":2031,"month":m-1}} if m>1 else {})[1]
+            self.assertEqual(month["summary"]["bills"]["subs"], kr(amount))
+            listing = self.c.req("GET", f"/api/subscriptions?year=2031&month={m}")[1]
+            self.assertEqual(listing["monthly_comparable_total"], kr(amount))
+        cells = listing["history"][0]["months"]
+        self.assertEqual(cells[2:7], [None]*5)
+        self.assertEqual([cells[i]["plan"] for i in [0,1,7]], [kr(70),kr(70),kr(80)])
+        calendar = self.c.req("GET","/api/subscriptions/calendar?from=2031-01-01&months=12")[1]
+        self.assertEqual([int(e["date"][5:7]) for e in calendar["events"] if e["type"]=="charge"],
+                         [1,2,8,9,10,11,12])
+
     def test_notify_preview_is_dry_run(self):
         self.c.req("POST", "/api/items", {"year": 2025, "month": 1, "kind": "bill", "label": "Hyra",
                                           "budget": kr(8000), "due_date": "2025-01-28"})

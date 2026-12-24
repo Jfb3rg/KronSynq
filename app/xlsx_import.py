@@ -14,7 +14,7 @@ import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
 from . import money
-from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, summarize
+from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, payment_class, summarize
 from .db import new_series, reserve_id, audit
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, references, tokenize
 from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text
@@ -60,7 +60,7 @@ FIELD_NAME = {"gross": "bruttolön", "living": "levnadsbudget", "transport": "tr
               "income": "inkomster", "fixed": "fasta räkningar", "subs": "abonnemang", "autogiro": "autogiro",
               "review": "granskningsrader", "debts": "skuldsaldon"}
 # Räknade rader får aldrig förväxlas med ett inmatat belopp.
-DERIVED_RE = re.compile(r"^\s*(?:kvar|summa|delsumma|total|disponib|efter|extra\s+spar|möjligt|övriga?\s+reserv)", re.I)
+DERIVED_RE = re.compile(r"^\s*(?:kvar(?!skatt)|summa|delsumma|total|disponib|efter|extra\s+spar|möjligt|övriga?\s+reserv)", re.I)
 MAX_ROW = 80
 # grupp: (summarad i mallen, första rad, tillåtet intervall för summans första rad, etikett på summaraden)
 BLOCKS = {
@@ -69,8 +69,9 @@ BLOCKS = {
     "subs": (31, 2, (1, 5), re.compile(r"^\s*(?:summa|totalt?)\b", re.I)),
     "autogiro": (31, 20, (10, 60), re.compile(r"^\s*(?:summa|totalt?)\b(?!.*(?:skuld|lån))", re.I)),
 }
-CONTROL_LABEL = {"C18": r"^(?!\s*(?:kvar|netto|delsumma)).*(?:räkning|total)", "C29": r"^(?!\s*kvar).*(?:total|räkning)", "C19": r"kvar|netto", "C21": r"kvar|disponib|efter",
-                 "C24": r"extra|spar|kvar|efter", "C26": r"delsumma|fasta", "C27": r"delsumma|autogiro"}
+CONTROL_LABEL = {"C18": r"^(?!\s*(?:kvar|netto|delsumma)).*(?:räkning|total)", "C29": r"^(?!\s*kvar).*(?:total|räkning)", "C19": r"kvar(?!skatt)|netto",
+                 "C21": r"kvar(?!skatt)|disponib|efter",
+                 "C24": r"extra|spar|kvar(?!skatt)|efter", "C26": r"delsumma|fasta", "C27": r"delsumma|autogiro"}
 METHOD_COLUMNS = {"fixed": ("AA", "Betalsätt fasta"), "subs": ("AB", "Betalsätt abonnemang"),
                   "autogiro": ("AC", "Betalsätt autogiro")}
 STOP = "stop"
@@ -79,8 +80,24 @@ LINK_FLAGS = ("loan_link", "account_link", "replace_links")
 ALLOC_LABEL = {"transport": "Transport", "tax": "Fordonsskatt & linser"}
 SAVINGS_RE = re.compile(r"spar|fond|isk|buffert|pension|barn|aktie|kapital", re.I)
 EXTRA_TYPES = {"Kreditkortsfaktura": None, "Transport": ("transport", None), "Övrig reserv": ("other", None),
-               "Fordonsskatt": ("tax", "tax"), "Linser": ("tax", "lenses")}
+               "Fordonsskatt": ("tax", "tax"), "Linser": ("tax", "lenses"), RESERVE_TYPES["tax"]: ("tax", None)}
 TAX_RE = re.compile(r"skatt", re.I)
+# Egen export: vilka konton C22, C23, H14 och H15 gäller. Rubriken avgör kolumnen, typen avgör raden.
+MAIN_COLUMNS = {"main_type": ("AP", "Reservtyp för bladets celler"), "main_name": ("AQ", "Reservkonto för bladets celler"),
+                "main_id": ("AR", "Reservkonto-id för bladets celler")}
+VEHICLE_TAX = "Fordonsskatt (ur reserv)"
+LENSES = "Linser ur reserv"
+# Egna exporters fasta etiketter. Den äldre texten påstod att skatten var betald, vilket filen inte kan visa.
+OWN_LABELS = {"fordonsskatt (betald ur reserv)": "Fordonsskatt", VEHICLE_TAX.lower(): "Fordonsskatt",
+              LENSES.lower(): "Linser"}
+_VEHICLE = r"(?:fordon|bil|mc|motorcykel|moped|husbil|husvagn|släp|släpvagn)"
+VEHICLE_TAX_RE = re.compile(rf"\b(?:{_VEHICLE}s?|vägtrafik)[- ]?skatt(?:en|er|erna)?\b|"
+                            rf"\bskatt(?:en)?\s+(?:för\s+|på\s+)?{_VEHICLE}(?:s|en|et|ar|arna|n)?\b", re.I)
+OTHER_TAX_RE = re.compile(r"\b\w+skatt(?:en|er|erna)?\b", re.I)
+LENS_RE = re.compile(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b", re.I)
+RESERVE_RE = re.compile(r"\b\w*reserv(?:en|er|erna)?\b", re.I)
+TRANSPORT_RESERVE_RE = re.compile(r"\btransport(?:en)?s?[- ]?reserv(?:en)?\b|\b(?:ur|från)\s+transport(?:en)?\b", re.I)
+TAX_RESERVE_RE = re.compile(r"\b(?:fordons)?skatte?[- ]?reserv(?:en)?\b", re.I)
 
 
 class ImportFailure(ValueError):
@@ -273,6 +290,51 @@ def guess_income_kind(label):
     return "other_income"
 
 
+def payment_type(label):
+    """tax, lenses, other eller unclear om etiketten säger något om skatt eller linser, annars None."""
+    vehicle, rest = VEHICLE_TAX_RE.search(label), VEHICLE_TAX_RE.sub(" ", label)
+    lenses = LENS_RE.search(rest)
+    if TAX_RE.search(rest):
+        return "other" if OTHER_TAX_RE.search(rest) and not (vehicle or lenses) else "unclear"
+    if vehicle and lenses:
+        return "unclear"
+    return "tax" if vehicle else "lenses" if lenses else None
+
+
+def reserve_hint(label, reserves):
+    """Vilken reserv etiketten pekar ut och vad som återstår av etiketten.
+
+    Returnerar (träff, rest). Träffen är en lista med konton, "transport", "tax", "unclear" (reserv utan namn),
+    "both" eller None. Ett kontonamn räknas bara där etiketten anger det som reserv, inte var som helst i texten.
+    """
+    text = " ".join(label.split())
+    named = []
+    for a in reserves:
+        name = _norm(a["name"])
+        if not name or TRANSPORT_RESERVE_RE.fullmatch(name) or TAX_RESERVE_RE.fullmatch(name):
+            continue  # ett allmänt namn skiljer inte kontot från andra reserver av samma typ
+        n = re.escape(name)
+        word = rf"(?<!\w){n}(?!\w)"
+        places = [rf"\b(?:ur|från)\s+(?:(?:reserven|reserv|kontot)\s+)?{word}",
+                  rf"\breserv(?:en|konto|kontot)?\s+{word}", rf"(?<!\w){n}(?:s|en)?[- ]?reserv(?:en)?\b"]
+        if RESERVE_RE.search(name):
+            places.append(rf"(?<!\w){n}(?:en)?(?!\w)")
+        if any(re.search(p, text, re.I) for p in places):
+            named.append((name, rf"(?<!\w){n}", a))
+    # Resa ska inte räknas som träff när etiketten anger Resa USA.
+    named = [x for x in named if not any(x[0] != y[0] and x[0] in y[0] for y in named)]
+    rest = text
+    for _, word, _ in named:
+        rest = re.sub(word, " ", rest, flags=re.I)
+    if named:
+        return [a for _, _, a in named], rest
+    transport, tax = TRANSPORT_RESERVE_RE.search(text), TAX_RESERVE_RE.search(text)
+    rest = TAX_RESERVE_RE.sub(" ", TRANSPORT_RESERVE_RE.sub(" ", text))
+    if transport or tax:
+        return "both" if transport and tax else "transport" if transport else "tax", rest
+    return "unclear" if RESERVE_RE.search(text) else None, rest
+
+
 _MONTH = "(?:jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*"
 PAY_DAY_RE = re.compile(
     r"(?:(?:utbet\.?|ut|utbetalas|utbetald|utbetalning(?:sdag)?|betalas|betald|lönedag|löneutbetalning|lön|kommer|varje månad|dag)"
@@ -393,7 +455,15 @@ def _layout(book, sname, mp, manual, flag, head=None):
                 and not DERIVED_RE.search(lab(spec["label"], r))]
         if key == "tax":
             rows = [r for r in rows if not re.search(ANCHORS["transport"], lab(spec["label"], r), re.I)]
+            foreign = [r for r in rows if payment_type(lab(spec["label"], r)) == "other"]
+            rows = [r for r in rows if r not in foreign]
             rows = [r for r in rows if TAX_RE.search(lab(spec["label"], r))] or rows
+            if key not in manual and spec["row"] in foreign and not rows:
+                r = spec["row"]
+                if amt(spec["value"], r):
+                    block(f"{spec['value']}{r}", f"'{lab(spec['label'], r)}' är inte fordonsskatt och läses inte som "
+                          "avsättning till skattereserven. Ange raden under kolumnmappning om beloppet ändå hör dit.")
+                spec["row"] = None
         hits[key] = rows
         if key not in manual and spec["row"] not in rows and len(rows) == 1:
             shifted = True
@@ -402,6 +472,7 @@ def _layout(book, sname, mp, manual, flag, head=None):
                  f"{spec['row']}. Den flyttade raden används.",
                  data={"field": key, "from": spec["row"], "to": rows[0]})
             spec["row"] = rows[0]
+    hits = {k: v for k, v in hits.items() if mp[k]["row"] is not None}
     known = {mp[k]["row"] for k in hits if mp[k]["row"] in hits[k] or k in manual}
     for key, rows in hits.items():
         spec = mp[key]
@@ -542,6 +613,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
     book = Book(sheets)
     sha = hashlib.sha256(data).hexdigest()
     flags, unmapped, months = [], [], []
+    reserves = [] if conn is None else [dict(r) for r in conn.execute(
+        "SELECT id, name, purpose FROM accounts WHERE kind='reserve' AND archived=0 ORDER BY id")]
 
     def flag(ftype, sheet, cref, text, options=None, default=None, data=None):
         fid = base = f"{ftype}:{sheet}:{cref}"
@@ -606,7 +679,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         extended = head is not None
         head = head or 1
         # Tekniska uppgifter i egen export. Rubriken avgör kolumnen.
-        titles = {title: key for key, (_, title) in META_COLUMNS.items()}
+        titles = {title: key for key, (_, title) in {**META_COLUMNS, **MAIN_COLUMNS}.items()}
         meta = {}
         if extended:
             for c, r in sorted(sheets[sname]["cells"]):
@@ -617,6 +690,13 @@ def analyze(data, year, mapping=None, filename="", conn=None):
 
         def info_of(key, row):
             return text_of(book.cell(sname, meta[key], row)) if key in meta else ""
+
+        def main_ref(purpose):
+            """Kontot för bladets egna celler. Äldre filer saknar uppgiften."""
+            rows = sorted(r for c, r in sheets[sname]["cells"] if c == meta.get("main_type") and r > head)
+            r = next((r for r in rows if info_of("main_type", r) == RESERVE_TYPES[purpose]), None)
+            out = _account_ref(purpose, info_of("main_name", r) if r else "", info_of("main_id", r) if r else "")
+            return {**out, "main": True}
 
         methods = {}
         for group, (col, title) in METHOD_COLUMNS.items():
@@ -770,27 +850,72 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         add_rows("autogiro", autogiro_kind)
 
         def review_kind(it):
-            opts = [{"value": "reserve_payment", "label": "Betalning från Fordonsskatt & linser"},
-                    {"value": "bill", "label": "Vanlig räkning"},
-                    {"value": "card_invoice", "label": "Kreditkortsfaktura (redan bokförda köp)"},
-                    {"value": "ignore", "label": "Importera inte"}]
-            lab = it["label"].lower()
+            """Föreslår hantering. Reserv och betalningstyp väljs bara när etiketten är tydlig."""
+            if extended:
+                it["label"] = OWN_LABELS.get(_norm(it["label"]), it["label"])
             row = int(re.sub(r"\D", "", it["ref"]))
-            if row in lay["tax_rows"] and TAX_RE.search(lab):
-                default, text = "reserve_payment", "Etiketten bekräftar skattebetalning. Förval: betalning ur reserv (belastar inte disponibelt igen)."
-            elif row in lay["lens_rows"] and re.search(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b",lab,re.I):
-                default, text = "reserve_payment", "Linser betalas från sparkontot för fordonsskatt och linser."
-            elif "ur reserv" in lab:
-                default, text = "reserve_payment", "Etiketten anger betalning ur reserv."
-            elif "kreditkort" in lab:
+            shown = text_of(book.cell(sname, mp["review"]["label"], row))
+            hint, rest = reserve_hint(shown, reserves)
+            ptype = payment_type(rest)
+            known = ptype in ("tax", "lenses")
+            expected = (ptype == "tax" and row in lay["tax_rows"]) or (ptype == "lenses" and row in lay["lens_rows"])
+            credit = "kreditkort" in shown.lower()
+            cls = target = None  # reserv som etiketten anger
+            if isinstance(hint, list):
+                if len(hint) == 1:
+                    target = hint[0]
+                    cls = target["purpose"] if target["purpose"] in ("transport", "tax") else "other"
+            elif hint == "transport":
+                cls = "transport"
+            elif known and hint != "both":
+                cls = "tax"
+            if cls == "tax" and not known:
+                cls = target = None  # kontot är känt men inte om det gäller skatt eller linser
+            opts = []
+            if cls:
+                it["account_ref"] = (_account_ref(cls, target["name"], f"K{target['id']}") if target else
+                                     main_ref("tax") if cls == "tax" else _account_ref(cls, "", ""))
+                it["payment_class"] = ptype if cls == "tax" else None
+                names = [a["name"] for a in reserves if a["purpose"] == cls] or [RESERVE_TYPES[cls]]
+                name = it["account_ref"]["name"] or (
+                    names[0] if len(names) == 1 else f"{RESERVE_TYPES[cls]} (se frågan under Välj konto)")
+                what = {"tax": "Fordonsskatt", "lenses": "Linser"}.get(it["payment_class"], "Betalning")
+                opts.append({"value": "reserve_payment", "label": f"{what} ur {name}"})
+            for a in reserves:
+                same = [x for x in reserves if _norm(x["name"]) == _norm(a["name"])]
+                title = a["name"] + (f" (nr {a['id']})" if len(same) > 1 else "")
+                for value, what in ((("tax", "Fordonsskatt"), ("lenses", "Linser")) if a["purpose"] == "tax"
+                                    else (("", "Betalning"),)):
+                    option = f"{what} ur {title}"
+                    if option not in [o["label"] for o in opts]:
+                        opts.append({"value": f"reserve_payment:{a['id']}:{value}", "label": option})
+            opts += [{"value": "bill", "label": "Vanlig räkning"},
+                     {"value": "card_invoice", "label": "Kreditkortsfaktura (redan bokförda köp)"},
+                     {"value": "ignore", "label": "Importera inte"}]
+            if credit and hint:
+                default, text = STOP, "Etiketten nämner både kreditkort och reserv. Välj hur raden ska läsas."
+            elif cls and (hint or expected):
+                default = "reserve_payment"
+                text = ("Etiketten anger vilken reserv som betalar." if cls != "tax" or target else
+                        "Etiketten bekräftar skattebetalning. Förval: betalning ur reserv (belastar inte disponibelt igen)."
+                        if ptype == "tax" else "Linser betalas från sparkontot för fordonsskatt och linser.")
+            elif hint:
+                default, text = STOP, ("Etiketten nämner en reserv men inte tydligt vilket konto "
+                                       "och vad betalningen gäller. Välj.")
+            elif ptype == "unclear":
+                default, text = STOP, "Det framgår inte om raden är fordonsskatt, linser eller en annan skatt. Välj."
+            elif credit:
                 default, text = "card_invoice", "Etiketten anger kreditkortsfaktura."
+            elif ptype == "other":
+                default, text = "bill", "Skatten är inte fordonsskatt och tas inte ur reserven. Ska den räknas som räkning?"
             else:
                 default, text = "bill", "Granska raden: ska den räknas som räkning?"
-            if it["amount"] == 0 and default == "bill":
-                return "bill"
+            if default == STOP:
+                opts.insert(0, {"value": STOP, "label": "Välj… (stoppar importen)"})
             it["flag"] = flag("review", sname, it["ref"], f"Blad {sname} {it['ref']} '{it['label']}' "
-                              f"({money.fmt(it['amount'])}): {text}", opts, default)
-            return default
+                              f"({money.fmt(it['amount'])}): {text}", opts, default,
+                              {"reserves": {str(a["id"]): [a["name"], a["purpose"]] for a in reserves}})
+            return default if default != STOP else "bill"
         add_rows("review", review_kind)
         for group, col in methods.items():
             for c, r in sorted(sheets[sname]["cells"]):
@@ -898,8 +1023,11 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             flag("empty_month", sname, "A1", f"Blad {sname} saknar angivna belopp och hoppas över.",
                  [{"value": "skip", "label": "Hoppa över bladet"},
                   {"value": "import", "label": "Skapa månaden ändå"}], "skip")
-        months.append({"sheet": sname, "month": mnum, "fields": fields, "field_refs": refs, "items": items,
-                       "debts": debts, "controls": controls, "given": given_fields, "empty": empty})
+        field_links = {k: {"ref": refs[k], "amount": fields[k], "account_ref": main_ref(k)} for k in ALLOC_LABEL
+                       if k in given_fields and (fields[k] or k == "transport")}
+        months.append({"sheet": sname, "month": mnum, "fields": fields, "field_links": field_links,
+                       "field_refs": refs, "items": items, "debts": debts, "controls": controls,
+                       "given": given_fields, "empty": empty})
 
     # ÅRS Ekonomi: formler som bara refererar en månad
     if YEAR_SHEET in sheets:
@@ -976,7 +1104,19 @@ def _resolve_items(month, decisions):
             elif choice and choice != STOP:
                 if choice == "ignore":
                     continue
-                kind = choice
+                kind, _, account = choice.partition(":")
+                if account:  # uttryckligt valt reservkonto
+                    aid, _, ptype = account.partition(":")
+                    it = {**it, "kind": kind, "account_id": int(aid), "payment_class": ptype or None,
+                          "account_ref": None, "link": None}
+                elif kind != it["kind"]:
+                    it = {**it, "kind": kind}
+                    if kind != "reserve_payment":
+                        it.update(account_ref=None, link=None)
+        if kind == "bill" and it.get("account_ref"):
+            it = {**it, "account_ref": None, "link": None}  # den möjliga reserven valdes inte
+        if kind != "reserve_payment" and it.get("payment_class"):
+            it = {**it, "payment_class": None}
         out.append((kind, it))
     return out
 
@@ -1033,6 +1173,11 @@ def _norm(label):
     return re.sub(r"\s+", " ", clean_text(label or "").strip().lower())
 
 
+def _match(label):
+    """Namn för jämförelse vid återimport. Egna exporters fasta etiketter räknas som samma post."""
+    return _norm(OWN_LABELS.get(_norm(label), label))
+
+
 # ---------- lån och konton ----------
 #
 # Varje lån och konto i filen får en nyckel. Kopplingen avgörs en gång per nyckel med namn och, i egna exporter,
@@ -1065,7 +1210,8 @@ def _set_link_keys(preview):
                 key = (_norm(it["debt"]), it["debt_file_id"])
                 # en betalning till ett namn som förekommer flera gånger får en egen fråga
                 it["link"] = ("loan", *key, 1, 1) if same.get(key, 1) == 1 else ("loan", *key, 0, 0)
-            elif it.get("account_ref"):
+        for it in [*m["items"], *m["field_links"].values()]:
+            if it.get("account_ref"):
                 a = it["account_ref"]
                 it["link"] = ("account", a["cls"], None if a["name"] is None else _norm(a["name"]), a["id"])
 
@@ -1106,7 +1252,7 @@ def _link_plan(conn, preview):
     """{nyckel: {target, flag}}. target är debt:ID, account:ID, new:NAMN, none eller None (måste väljas)."""
     uses = {}
     for m in preview["months"]:
-        for x in [*m["debts"], *m["items"]]:
+        for x in [*m["debts"], *m["items"], *m["field_links"].values()]:
             if x.get("link"):
                 uses.setdefault(x["link"], []).append((m["sheet"], x))
     plan = {}
@@ -1227,6 +1373,8 @@ def _link_plan(conn, preview):
                 continue
             else:
                 text = "Raden saknar reservkonto i filen."
+                if len(active) > 1:
+                    text += f" Det finns flera reserver av typen {RESERVE_TYPES.get(cls, 'sparkonto')}."
             if cls in ("savings", "bank"):
                 options.append(("none", "Importera utan konto"))
             elif plan[k]["target"] == "none":
@@ -1241,6 +1389,9 @@ def _link_plan(conn, preview):
             new = [(f"new:{fresh[0]}", f"Skapa nytt konto '{fresh[0]}'")]
             if sure and target.startswith("new:"):
                 why = "finns inte i appen"
+                if active and any(x["account_ref"].get("main") for _, x in uses[k]):
+                    # Bladets egna celler gällde alltid huvudreserven. Skapa inte en till utan ett aktivt val.
+                    target = plan[k]["target"] = f"account:{active[0]['id']}" if len(active) == 1 else None
             elif sure:
                 continue
             options = new + choices(rows, "account", account_name(k), account_text)
@@ -1264,13 +1415,12 @@ def _choice(link, decisions):
 
 def _lost_links(conn, m, month_id, resolved, targets):
     """Kopplingar på månadens poster som filen inte återskapar om månaden ersätts. targets: {nyckel: koppling}."""
-    main = {p: f"account:{reserve_id(conn, p)}" for p in ("transport", "tax")}
-    kept = {("reserve_alloc", main[k]) for k in main if k in m["given"] and (m["fields"][k] or k == "transport")}
+    kept = {("reserve_alloc", targets.get(x["link"])) for x in m["field_links"].values()}
     for kind, it in resolved:
         if it.get("link") and kind == it["kind"]:
             kept.add((kind, targets.get(it["link"])))
-        elif kind == "reserve_payment":
-            kept.add((kind, main["tax"]))
+        elif it.get("account_id"):
+            kept.add((kind, f"account:{it['account_id']}"))
     lost = {}
     for r in conn.execute(
             "SELECT i.kind, i.label, i.account_id, i.debt_id, a.name account, d.name debt, s.name sub FROM items i "
@@ -1312,15 +1462,17 @@ def _debt_kind(label):
 
 def _merge_entries(preview, m):
     """Filens poster för en månad, oberoende av användarens val."""
-    options = {f["id"]: {o["value"] for o in f["options"]} & set(ALL_KINDS) for f in preview["flags"]}
+    options = {f["id"]: {o["value"].partition(":")[0] for o in f["options"]} & set(ALL_KINDS) for f in preview["flags"]}
     out = [{"ref": it["ref"], "label": it["label"], "amount": it["amount"],
             "kinds": {it["kind"]} | options.get(it.get("flag"), set()),
             "purpose": "other" if it["kind"] == "reserve_alloc" else None,
-            "link": it.get("link") if it["kind"] == "reserve_alloc" else None} for it in m["items"]]
-    for key, label in ALLOC_LABEL.items():
-        if key in m["given"] and (m["fields"][key] or key == "transport"):
-            out.append({"ref": m["field_refs"][key], "label": label, "amount": m["fields"][key],
-                        "kinds": {"reserve_alloc"}, "purpose": key})
+            "link": it.get("link") if it["kind"] == "reserve_alloc" else None,
+            # H14 och H15 kan vara summan av flera betalningar i appen
+            "pays": (it["link"], it["payment_class"]) if it["group"] == "review" and it.get("flag")
+            and it["kind"] == "reserve_payment" else None} for it in m["items"]]
+    for key, x in m["field_links"].items():
+        out.append({"ref": x["ref"], "label": ALLOC_LABEL[key], "amount": x["amount"],
+                    "kinds": {"reserve_alloc"}, "purpose": key, "link": x["link"]})
     for f in preview["flags"]:
         if f["type"] == "outside_sum" and f["sheet"] == m["sheet"]:
             out.append({"ref": f["ref"], "label": f["data"]["label"], "amount": f["data"]["amount"],
@@ -1344,10 +1496,15 @@ def _merge_plan(conn, preview, m, month_id, links):
                           "WHERE i.month_id=? ORDER BY i.id", (month_id,)):
         r = dict(r)
         orig = imported.pop((r["import_batch"], r["id"], r["source_ref"]), None)
-        r["names"] = {(x["kind"], _norm(x["label"])) for x in (r, orig) if x}
+        r["names"] = {(x["kind"], _match(x["label"])) for x in (r, orig) if x}
         rows.append(r)
-    removed = {(x["kind"], _norm(x["label"])) for x in imported.values()}
+    removed = {(x["kind"], _match(x["label"])) for x in imported.values()}
     plan, taken = {}, set()
+
+    def _same_reserve(r, link, ptype):
+        target = links[link]["target"]
+        account = target == f"account:{r['account_id']}" if target else (r["purpose"] or "other") == link[1]
+        return account and (link[1] != "tax" or payment_class(r) == ptype)
 
     def same(e, r):
         taken.add(r["id"])
@@ -1358,11 +1515,23 @@ def _merge_plan(conn, preview, m, month_id, links):
 
     entries = _merge_entries(preview, m)
     for e in entries:
-        e["names"] = {(k, _norm(e["label"])) for k in e["kinds"]}
+        e["names"] = {(k, _match(e["label"])) for k in e["kinds"]}
         e["cell"] = f"{m['sheet']}!{e['ref']}"
-        if e.get("link") and e["link"][2] is not None:
+    # Samma konto går först, så att två reserver av samma typ hålls isär.
+    allocated = [r for r in rows if r["kind"] == "reserve_alloc" and r["account_id"]]
+    for e in entries:
+        if e["purpose"] in ALLOC_LABEL:
+            mine = [r for r in allocated if links[e["link"]]["target"] == f"account:{r['account_id']}"]
+            if mine:
+                taken.update(r["id"] for r in mine)
+                same(e, mine[0])
+    others = {links[e["link"]]["target"] for e in entries
+              if e["purpose"] == "other" and e.get("link") and e["link"][2] is not None}
+    for e in entries:
+        if e["ref"] in plan or (e["purpose"] == "other" and e.get("link") and e["link"][2] is not None):
             continue
-        mine = [r for r in rows if e["purpose"] and r["kind"] == "reserve_alloc"
+        mine = [r for r in rows if e["purpose"] and r["kind"] == "reserve_alloc" and r["id"] not in taken
+                and (e["purpose"] == "other" or f"account:{r['account_id']}" not in others)
                 and (r["purpose"] if r["purpose"] in ("transport", "tax") else "other") == e["purpose"]]
         if mine:
             taken.update(r["id"] for r in mine)
@@ -1384,7 +1553,7 @@ def _merge_plan(conn, preview, m, month_id, links):
             if e["ref"] in plan:
                 continue
             match = [r for r in rows if r["id"] not in taken and (
-                r["source_ref"] == e["cell"] and _norm(e["label"]) in {n for _, n in r["names"]} if by_cell
+                r["source_ref"] == e["cell"] and _match(e["label"]) in {n for _, n in r["names"]} if by_cell
                 else r["names"] & e["names"])]
             if match:
                 same(e, min(match, key=lambda r: r["budget"] != e["amount"]))
@@ -1407,6 +1576,8 @@ def _merge_plan(conn, preview, m, month_id, links):
             why = "ett avtal med samma namn är redan bokfört i en annan grupp."
         elif e["names"] & removed:
             why = "posten importerades tidigare men har tagits bort eller ersatts i appen."
+        elif e.get("pays") and any(r["kind"] == "reserve_payment" and _same_reserve(r, *e["pays"]) for r in free):
+            why = "månaden har redan betalningar av samma typ ur reserven. Beloppet kan ingå i dem."
         elif twin:
             why = f"beloppet är samma som för '{twin['label']}', som saknas i filen. Bytt namn eller ny post?"
         else:
@@ -1439,8 +1610,10 @@ def _preview_merge(conn, preview, flag, links):
 
 def _check_open_choices(preview, m, decisions, plan, active, extra=()):
     """Stoppa innan något skrivs om månaden har obesvarade frågor."""
+    kept = {cref for cref, (status, _) in plan.items() if status == "same" or (
+        status == "conflict" and decisions.get(f"merge_conflict:{m['sheet']}:{cref}") == "skip")}
     todo = [f["text"] for f in preview["flags"] if f["sheet"] == m["sheet"] and f["type"] not in ("merge_conflict", *LINK_FLAGS)
-            and decisions.get(f["id"]) == STOP] + list(extra)
+            and decisions.get(f["id"]) == STOP and not (f["type"] == "review" and f["ref"] in kept)] + list(extra)
     for cref, (status, why) in plan.items():
         if status == "conflict" and cref in active and decisions.get(
                 f"merge_conflict:{m['sheet']}:{cref}") not in ("add", "skip"):
@@ -1522,13 +1695,21 @@ def commit(conn, preview, decisions=None, strategies=None):
         active = ({it["ref"] for _, it in resolved} | {f["ref"] for f in outside}
                   | {m["field_refs"][k] for k in ALLOC_LABEL if k in m["given"]})
         replacing = bool(ex and n_items and strat == "replace")
+        for _, it in resolved:
+            if it.get("account_id"):
+                now = conn.execute("SELECT name, purpose FROM accounts WHERE id=? AND kind='reserve' AND archived=0",
+                                   (it["account_id"],)).fetchone()
+                shown = next(f for f in preview["flags"] if f["id"] == it["flag"])["data"]["reserves"]
+                if not now or list(now) != shown.get(str(it["account_id"])):
+                    raise ImportFailure("Lån eller konton har ändrats efter förhandsgranskningen. Läs in filen igen.")
         todo = {}
 
         def adds(cref):
             status = plan.get(cref, ("new",))[0]
             return status == "new" or (status == "conflict"
                                        and decisions.get(f"merge_conflict:{m['sheet']}:{cref}") == "add")
-        for x in [*m["debts"], *(it for kind, it in resolved if kind == it["kind"] and adds(it["ref"]))]:
+        for x in [*m["debts"], *(it for kind, it in resolved if kind == it["kind"] and adds(it["ref"])),
+                  *(x for x in m["field_links"].values() if adds(x["ref"]))]:
             if x.get("link") and _choice(links[x["link"]], decisions) is None:
                 todo[links[x["link"]]["flag"]["id"]] = links[x["link"]]["flag"]["text"]
         if replacing and decisions.get(f"replace_links:{m['sheet']}:A1") == STOP and _lost_links(
@@ -1609,7 +1790,7 @@ def commit(conn, preview, decisions=None, strategies=None):
         for kind, it in resolved:
             if not wanted(it["ref"], it["label"], it["amount"]):
                 continue
-            acc = tx_ if kind == "reserve_payment" else None
+            acc = it.get("account_id")
             if it.get("account_ref") and kind == it["kind"]:
                 acc = linked(it["link"])
             day = decisions.get(it.get("day_flag")) or it.get("pay_day")
@@ -1619,12 +1800,9 @@ def commit(conn, preview, decisions=None, strategies=None):
                    {"income": "Inkomst", "fixed": "Fasta räkningar", "subs": "Abonnemang",
                     "autogiro": "Autogiro", "review": "Granskad"}.get(it["group"], ""), it)
         # En skriven nolla för transport bevaras som budgetrad. En tom cell ger ingen rad.
-        for key, account in (("transport", tr), ("tax", tx_)):
-            amount = m["fields"][key]
-            if key in m["given"] and (amount or key == "transport"):
-                sref = m["field_refs"][key]
-                if wanted(sref, ALLOC_LABEL[key], amount):
-                    insert("reserve_alloc", ALLOC_LABEL[key], amount, sref, account=account)
+        for key, x in m["field_links"].items():
+            if wanted(x["ref"], ALLOC_LABEL[key], x["amount"]):
+                insert("reserve_alloc", ALLOC_LABEL[key], x["amount"], x["ref"], account=linked(x["link"]))
         for f in outside:
             if wanted(f["ref"], f["data"]["label"], f["data"]["amount"]):
                 insert(decisions[f["id"]], f["data"]["label"], f["data"]["amount"], f["ref"], recurring=0)

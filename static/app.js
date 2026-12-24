@@ -64,7 +64,7 @@ async function showAuth(needsSetup) {
   main.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" },
     h("h1", null, needsSetup ? "Välkommen till KronSynq" : "Logga in"),
     needsSetup ? h("p", { class: "muted" }, "Första start: skapa ditt lokala konto. Det finns inget standardlösenord. Lösenordet lagras som scrypt-hash.") : null,
-    form, h("p", {class:"muted small"}, "KronSynq " + $("#version").textContent))));
+    form, h("p", {class:"version-label"}, "KronSynq · Version " + $("#version").textContent))));
   user.focus();
 }
 
@@ -101,6 +101,10 @@ function gotoPeriod(y, m) {
 
 function selectPeriod(args) {
   if (args[0] && args[1]) { ST.year = Number(args[0]); ST.month = Number(args[1]); }
+  for (const v of ["ar","konton"]) {
+    const link=$("#tabs a[data-v="+v+"]");
+    if(link) link.href="#/"+v+"/"+ST.year;
+  }
   for (const v of ["manad", "inkomster", "abonnemang"]) $(`#tabs a[data-v=${v}]`).href = `#/${v}/${ST.year}/${ST.month}`;
 }
 
@@ -237,6 +241,7 @@ function renderWarning(d, w) {
   const checked = acc?.overview?.current?.check != null;
   const btns = [
     checked ? h("button",{class:"btn",onclick:()=>reconcile(d,acc)},"Kontrollera avstämning") :
+      acc?.opening != null ? h("button",{class:"btn",onclick:()=>reconcile(d,acc)},"Stäm av saldo") :
       h("button", { class: "btn", onclick: () => openingDialog(acc, d) }, "Ange ingångssaldo"),
     !checked && w.type === "reserve_shortage" && payItems[0] ? h("button", { class: "btn", onclick: async e => {
       const button = e.currentTarget;

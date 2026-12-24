@@ -51,16 +51,18 @@ def payment_class(item):
     return "lenses" if re.search(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b", item.get("label",""), re.I) else "tax"
 
 
-def simple_transport(conn, account):
-    """Ett månadsbelopp behöver ingen saldovy. Bevara aktiv reservhantering."""
+def simple_transport(conn, account, until=None):
+    """Ett senare uttag ska inte slå på reservvyn för äldre perioder."""
     if account["kind"] != "reserve" or account["purpose"] != "transport":
         return False
     if account["separate"] or any(account[k] is not None for k in ("opening", "goal", "annual_cost")):
         return False
+    limit = until or (9999, 12)
     return not conn.execute(
-        "SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
-        "SELECT 1 FROM items WHERE account_id=? AND kind='reserve_payment' LIMIT 1",
-        (account["id"], account["id"]),
+        "SELECT 1 FROM reserve_checks WHERE account_id=? AND (year,month)<=(?,?) UNION ALL "
+        "SELECT 1 FROM items i JOIN months m ON m.id=i.month_id "
+        "WHERE i.account_id=? AND i.kind='reserve_payment' AND (m.year,m.month)<=(?,?) LIMIT 1",
+        (account["id"], *limit, account["id"], *limit),
     ).fetchone()
 
 
@@ -254,73 +256,101 @@ def _ym(y, m):
     return y * 12 + (m - 1)
 
 
-def account_ledger(conn, account_id, until=None):
+def opening_period(conn, table, row):
+    if row["opening_year"] and row["opening_month"]:
+        return row["opening_year"], row["opening_month"]
+    if row["opening"] is not None:
+        saved = conn.execute("SELECT value FROM meta WHERE key=?",
+                             (f"legacy-start-{table}-{row['id']}",)).fetchone()
+        if saved:
+            return tuple(map(int, saved[0].split("-")))
+    return None
+
+
+def account_ledger(conn, account_id, until=None, *, calendar_year=None):
     """Månad för månad: in, avsättning/insättning, betalning, ut. Saldo None = okänt."""
     acc = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
     if not acc:
         return None
     acc = dict(acc)
-    q = ("SELECT mo.year, mo.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid FROM items i "
-         "JOIN months mo ON mo.id=i.month_id WHERE i.account_id=? ORDER BY mo.year, mo.month, i.id")
+    if calendar_year is not None:
+        until = (calendar_year, 12)
+    limit = until or (9999, 12)
+    periods = {(r[0], r[1]) for r in conn.execute(
+        "SELECT year, month FROM months WHERE (year,month)<=(?,?)", limit)}
+    keys = set(periods)
+    if calendar_year is not None:
+        keys.update((calendar_year, m) for m in range(1, 13))
+    checks = {(y, m): value for y, m, value in conn.execute(
+        "SELECT year,month,balance FROM reserve_checks WHERE account_id=? AND (year,month)<=(?,?)",
+        (account_id, *limit))}
+    keys.update(checks)
+    start = opening_period(conn, "accounts", acc)
+    if start and start <= limit:
+        keys.add(start)
+    # Behåll även rader före första kända saldo. Visa då flöden utan att gissa saldot.
+    bal = actual = None if start else acc["opening"]
+    as_of = None
     per = {}
-    for r in conn.execute(q, (account_id,)):
-        key = (r["year"], r["month"])
-        d = per.setdefault(key, {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
-        amt = eff(r)
-        if r["kind"] in ("reserve_alloc", "savings_transfer", "reserve_payment") and (r["paid"] or r["actual"] is not None):
-            key2 = "actual_out" if r["kind"] == "reserve_payment" else "actual_in"
-            d[key2] = d.get(key2,0)+amt
-        if r["kind"] in ("reserve_alloc", "savings_transfer"):
-            d["added"] += amt
-        elif r["kind"] == "reserve_payment":
-            d["paid"] += amt
-        d["items"].append({"id": r["id"], "kind": r["kind"], "label": r["label"], "amount": amt, "ack": r["ack"]})
-    for r in conn.execute("SELECT year, month FROM months"):
-        per.setdefault((r["year"], r["month"]), {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
-    checks = {(r[0],r[1]):r[2] for r in conn.execute(
-        "SELECT year,month,balance FROM reserve_checks WHERE account_id=?", (account_id,))}
-    keys = sorted(per)
-    if until:
-        keys = [k for k in keys if _ym(*k) <= _ym(*until)]
-    start = None
-    if acc["opening_year"] and acc["opening_month"]:
-        start = (acc["opening_year"], acc["opening_month"])
-        keys = [k for k in keys if _ym(*k) >= _ym(*start)]
-    bal = acc["opening"]  # None = okänt
-    if until and start and _ym(*until) < _ym(*start):
-        bal = None  # kontot hade inte börjat följas
+    for r in conn.execute(
+        "SELECT m.year, m.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid "
+        "FROM items i JOIN months m ON m.id=i.month_id WHERE i.account_id=? "
+        "AND (m.year,m.month)<=(?,?) ORDER BY m.year,m.month,i.id", (account_id, *limit)):
+        per.setdefault((r["year"], r["month"]), []).append(r)
     moved = 0
     out = []
-    primary = conn.execute("SELECT MIN(id) FROM accounts WHERE kind='bank' AND archived=0").fetchone()[0]
-    accounts = accounts_by_id(conn) if account_id == primary else {}
-    actual = bal
-    as_of = start
-    for k in keys:
-        d = per[k]
-        if account_id == primary:
+    accounts = accounts_by_id(conn) if acc["kind"] == "bank" else {}
+    primary = {}
+    if accounts:
+        for year in {k[0] for k in keys}:
+            primary[year] = min((a["id"] for a in accounts.values() if a["kind"] == "bank"
+                                 and not archived_in_year(conn, a, year)
+                                 and not starts_after(a, year)), default=None)
+    for k in sorted(keys):
+        if k == start and acc["opening"] is not None:
+            bal = actual = acc["opening"]
+            as_of = k if actual is not None else None
+            moved = 0
+        if calendar_year and k == (calendar_year, 1):
+            moved = 0
+        d = dict(year=k[0], month=k[1], exists=k in periods, added=0, paid=0, items=[],
+                 actual_in=0, actual_out=0, opening=bal, actual_opening=actual,
+                 start=k == start, check=checks.get(k))
+        booked = False
+        for r in per.get(k, []):
+            if r["kind"] not in ("reserve_alloc", "savings_transfer", "reserve_payment"):
+                continue
+            amt = eff(r)
+            withdrawal = r["kind"] == "reserve_payment"
+            settled = bool(r["paid"] or r["actual"] is not None)
+            d["paid" if withdrawal else "added"] += amt
+            if settled:
+                booked = True
+                d["actual_out" if withdrawal else "actual_in"] += amt
+            d["items"].append(dict(id=r["id"], kind=r["kind"], label=r["label"], amount=amt,
+                                   ack=r["ack"], booked=settled))
+        if primary.get(k[0]) == account_id and k in periods:
             month, items = load_month(conn, *k)
             flow = summarize(month, items, accounts)["real"]
-            d["added"], d["paid"] = flow["in"], flow["payroll_out"]
-        d["opening"] = bal
-        moved += d["added"] - d["paid"]
-        bal = None if bal is None else bal + d["added"] - d["paid"]
-        if account_id == primary:
-            actual = bal
-            if d["added"] or d["paid"]:
-                as_of = k
-        else:
-            if "actual_in" in d or "actual_out" in d or k in checks:
-                as_of = k
-            d["actual_opening"] = actual
-            actual = None if actual is None else actual + d.get("actual_in",0) - d.get("actual_out",0)
-            d["before_check"] = actual
-            d["check"] = checks.get(k)
-            if k in checks:
-                actual = bal = checks[k]
-        d["actual_closing"] = actual
-        d["closing"] = bal
-        d["movement_since_start"] = moved
-        out.append(d)
+            d["added"] = d["actual_in"] = flow["in"]
+            d["paid"] = d["actual_out"] = flow["payroll_out"]
+            booked = bool(d["added"] or d["paid"])
+        d["planned_net"] = d["added"] - d["paid"]
+        d["actual_net"] = d["actual_in"] - d["actual_out"]
+        moved += d["planned_net"]
+        if bal is not None:
+            bal += d["planned_net"]
+        if actual is not None:
+            actual += d["actual_net"]
+        d["before_check"] = actual
+        if k in checks:
+            actual = bal = checks[k]
+            moved = 0
+        if booked or k in checks:
+            as_of = k
+        d.update(actual_closing=actual, closing=bal, movement_since_start=moved)
+        if calendar_year is None or k[0] == calendar_year:
+            out.append(d)
     return {"account": acc, "rows": out, "balance": bal, "movement": moved, "actual_balance": actual,
             "actual_as_of": "%04d-%02d" % as_of if as_of else None}
 
@@ -393,16 +423,22 @@ def debt_ledger(conn, debt_id, until=None):
         p["interest"] += interest
         p["paid"] += eff(r)
         p["mismatch"] = p["mismatch"] or not known
-    keys = sorted(set(snaps) | set(pays))
-    start = (d["opening_year"], d["opening_month"]) if d["opening_year"] and d["opening_month"] else None
+    start = opening_period(conn, "debts", d)
+    keys = set(snaps) | set(pays)
     if start:
-        keys = [k for k in keys if _ym(*k) >= _ym(*start)]
-    if until:
-        keys = [k for k in keys if k <= until]
-    bal = actual = d["opening"] if not (until and start and start > until) else None
-    as_of = start
+        keys.add(start)
+    bal = actual = None if start else d["opening"]
+    as_of = None
     rows = []
-    for k in keys:
+    for k in sorted(keys):
+        if until and k > until:
+            break
+        if k == start:
+            if d["opening"] is not None:
+                bal = actual = d["opening"]
+                as_of = k
+            if k not in pays and k not in snaps:
+                continue
         p = pays.get(k, {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
         mismatch = p["mismatch"]
         opening = bal
@@ -471,6 +507,28 @@ METRICS = ("income_total", "bills_total", "left", "allocs_total", "disposable", 
            "fixed_only", "loans", "autogiro_only", "savings_part", "reserve_payments", "card_invoices", "gross")
 
 
+def archived_in_year(conn, row, year, *, debt=False):
+    if not row["archived"]:
+        return False
+    table = "debts" if debt else "accounts"
+    stamp = conn.execute("SELECT value FROM meta WHERE key=?", (f"archived-{table}-{row['id']}",)).fetchone()
+    return not stamp or year >= int(stamp[0])
+
+
+def visible_in_year(conn, row, year, *, debt=False):
+    """Arkivering gäller från valt år. Äldre data behåller sina saldon."""
+    start = opening_period(conn, "debts" if debt else "accounts", row)
+    if not archived_in_year(conn, row, year, debt=debt) and (not start or start[0] <= year):
+        return True
+    # Äldre arkiv saknar arkiveringsår. Bevara år med underlag, även före första saldo.
+    column = "debt_id" if debt else "account_id"
+    table = "debt_balances" if debt else "reserve_checks"
+    return bool(conn.execute(
+        f"SELECT 1 FROM items i JOIN months m ON m.id=i.month_id WHERE i.{column}=? AND m.year=? "
+        f"UNION ALL SELECT 1 FROM {table} WHERE {column}=? AND year=? LIMIT 1",
+        (row["id"], year, row["id"], year)).fetchone())
+
+
 def year_summary(conn, year):
     accs = accounts_by_id(conn)
     w = weeks_per_month(conn)
@@ -496,9 +554,9 @@ def year_summary(conn, year):
     tax_totals = {key: sum(map(eff, drill(conn, year, key))) for key in
                   ("tax_actual", "lenses_actual", "tax_alloc", "tax_alloc_actual")}
     balances = {"debts": [], "accounts": []}
-    for d in conn.execute("SELECT id FROM debts WHERE archived=0"):
+    for d in conn.execute("SELECT * FROM debts"):
         led = debt_ledger(conn, d["id"], (year, 12))
-        if starts_after(led["debt"], year):
+        if not visible_in_year(conn, d, year, debt=True):
             continue
         rows_y = led["rows"]
         balances["debts"].append({"id": d["id"], "name": led["debt"]["name"], "kind": led["debt"]["kind"],
@@ -506,9 +564,9 @@ def year_summary(conn, year):
                                   "actual_as_of": led["actual_as_of"],
                                   "as_of": f"{rows_y[-1]['year']}-{rows_y[-1]['month']:02d}" if rows_y else None})
     for a in accs.values():
-        if a["kind"] == "bank" or a["archived"] or starts_after(a, year) or simple_transport(conn, a):
+        if a["kind"] == "bank" or not visible_in_year(conn, a, year) or simple_transport(conn, a, (year, 12)):
             continue
-        led = account_ledger(conn, a["id"], (year, 12))
+        led = account_ledger(conn, a["id"], calendar_year=year)
         balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],
                                      "actual_balance": led["actual_balance"], "actual_as_of": led["actual_as_of"],
                                      "balance": led["balance"], "movement": led["movement"]})

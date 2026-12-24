@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.3-dev"
+VERSION = "0.3.4-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -234,8 +234,13 @@ def months_list(req):
 def month_payload(conn, y, m):
     mo, items, s = calc.month_summary(conn, y, m)
     states, revision = planning.month_progress(conn, y, m, mo, items)
-    accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts WHERE archived=0 ORDER BY kind, id")]
-    debts = [dict(r) for r in conn.execute("SELECT id, name, kind FROM debts WHERE archived=0 ORDER BY id")]
+    accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY kind, id")
+                if calc.visible_in_year(conn, r, y)]
+    for a in accounts:
+        a["archived"] = calc.archived_in_year(conn, a, y)
+    debts = [dict(id=r["id"], name=r["name"], kind=r["kind"],
+                  archived=calc.archived_in_year(conn, r, y, debt=True)) for r in conn.execute("SELECT * FROM debts ORDER BY id")
+             if calc.visible_in_year(conn, r, y, debt=True)]
     ym = y * 12 + m - 1
     prev_y, prev_m = divmod(ym - 1, 12)
     next_y, next_m = divmod(ym + 1, 12)
@@ -256,7 +261,7 @@ def month_payload(conn, y, m):
         if i["kind"]=="reserve_payment":
             i["payment_class"] = calc.payment_class(i)
     for a in accounts:
-        a["simple_transport"] = calc.simple_transport(conn, a)
+        a["simple_transport"] = calc.simple_transport(conn, a, (y, m))
         if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
@@ -437,7 +442,8 @@ def check_balance(req,aid):
     y,m=v_ym(d.get("year"),d.get("month"))
     balance=v_int(d.get("balance"),"Avstämt saldo",null=True)
     with db.tx(req.conn):
-        if not req.conn.execute("SELECT 1 FROM accounts WHERE id=? AND kind='reserve' AND archived=0",(aid,)).fetchone():
+        account = req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve'", (aid,)).fetchone()
+        if not account or not calc.visible_in_year(req.conn, account, y):
             raise ApiError(400,"Välj en aktiv reserv.")
         if not calc.load_month(req.conn,y,m)[0]:
             raise ApiError(400,"Skapa månaden först.")
@@ -485,9 +491,9 @@ def set_allocation(req,y,m):
     aid=v_int(d.get("account_id"),"Konto",1,10**9)
     value=v_int(d.get("amount"),"Avsättning",0)
     with db.tx(req.conn):
-        acc=req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve' AND archived=0",(aid,)).fetchone()
+        acc=req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve'",(aid,)).fetchone()
         mo,items=calc.load_month(req.conn,y,m)
-        if not acc or not mo:
+        if not acc or not mo or not calc.visible_in_year(req.conn, acc, y):
             raise ApiError(400,"Konto eller månad saknas.")
         rows=[i for i in items if i["kind"]=="reserve_alloc" and i["account_id"]==aid]
         if len(rows)>1:
@@ -642,19 +648,59 @@ ACCOUNT_FIELDS = {
 }
 
 
+def archive_period(req, table, row_id, archived):
+    key = f"archived-{table}-{int(row_id)}"
+    if archived:
+        year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
+        req.conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, str(year)))
+    else:
+        req.conn.execute("DELETE FROM meta WHERE key=?", (key,))
+
+
+def validate_opening(fields, old=None, *, debt=False):
+    old = dict(old or {})
+    merged = {**old, **fields}
+    names = ("opening", "opening_year", "opening_month")
+    if all(merged.get(k) == old.get(k) for k in names):
+        return
+    amount, y, m = (merged.get(k) for k in names)
+    if bool(y) != bool(m) or (amount is not None and not y):
+        raise ApiError(400, "Ange både år och månad för ingångssaldot.")
+    if old.get("opening") is not None and old.get("opening_year") and old.get("opening_month"):
+        if (y, m) != (old["opening_year"], old["opening_month"]):
+            hint = "Registrera avläst saldo i Historik." if debt else "Använd Stäm av saldo för en senare månad."
+            raise ApiError(409, "Ingångssaldot har redan en startmånad. " + hint)
+
+
 @route("GET", "/api/accounts")
 def accounts(req):
+    # Äldre klienter kan utelämna år. Gränssnittet skickar alltid valt kalenderår.
+    year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
+    until = (year, 12)
     out = []
     for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
-        led = calc.account_ledger(req.conn, a["id"])
-        out.append({**dict(a), "simple_transport": calc.simple_transport(req.conn, a), "balance": led["balance"], "actual_balance": led["actual_balance"],
-                    "actual_as_of": led["actual_as_of"], "movement": led["movement"], "ledger": led["rows"]})
+        if not calc.visible_in_year(req.conn, a, year):
+            continue
+        led = calc.account_ledger(req.conn, a["id"], calendar_year=year)
+        rows = led["rows"]
+        out.append({**dict(a), "archived": calc.archived_in_year(req.conn, a, year),
+                    "simple_transport": calc.simple_transport(req.conn, a, until),
+                    "balance": led["balance"], "actual_balance": led["actual_balance"],
+                    "actual_as_of": led["actual_as_of"], "year_opening": rows[0]["actual_opening"],
+                    "movement": sum(r["actual_net"] for r in rows), "ledger": rows})
     debts = []
     for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
-        led = calc.debt_ledger(req.conn, d["id"])
-        debts.append({**dict(d), "balance": led["balance"], "actual_balance": led["actual_balance"],
-                      "actual_as_of": led["actual_as_of"], "ledger": led["rows"]})
-    return {"accounts": out, "debts": debts}
+        if not calc.visible_in_year(req.conn, d, year, debt=True):
+            continue
+        led = calc.debt_ledger(req.conn, d["id"], until)
+        previous = calc.debt_ledger(req.conn, d["id"], (year - 1, 12))
+        first = calc.opening_period(req.conn, "debts", d)
+        opening = d["opening"] if first == (year, 1) else previous["actual_balance"]
+        debts.append({**dict(d), "archived": calc.archived_in_year(req.conn, d, year, debt=True),
+                      "year_opening": opening,
+                      "balance": led["balance"], "actual_balance": led["actual_balance"],
+                      "actual_as_of": led["actual_as_of"], "ledger": [r for r in led["rows"] if r["year"] == year]})
+    return {"accounts": out, "debts": debts, "year": year}
 
 
 @route("POST", "/api/accounts")
@@ -662,6 +708,7 @@ def add_account(req):
     f = clean(ACCOUNT_FIELDS, req.json())
     if not f.get("name") or not f.get("kind"):
         raise ApiError(400, "Namn och typ krävs")
+    validate_opening(f)
     with db.tx(req.conn):
         req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
     return accounts(req)
@@ -673,8 +720,12 @@ def patch_account(req, aid):
     if not f:
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
-        if not req.conn.execute("SELECT 1 FROM accounts WHERE id=?", (int(aid),)).fetchone():
-            raise ApiError(404, "Kontot finns inte")
+        old = req.conn.execute("SELECT * FROM accounts WHERE id=?", (int(aid),)).fetchone()
+        if not old:
+            raise ApiError(404, "Kontot eller skulden finns inte")
+        validate_opening(f, old, debt=False)
+        if "archived" in f:
+            archive_period(req, "accounts", aid, f["archived"])
         req.conn.execute(f"UPDATE accounts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(aid)])
     return accounts(req)
 
@@ -683,7 +734,10 @@ def patch_account(req, aid):
 def delete_account(req, aid):
     with db.tx(req.conn):
         used = req.conn.execute("SELECT COUNT(*) FROM items WHERE account_id=?", (int(aid),)).fetchone()[0]
-        if used:
+        saved = req.conn.execute("SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
+                                 "SELECT 1 FROM accounts WHERE id=? AND opening IS NOT NULL", (int(aid), int(aid))).fetchone()
+        if used or saved:
+            archive_period(req, "accounts", aid, True)
             req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
         else:
             req.conn.execute("DELETE FROM accounts WHERE id=?", (int(aid),))
@@ -708,6 +762,7 @@ def add_debt(req):
     f = clean(DEBT_FIELDS, req.json())
     if not f.get("name"):
         raise ApiError(400, "Namn krävs")
+    validate_opening(f)
     with db.tx(req.conn):
         req.conn.execute(f"INSERT INTO debts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
     return accounts(req)
@@ -719,6 +774,12 @@ def patch_debt(req, did):
     if not f:
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
+        old = req.conn.execute("SELECT * FROM debts WHERE id=?", (int(did),)).fetchone()
+        if not old:
+            raise ApiError(404, "Kontot eller skulden finns inte")
+        validate_opening(f, old, debt=True)
+        if "archived" in f:
+            archive_period(req, "debts", did, f["archived"])
         req.conn.execute(f"UPDATE debts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(did)])
     return accounts(req)
 
@@ -726,6 +787,7 @@ def patch_debt(req, did):
 @route("DELETE", r"/api/debts/(\d+)")
 def delete_debt(req, did):
     with db.tx(req.conn):
+        archive_period(req, "debts", did, True)
         req.conn.execute("UPDATE debts SET archived=1 WHERE id=?", (int(did),))
     return accounts(req)
 
@@ -769,22 +831,34 @@ def _currency(v):
 @route("GET", "/api/subscriptions")
 def list_subs(req):
     today = dt.date.fromisoformat(req.query["today"]) if re.fullmatch(r"\d{4}-\d\d-\d\d", req.query.get("today", "")) else dt.date.today()
+    first = last = today
+    if "month" in req.query:
+        first, last = subs.month_bounds(*v_ym(req.query.get("year"), req.query["month"]))
+        today = first
     out = []
-    for s in req.conn.execute("SELECT * FROM subscriptions ORDER BY name"):
+    for s in req.conn.execute("SELECT * FROM subscriptions ORDER BY name, start_date, id"):
         s = dict(s)
+        if "month" in req.query and s["start_date"] > f"{first.year}-12-31":
+            continue
         prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (s["id"],))]
-        p = subs.price_at(prices, today) if prices else None
+        s["future"] = s["start_date"] > last.isoformat()
+        s["active"] = not s["future"] and (not s["end_date"] or s["end_date"] >= first.isoformat())
+        charges = subs.charge_dates(s, first, last)
+        ref = charges[0] if charges else max(first, subs.parse_date(s["start_date"]))
+        p = subs.price_at(prices, ref) if prices else None
         s["prices"] = prices
         s["current"] = p
         if p:
             try:
-                rate, _rid, src = subs.rate_for(req.conn, p["currency"], today)
+                rate, _rid, src = subs.rate_for(req.conn, p["currency"], ref)
                 s["current_sek"] = subs.convert(p["amount"], rate)
                 s["rate_source"] = src
             except ValueError:
                 s["current_sek"] = None
             s["monthly_comparable"] = subs.comparable_monthly(s["cycle"], s["current_sek"] or 0) if s["current_sek"] is not None else None
         nxt = subs.next_charge(s, today)
+        if "month" in req.query and nxt and nxt.year > first.year:
+            nxt = None
         s["next_charge"] = nxt.isoformat() if nxt else None
         s["next_sek"] = None
         if nxt and prices:
@@ -795,15 +869,47 @@ def list_subs(req):
             except ValueError:
                 pass  # Samma hantering som i kalendern vid saknad kurs.
         dl = subs.cancel_deadline(s, today)
-        s["cancel_deadline"] = dl.isoformat() if dl else None
+        s["cancel_deadline"] = dl.isoformat() if dl and ("month" not in req.query or dl.year <= first.year) else None
         if nxt and not s["cancelled_on"] and s["cycle"] not in ("once", "lifetime"):
             deadline = nxt - dt.timedelta(days=s["notice_days"] or 0)
             if deadline < today:
                 s["missed_deadline"] = deadline.isoformat()
-        s["active"] = not (s["end_date"] and s["end_date"] < today.isoformat())
         out.append(s)
     total_monthly = sum(s.get("monthly_comparable") or 0 for s in out if s["active"])
-    return {"subscriptions": out, "monthly_comparable_total": total_monthly, "today": today.isoformat()}
+    result = {"subscriptions": out, "monthly_comparable_total": total_monthly, "today": today.isoformat()}
+    if "month" in req.query:
+        result["history"] = subscription_history(req.conn, first.year)
+    return result
+
+
+def subscription_history(conn, year):
+    """Visa bara registrerade månadsposter. Samma namn kan återkomma efter ett uppehåll."""
+    groups = {}
+    for item in conn.execute(
+        "SELECT m.month, i.label, i.actual, i.budget, i.paid FROM items i JOIN months m ON m.id=i.month_id "
+        "WHERE m.year=? AND (i.kind='card_sub' OR i.subscription_id IS NOT NULL) ORDER BY m.month,i.id",
+        (year,)):
+        name = planning.contract_name(item["label"])
+        row = groups.setdefault(name, {"name": item["label"], "months": [None] * 12})
+        idx = item["month"] - 1
+        if row["months"][idx] is None:
+            row["months"][idx] = {"booked": 0, "plan": 0, "has_booked": False, "pending": False}
+        cell = row["months"][idx]
+        cell["plan"] += calc.eff(item)
+        if item["paid"] or item["actual"] is not None:
+            cell["has_booked"] = True
+            cell["booked"] += calc.eff(item)
+        else:
+            cell["pending"] = True
+    return [groups[key] for key in sorted(groups)]
+
+
+def validate_contract_period(row):
+    last = row.get("end_date")
+    if row.get("cancelled_on") and not last:
+        raise ApiError(400, "Ange sista giltighetsdag så att framtida debiteringar upphör.")
+    if last and last < row["start_date"]:
+        raise ApiError(400, "Sista giltighetsdagen får inte ligga före avtalsstarten.")
 
 
 @route("POST", "/api/subscriptions")
@@ -813,9 +919,20 @@ def add_sub(req):
     for k in ("name", "cycle", "start_date"):
         if not f.get(k):
             raise ApiError(400, "Namn, period och startdatum krävs")
+    validate_contract_period(f)
     amount = v_int(d.get("amount"), "Pris", 0)
     cur = _currency(d.get("currency", "SEK"))
     with db.tx(req.conn):
+        if d.get("restart_of") is not None:
+            original = req.conn.execute("SELECT * FROM subscriptions WHERE id=?",
+                                        (v_int(d["restart_of"], "Avtal", 1),)).fetchone()
+            if not original or not original["end_date"] or f["start_date"] <= original["end_date"]:
+                raise ApiError(409, "Den nya perioden måste börja efter föregående periods slut.")
+            for other in req.conn.execute("SELECT * FROM subscriptions"):
+                if (planning.contract_name(other["name"]) == planning.contract_name(f["name"])
+                        and other["start_date"] <= (f.get("end_date") or "9999-12-31")
+                        and (other["end_date"] or "9999-12-31") >= f["start_date"]):
+                    raise ApiError(409, "Det finns redan en avtalsperiod med det namnet under vald tid.")
         sid = req.conn.execute(f"INSERT INTO subscriptions({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
                                list(f.values())).lastrowid
         req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?)",
@@ -829,6 +946,10 @@ def patch_sub(req, sid):
     if not f:
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
+        old = req.conn.execute("SELECT * FROM subscriptions WHERE id=?", (int(sid),)).fetchone()
+        if not old:
+            raise ApiError(404, "Avtalet finns inte.")
+        validate_contract_period({**dict(old), **f})
         req.conn.execute(f"UPDATE subscriptions SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(sid)])
     return list_subs(req)
 

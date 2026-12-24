@@ -390,7 +390,8 @@ VIEWS.installningar = async (args, tok) => {
     dd.el.addEventListener("close", () => { if (!done) resolve(null); });
   });
   const afterRestore = (r) => { toast(`Återställd. Kopia före återställning: ${r.pre_restore_backup}`); S.csrf = null; setTimeout(() => showAuth(false), 800); };
-  $("#main").replaceChildren(h("h1", null, "Inställningar"),
+  $("#main").replaceChildren(h("div",{class:"toolbar"},h("h1", null, "Inställningar"),
+    h("span",{class:"version-label"},"KronSynq · Version "+$("#version").textContent)),
     h("div", { class: "cards2" },
       h("section", { class: "card" }, h("h2", null, "Utseende och beräkning"),
         h("div", { class: "grid2" }, field("Tema", theme), field("Veckor per månad (fyraveckorsbelopp)", weeks)),

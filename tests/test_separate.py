@@ -154,7 +154,8 @@ class Separate(ServerMixin, unittest.TestCase):
         view = next(a["overview"] for a in data["accounts"] if a["id"] == self.tax)
         self.assertEqual(view["monthly"], kr(900))
         self.assertEqual(view["margin"], kr(1200))
-        self.assertEqual(view["plan"][0]["closing"], kr(1270))
+        self.assertEqual(view["plan"][0]["closing"], kr(270))
+        self.assertEqual(view["plan"][1]["closing"], kr(270))  # Skapa inga insättningar i tomma månader.
         self.call("/api/month/2032/2")
         end = calc.account_ledger(self.conn, self.tax)["rows"][-1]
         self.assertEqual(end["opening"], kr(270))

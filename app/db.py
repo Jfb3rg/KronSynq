@@ -176,6 +176,18 @@ def init_db(path=None):
                     conn.execute("UPDATE accounts SET separate=1 WHERE kind='reserve' AND purpose='tax'")
                     conn.execute("UPDATE accounts SET name='Fordonsskatt & linser' WHERE kind='reserve' AND purpose='tax' AND name='Fordonsskatt'")
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+                # Äldre versioner lät odaterade saldon börja vid första registrerade
+                # perioden. Frys den gränsen utan att ändra konton eller belopp.
+                for table in ("accounts", "debts"):
+                    period = conn.execute(
+                        "SELECT year, month FROM months " +
+                        ("UNION SELECT year, month FROM debt_balances " if table == "debts" else "") +
+                        "ORDER BY year, month LIMIT 1").fetchone()
+                    if period:
+                        conn.execute(
+                            f"INSERT OR IGNORE INTO meta(key,value) SELECT ? || id, ? FROM {table} "
+                            "WHERE opening IS NOT NULL AND (opening_year IS NULL OR opening_month IS NULL)",
+                            ("legacy-start-" + table + "-", f"{period[0]}-{period[1]:02d}"))
                 # Egen utlösare även för äldre databaser som redan har status_edit_item.
                 conn.execute("""CREATE TRIGGER IF NOT EXISTS status_payment_class
                     AFTER UPDATE OF payment_class ON items

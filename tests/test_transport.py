@@ -179,7 +179,7 @@ class Overview(TransportBase):
         account = f"accounts/{self.transport}"
         uses = {
             "separat konto": lambda: self.call(account, "PATCH", separate=True),
-            "ingångssaldo": lambda: self.call(account, "PATCH", opening=kr(540)),
+            "ingångssaldo": lambda: self.call(account, "PATCH", opening=kr(540), opening_year=2033, opening_month=1),
             "avstämning": lambda: self.call(
                 account + "/check", year=2033, month=1, balance=kr(610)
             ),

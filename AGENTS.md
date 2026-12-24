@@ -28,3 +28,10 @@ Testa återkommande kreditkortsfaktura skilt från engångsfaktura, reservuttag 
 Skilj actual_balance och actual_as_of från planens balance på lån, sparkonton, extra bankkonton och reserver. Använd tax_actual för bokförd skatt. Det äldre tax_paid innehåller även plan. Jämför pris och kurs för nästa debitering mot kalendern. Prova fram- och tillbakabytet mellan kompakt och full vy. Versionsnumret i server.VERSION och Dockerfile ska stämma.
 
 Testa kopieradering bara med fiktiva kopior i isolerad katalog. Kontrollera lösenord, CSRF, filrevision, sista kopian och avbruten bekräftelse. Prova glesa Excel-blad även i export, fler än 5 000 underlagsceller och sista sidan i båda cellistorna. Tomt radfält betyder automatiskt val. En ifylld rad är ett uttryckligt val även om den råkar ha samma nummer som i mallen.
+
+## Kontroller från 0.3.4-dev
+Prova kalenderåret på reservkortet, i Månad för månad, i årsöversikten och i Spar1. Jämför hela december före och efter registrering av planerade och bokförda januariposter. Kontrollera även att avstämningar före första ingångssaldo visas, att tomma månader inte skapar insättningar och att en senare månad inte ändrar historiska saldon eller aktiverar Transport bakåt. Vid uppgradering ska äldre odaterade saldon behålla sin beräkningsstart. Ändra aldrig ett verkligt saldo eller en betalmarkering för att få ett test att stämma.
+
+Testa Excel med tvetydiga skatter, flera reserver, manuell kontokoppling och återimport. Förhandsgranska alltid tolkningen av H14 och H15. En avsättning och en betalning är skilda händelser och ett budgetbelopp intygar ingen genomförd betalning.
+
+Prova uppehåll och återstart med olika priser. Kontrollera månadskopiering, förnyelse, synkning, registrerade belopp och kalender. Kontrollera versionsnumret i sidhuvudet på mobil, inloggningssidan och under Inställningar.

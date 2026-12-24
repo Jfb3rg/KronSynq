@@ -98,7 +98,7 @@ class UiTest(ServerMixin, unittest.TestCase):
             p.wait_for_selector(f"text={text}")
             shot(p, f"{view.replace('/', '-')}-1440.png")
         # nytt årsabonnemang via dialog: 1 200 kr/år ger 100 kr/mån jämförbart
-        p.goto(self.base + "/#/abonnemang")
+        p.goto(self.base + "/#/abonnemang/2025/3")
         p.get_by_role("button", name="+ Nytt avtal").click()
         dlg = p.locator("dialog")
         dlg.get_by_label("Namn").fill("Årsavgift förening")
@@ -250,7 +250,7 @@ class UiTest(ServerMixin, unittest.TestCase):
             p.reload()
             card=p.locator(".reserve-card").filter(has_text="Fordonsskatt & linser").first
             if not card.evaluate("e=>e.open"): card.locator("summary").click()
-            expect(card.get_by_text("Kommande tolv månader",exact=True)).to_be_visible()
+            expect(card.get_by_text("Januari–december 2025",exact=True)).to_be_visible()
             for theme in ("light","dark"):
                 p.emulate_media(color_scheme=theme)
                 self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,theme))
@@ -373,7 +373,9 @@ class UiTest(ServerMixin, unittest.TestCase):
         expect(p.get_by_label("Budget Köp på kredit", exact=True)).to_be_visible()
         p.get_by_role("button", name="Obetalda", exact=True).click()
         expect(p.get_by_label("Budget Köp på kredit", exact=True)).to_have_count(0)
-        p.get_by_role("checkbox", name="Betald: Faktura för kreditköp", exact=True).check()
+        invoice = p.get_by_role("checkbox", name="Betald: Faktura för kreditköp", exact=True)
+        invoice.click()
+        expect(invoice).to_have_count(0)  # Raden försvinner direkt ur filtret Obetalda.
         expect(p.locator(".hero .t-value").first).to_have_text("0,00 kr")
         expect(p.get_by_text("1 av 1 betalda", exact=True)).to_be_visible()
         self.assertEqual(self.errors, [])
@@ -597,3 +599,95 @@ class UiTest(ServerMixin, unittest.TestCase):
         p.get_by_role("link", name="Månad", exact=True).click()
         expect(p.locator("h1.label")).to_have_text("Februari 2025")
         self.assertEqual(self.errors, [])
+
+    def test_calendar_reserve_december(self):
+        from app import db
+        from app.server import VERSION
+        from tests.test_calc import add
+        from tests.helpers import kr
+        tax = db.reserve_id(self.conn, "tax")
+        self.conn.execute("UPDATE accounts SET opening=?,opening_year=2032,opening_month=9 WHERE id=?",
+                          (kr(900), tax))
+        for month in range(1,13):
+            add(self.conn,2032,month,"reserve_alloc","Överföring",kr(400),paid=1,account_id=tax)
+        add(self.conn,2032,9,"reserve_payment","Provskatt",kr(750),account_id=tax)
+        add(self.conn,2032,12,"reserve_payment","Provlinser",kr(50),paid=1,account_id=tax)
+        add(self.conn,2033,1,"reserve_payment","Framtida köp",kr(300),paid=1,account_id=tax)
+        p=self.page(1440,900)
+        p.set_default_timeout(5000)
+        p.goto(self.base+"/#/manad/2032/12")
+        p.get_by_label("Användarnamn").fill("testare")
+        p.get_by_label("Lösenord (minst 10 tecken)").fill(PASSWORD)
+        p.get_by_label("Upprepa lösenord").fill(PASSWORD)
+        p.get_by_role("button", name="Skapa konto och logga in").click()
+        card=p.locator(".reserve-card").filter(has_text="Fordonsskatt & linser").first
+        card.locator("summary").click()
+        table=card.locator(".year-ledger")
+        expect(table.locator("tbody tr")).to_have_count(12)
+        expect(card).not_to_contain_text("2033")
+        expect(table).not_to_contain_text("Framtida köp")
+        expect(table.locator('[data-month="9"]')).to_contain_text("Provskatt · Planerat −750,00 kr")
+        dec=table.locator('[data-month="12"]')
+        expect(dec).to_contain_text("Provlinser · Bokfört −50,00 kr")
+        expect(dec).to_contain_text("+350,00 kr")
+        expect(dec).to_contain_text("2 450,00 kr")
+        for width in (320,390,768,1440):
+            p.set_viewport_size({"width":width,"height":850})
+            for theme in ("light","dark"):
+                p.emulate_media(color_scheme=theme)
+                self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertTrue(table.evaluate("e=>e.parentElement.scrollWidth<=e.parentElement.clientWidth"))
+                version = p.locator("#top .version-label")
+                expect(version).to_have_text("Version "+VERSION)
+                expect(version).to_be_visible()
+                self.assertTrue(version.evaluate("e=>e.getBoundingClientRect().right<=innerWidth"))
+                if SHOTS:
+                    os.makedirs(SHOTS,exist_ok=True)
+                    p.screenshot(path=os.path.join(SHOTS,f"kalender-{width}-{theme}.png"),full_page=True)
+        p.locator('#tabs [data-v=konton]').click()
+        y=p.get_by_label("År för skulder och sparande")
+        expect(y).to_have_value("2032")
+        button=p.get_by_role("row").filter(has_text="Fordonsskatt & linser").get_by_role("button",name="Månad för månad")
+        button.click()
+        expect(p.locator("dialog .year-ledger tbody tr")).to_have_count(12)
+        expect(p.locator("dialog")).not_to_contain_text("Framtida köp")
+        p.keyboard.press("Escape")
+        y.select_option("2033")
+        expect(p.get_by_text("Planen tar med registrerade poster till och med december 2033",exact=False)).to_be_visible()
+        button.click()
+        expect(p.locator("dialog")).to_contain_text("Framtida köp")
+        expect(p.locator("dialog")).to_contain_text("Ingående saldo i januari · 2 450,00 kr")
+        expect(p.locator("dialog")).not_to_contain_text("Provskatt")
+        self.assertEqual(self.errors,[])
+
+    def test_subscription_restart_after_gap(self):
+        from tests.helpers import kr
+        self.c.setup()
+        agreement=dict(name="Säsong",cycle="month",start_date="2032-01-05",
+                       end_date="2032-02-29",cancelled_on="2032-02-14",amount=kr(80))
+        self.assertEqual(self.c.req("POST","/api/subscriptions",agreement)[0],200)
+        for m in range(1,9):
+            self.assertEqual(self.c.req("POST",f"/api/month/2032/{m}",{})[0],200)
+        p=self.page(1440,900)
+        p.set_default_timeout(6000)
+        p.goto(self.base+"/#/abonnemang/2032/8")
+        p.get_by_label("Användarnamn").fill("testare")
+        p.get_by_label("Lösenord",exact=True).fill(PASSWORD)
+        p.get_by_role("button", name="Logga in").click()
+        p.get_by_role("button",name="Starta igen").click()
+        dlg=p.locator("dialog")
+        expect(dlg.get_by_label("Start / första debitering")).to_have_value("2032-08-01")
+        dlg.get_by_label("Pris",exact=True).fill("90")
+        dlg.get_by_role("button",name="Spara").click()
+        expect(p.locator(".hero .tile").first).to_contain_text("90,00 kr")
+        p.get_by_role("button",name="Synka abonnemang",exact=True).click()
+        row=p.locator(".sub-history tbody tr").first
+        expect(row.locator("td").nth(8)).to_contain_text("90,00 kr")
+        expect(row.locator("td").nth(1)).to_contain_text("80,00 kr")
+        expect(row.locator("td").nth(2)).to_contain_text("80,00 kr")
+        for m in range(3,8):
+            expect(row.locator("td").nth(m)).to_have_text("—")
+        p.goto(self.base+"/#/abonnemang/2032/4")
+        expect(p.locator(".hero .tile").first).to_contain_text("0 aktiva avtal")
+        expect(p.locator(".hero .tile").first).to_contain_text("0,00 kr")
+        self.assertEqual(self.errors,[])

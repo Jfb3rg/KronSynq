@@ -388,8 +388,11 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 }
 
 /* Dokument och säkerhetskopior */
-#version {display:inline-block;vertical-align:middle;font-size:12px;line-height:1.55;font-weight:500;
-  color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);padding:0 6px;border-radius:6px;letter-spacing:0}
+.version-label {display:inline-block;vertical-align:middle;font-size:14px;line-height:1.65;font-weight:500;
+  color:var(--accent);background:var(--accent-soft);padding:0 8px;border-radius:6px;letter-spacing:0}
+@media(max-width:480px) {
+  .version-label {display:block;width:fit-content;font-size:13px;padding:0 5px}
+}
 .amount-link {color:var(--accent);font:inherit;background:transparent;border:0;text-decoration:underline;
   text-decoration-style:dotted;text-underline-offset:4px;cursor:pointer;min-height:36px}
 .payment-tools .amount-link {font-size:13px;padding:0}
@@ -410,7 +413,6 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
   .backup-item .btn.danger {border-color:var(--border)}
 }
 @media(max-width:365px) {
-  #version {display:block;width:fit-content;font-size:11px;line-height:1.4}
   .backup-item .btn {padding-inline:5px;font-size:13px}
 }
 
@@ -459,3 +461,25 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
   .payment-tools .btn,.payment-tools .seg button {font-size:13px;padding-inline:5px}
   .compact #m-sum .hero .tile {grid-template-columns:1fr}
 }
+
+/* Kontohistorik för valt kalenderår */
+dialog:has(.year-ledger) { width:min(940px,96vw); }
+.ledger-year { min-width:0; margin-top:1rem; }
+.year-ledger td:first-child { max-width:18rem; overflow-wrap:anywhere; }
+.year-ledger .badge { margin-left:.4rem; }
+.year-ledger tr[aria-current] td { background:var(--accent-soft); }
+.year-ledger tr[aria-current] td:first-child { box-shadow:inset 3px 0 var(--accent); }
+.year-ledger a { display:inline-block; padding:.45rem 0; font-weight:600; }
+.ledger-value { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.payment-detail { margin:.2rem 0; }
+@media(max-width:800px) {
+  .year-ledger, .year-ledger tbody, .year-ledger tr { display:block; }
+  .year-ledger thead { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden; }
+  .year-ledger tr { padding-bottom:.5rem; border-bottom:1px solid var(--border); }
+  .year-ledger td, .reserve-card .year-ledger td:first-child { position:static; display:block; border:0; max-width:none; }
+  .year-ledger td.r { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.3rem; padding:3px 8px; }
+  .year-ledger td.r::before { content:attr(data-title); font-size:.9em; color:var(--text-2); }
+  .year-ledger a { padding:.7rem 0; }
+}
+.sub-history td:first-child { max-width:min(38vw,16rem);overflow-wrap:anywhere; }
+.sub-history a { flex-direction:column;justify-content:center;align-items:flex-end;white-space:nowrap; }

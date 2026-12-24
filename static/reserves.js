@@ -57,36 +57,31 @@ function reservePanel(d) {
       }},"Betala från sparkontot"))):null,
     accounts.map(a=>{
       const o=a.overview, c=o.current;
-      const next=o.plan.find(r=>r.paid>0);
-      const short=o.plan.find(r=>r.closing!==null && r.closing<0);
+      const short=o.plan.find(r=>r.month>=d.month && r.closing!=null && r.closing<0);
       const detail=h("details",{class:"reserve-card"},
-        h("summary",null,h("strong",null,a.name),h("span",null,"Budget "+fmt(c.added??0)),
-          a.budget_only?null:h("span",null,c.actual_closing==null?"Saldo ej angivet":"Saldo "+fmt(c.actual_closing))),
+        h("summary",null,h("strong",null,a.name,a.archived?" (arkiverat)":""),h("span",null,"Avsättning "+fmt(c.added)),
+          a.budget_only?null:h("span",null,c.actual_closing==null?"Saldo ej angivet":"Bokfört saldo "+fmt(c.actual_closing))),
         h("p",null,a.separate?"Separat sparkonto. Överföringar går från lönekontot. Betalningar dras direkt härifrån.":"Öronmärkt på lönekontot. Avsättningen är en budgetpost."),
-        h("p",{class:"small muted"},"Budgeten här visar samma avsättning som i månadens lista."),
-        h("p",null,"Planerat vid månadens slut "+fmt(c.closing)+" · Avsatt "+fmt(c.added??0)+" · Betalningar "+fmt(c.paid??0)),
-        a.budget_only?null:h("p",null,"Bokfört · Ingående "+fmt(c.actual_opening)+" + "+fmt(c.actual_in??0)+" − "+fmt(c.actual_out??0)+" = "+fmt(c.before_check),
-          c.check!=null?" · Avstämt slutsaldo "+fmt(c.check):""),
+        h("p",null,h("strong",null,cap(MONTHS[d.month-1])+" "+d.year+" · Bokfört "),
+          "Insatt ",amtSpan(c.actual_in,{plus:true})," · Uttag ",amtSpan(-c.actual_out),
+          " · Förändring ",amtSpan(c.actual_net,{plus:true})),
+        a.budget_only?null:h("p",null,"Ingående ",fmt(c.actual_opening)," · Utgående ",fmt(c.actual_closing),
+          c.check!=null?" (avstämt)":""),
+        h("p",{class:"small muted"},"Enligt plan · Avsättning ",fmt(c.added)," · Uttag ",fmt(-c.paid),
+          " · Saldo ",fmt(c.closing)),
         h("div",{class:"row"},
           d.items.filter(i=>i.kind==="reserve_alloc" && i.account_id===a.id).map(i=>
             h("button",{class:"btn",onclick:()=>itemDialog(d,i)},"Ändra avsättning · "+i.label)),
           !d.items.some(i=>i.kind==="reserve_alloc" && i.account_id===a.id)?
             h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_alloc",a.id)},"Lägg till avsättning"):null,
-          h("button",{class:"btn",onclick:()=>openingDialog(a,d)},"Ange ingångssaldo"),
+          a.opening==null?h("button",{class:"btn",onclick:()=>openingDialog(a,d)},"Ange ingångssaldo"):null,
           h("button",{class:"btn",onclick:()=>reconcile(d,a)},"Stäm av saldo"),
           h("button",{class:"btn",onclick:()=>accountDialog(a)},"Ändra konto"),
           h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_payment",a.id)},"Ny betalning")),
-        h("h3",null,"Kommande tolv månader"),
-        h("p",null,next?"Nästa planerade betalning · "+period([next.year,next.month])+" · "+fmt(next.paid):"Inga kommande betalningar registrerade."),
-        short?h("p",{class:"neg"},"Beräknat underskott i "+period([short.year,short.month])+" · "+fmt(short.closing)):null,
-        o.annual?h("p",null,(a.annual_cost!=null?"Angiven årskostnad ":"Registrerade betalningar under kommande tolv månader ")+fmt(o.annual)+
-          " · Förslag per månad "+fmt(o.monthly)+" · Årsmarginal med nuvarande återkommande avsättning "+fmt(o.margin)):
-          h("p",null,"Ange årskostnad under Ändra konto för att få ett sparförslag."),
-        h("p",{class:"muted small"},"* Saknad månad utgår från senaste budgetens återkommande avsättning. Prognosen tar bara med registrerade betalningar. Sparförslag = årskostnad delat med 12."),
-        h("div",{class:"tablewrap"},h("table",null,
-          h("thead",null,h("tr",null,["Månad","Avsättning","Betalning","Saldo"].map(x=>h("th",null,x)))),
-          h("tbody",null,o.plan.map(r=>h("tr",null,h("td",null,period([r.year,r.month])+(r.estimate?"*":"")),
-            ...[r.added,r.paid,r.closing].map(v=>h("td",{class:"r"},fmt(v)))))))));
+        short?h("p",{class:"neg"},"Planerat underskott i "+period([short.year,short.month])+" · "+fmt(short.closing)):null,
+        calendarLedger(o.plan,d.month),
+        o.annual?h("p",{class:"small muted"},(a.annual_cost!=null?"Angiven årskostnad ":"Uttag enligt plan "+d.year+" · ")+fmt(o.annual)+
+          " · Förslag per månad "+fmt(o.monthly)+" · Årsmarginal med nuvarande återkommande avsättning "+fmt(o.margin)):null);
       return detail;
     }));
 }
@@ -99,4 +94,41 @@ function reconcile(d,a) {
     field("Avstämt slutsaldo",amount)),[{label:"Avbryt"},{label:"Spara",cls:"primary",onClick:async()=>{
       renderMonth(await api("POST","/api/accounts/"+a.id+"/check",{year:d.year,month:d.month,balance:readAmount(amount),before:r.check??null}));
     }}]);
+}
+
+// Kontofliken och månadskortet använder samma tolv rader.
+function calendarLedger(rows, month) {
+  const year=rows[0].year;
+  function value(booked, plan, signed=false) {
+    return h("div",{class:"ledger-value"},
+      amtSpan(booked,{plus:signed}),
+      plan!==booked ? h("div",{class:"small muted"},"Plan ",amtSpan(plan,{plus:signed})) : null);
+  }
+  function entry(r) {
+    const name=cap(MONTHS[r.month-1]);
+    const payments=r.items.filter(i=>i.kind==="reserve_payment");
+    const cell=(title,content)=>h("td",{class:"r","data-title":title},content);
+    return h("tr",{"data-month":r.month,"aria-current":month===r.month?"date":null},
+      h("td",null,
+        h("a",{href:"#/manad/"+year+"/"+r.month,onclick:e=>{
+          const modal=e.target.closest("dialog");
+          if(modal){modal.close();modal.remove();}
+        }},name),
+        !r.exists?h("span",{class:"badge"},"Ej skapad"):null,
+        r.start && r.opening!=null?h("div",{class:"small muted"},"Ingång ",fmt(r.opening)):null,
+        r.check!=null?h("span",{class:"badge good"},"Avstämt"):null,
+        payments.map(i=>h("div",{class:"small payment-detail"},
+          i.label||"Uttag"," · ",i.booked?"Bokfört ":"Planerat ",amtSpan(-i.amount)))),
+      cell("Insatt",value(r.actual_in,r.added,true)),
+      cell("Uttag",value(-r.actual_out,-r.paid)),
+      cell("Förändring",value(r.actual_net,r.planned_net,true)),
+      cell("Saldo",value(r.actual_closing,r.closing)));
+  }
+  return h("div",{class:"ledger-year"},
+    h("h3",null,"Januari–december "+year),
+    h("p",{class:"small muted"},"Bokförda belopp visas först. Plan visas under när den skiljer sig. Förändring är insättningar minus uttag. En avstämning ersätter månadens slutsaldo."),
+    h("p",{class:"small"},"Ingående saldo i januari · ",amtSpan(rows[0].actual_opening)),
+    h("div",{class:"tablewrap"},h("table",{class:"year-ledger","aria-label":"Kontohistorik "+year},
+      h("thead",null,h("tr",null,["Månad","Insatt","Uttag","Förändring","Saldo"].map((x,i)=>h("th",{class:i?"r":null},x)))),
+      h("tbody",null,rows.map(entry)))));
 }

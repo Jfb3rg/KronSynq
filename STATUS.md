@@ -1,3 +1,8 @@
+# KronSynq 0.3.4-dev
+
+## Kalenderår och reserver
+Lokalt godkänd inför Actions med 384 prov i fyra grupper (16, 143, 81 och 144). Isolerat Docker-prov och byte från 0.3.3-dev godkända med fiktiva data. Inga manuella korrigeringar av ekonomi. Claude Code arbetade med Excel och granskade även årsskifte och arkivering. Kontrollera kalenderår i båda reservvyerna, synlig version, historik och avtal med uppehåll. Tidigare importer och redan skapade månadsposter ändras inte vid uppgradering.
+
 # KronSynq 0.3.3-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24

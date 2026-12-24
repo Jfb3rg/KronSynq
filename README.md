@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.3-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.4-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -38,9 +38,17 @@ Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde r�
 
 Gruppen **Abonnemang** i Månad hette tidigare Kortabonnemang. Fliken **Abonnemang** visar samma poster och summa för vald månad. Registrera varje kostnad en gång. Du kan ändra posten i båda vyerna. Excel-poster visas direkt. Debiteringar som hör till andra grupper visas separat.
 
-En vanlig månadspost räcker för exempelvis en strömningstjänst som du kopierar till nästa månad. Välj **Nytt avtal** om du vill följa prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Avtalsöversikten utgår från dagens datum. Nästa uppsägningsfrist gäller den första förnyelse som fortfarande går att stoppa enligt dina uppgifter. En passerad frist för nästa debitering visas separat.
+En vanlig månadspost räcker för exempelvis en strömningstjänst som du kopierar till nästa månad. Välj **Nytt avtal** om du vill följa prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Avtalsöversikten följer vald månad och kalendern visar valt år. Tabellen Abonnemang månad för månad summerar registrerade rader med samma namn. Ett streck betyder att månadspost saknas. Öppna ett belopp för att gå till rätt månad.
+
+Ange sista giltighetsdag vid uppsägning. Om du återkommer efter ett uppehåll väljer du **Starta igen** på det avslutade avtalet. Kontrollera nytt pris och datum för första debitering. Den gamla perioden och dess priser sparas. Ett avtal som slutar i februari och börjar igen i augusti skapar inga debiteringar under mars–juli. Befintliga månadsposter ändras aldrig automatiskt vid uppsägning. Granska redan inlagda framtida rader separat. En vanlig månadspost utan avtal styrs av sin egen inställning för kopiering.
+
+Nästa debitering och uppsägningsfrist räknas från vald månads början. Nästa uppsägningsfrist gäller den första förnyelse som fortfarande går att stoppa enligt dina uppgifter. En passerad frist för nästa debitering visas separat.
 
 Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
+
+### Excel och reservkonton
+
+Vid osäker tolkning av skatt eller reservbetalning visar förhandsgranskningen ett val av konto och typ. Kontrollera särskilt blad med flera reserver. Kolumnerna AP–AR anger reservtyp, namn och referens för standardcellerna C22, C23, H14 och H15 i nya exporter. Äldre mallar kan fortfarande läsas. Befintliga importer ändras inte vid uppgradering.
 
 ## Transport och Fordonsskatt & linser
 
@@ -50,7 +58,11 @@ Transport är normalt ett månadsbelopp. Ange 0 om kostnaden redan ingår i en r
 
 Öppna Fordonsskatt & linser under nyckeltalen. Kontot är en separat reserv. Bocka av avsättningen när du överfört pengar. Välj Ny betalning och ange fordonsskatt eller linser när en faktura betalas därifrån. En överföring belastar lönekontot och månadens disponibla belopp. Fakturan minskar reserven och det samlade kassaflödet. Den dras inte en gång till från lönekontot. Fler konton skapas som Reserv under Skulder & sparande. Inställningen Separat sparkonto gäller hela kontots historik.
 
-Ange ett ingångssaldo vid månadens början, använd Stäm av saldo för ett känt slutsaldo eller välj Följ endast budgeten. Avstämningen sätter startvärdet för följande månad utan att skapa transaktioner. Bokfört saldo bygger på utfall och avbockade rader. Prognosen räknar även planerade rader. Ange beräknad årskostnad under Ändra konto för ett sparförslag. Endast registrerade betalningar ingår i tolvmånadersprognosen.
+**Välj kalenderår.** Fordonsskatt & linser och Månad för månad visar januari–december. Du kan också växla år under Skulder & sparande. Insättningar och uttag syns även för månader före första kända saldo. I dessa månader står det okänt tills ett saldo finns. Tomma månader skapar inga insättningar. Decembers slutsaldo förs vidare till januari. Nya poster i januari ändrar inte december.
+
+**Läs saldot.** Bokfört bygger på avbockade rader eller angivet utfall. Uttag visas med minustecken, namn och status. Förändring är insatt minus uttaget under månaden. Under bokfört visas planen där den skiljer sig. Där ingår även öppna rader. Till exempel visar en bekräftad överföring på 400 kr och en obetald faktura på 150 kr en bokförd ökning på 400 kr och en planerad ökning på 250 kr. Ett importerat belopp i Excel bekräftar inte att en betalning är genomförd.
+
+**Saldots datum.** Ange år och månad för ett nytt ingångssaldo. Startmånaden för ett känt saldo är låst. Stäm av saldo gäller vid månadens slut och förs vidare utan att skapa transaktioner. Ett senare daterat ingångssaldo gäller från den månad det avser. För lån finns avläst saldo i Historik. Äldre odaterade saldon behåller sin tidigare beräkningsstart när äldre månader tillkommer. Beräknad årskostnad under Ändra konto ger ett sparförslag. Utan angiven kostnad används registrerade uttag för valt år.
 
 Om ett avstämt slutsaldo är negativt, välj **Kontrollera avstämning**. En ny avsättning ändrar inte ett låst slutsaldo. Behåll saldot om det var korrekt. Ändra eller ta bort avstämningen bara om den var felaktig. Kontrollera beloppet innan du använder **Täck från disponibelt**.
 
