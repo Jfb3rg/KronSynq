@@ -1,5 +1,8 @@
 # KronSynq 0.3.0-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[Actions 51618527699](https://github.com/Jfb3rg/KronSynq/actions/runs/51618527699) godkände 210 tester och byggde 28b740b121e48b43033790b8074cb14192277008. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:d29abd23630f20dbc916c8bfd279644ae7330b13f3dec9e203c2352e3e6ee315`. Anonym hämtning och alla 28 programfiler verifierades. Den publicerade avbilden klarade ett separat prov av årsskifte med fiktiva uppgifter. Säkerhetskopian validerades före bytet. På Unraid verifierades revision, databas, filrättigheter, hälsa, nekad obehörig åtkomst och inloggningsvy. Ingen Excel-import behövs vid uppdatering.
+
 ## Utveckling 2026-12-24
 Månad är kvar som startsida. Inkomster följer samma period. Lön med utfall, flera löner, nollrader och snabbändring av lön har egna prov. Äldre räkningar och autogiron med lånebenämning grupperas vid visning utan att skapa amorteringar. Excel-kontrollsummorna behåller bladets tidigare uppdelning. Claude Code utvecklade kopieringsdialogen och webbläsarprov för nya och befintliga målmånader, årsskifte, mobil och samtidiga ändringar. Databasschema 2 är oförändrat. Alla 210 prov godkända lokalt i två delar, 198 och 12. Extra kontroll av tangentbordsnavigering över en stängd grupp ledde till rättning och nytt prov. Uppgradering från 0.2.1-dev testad med en fiktiv databas.
 
@@ -26,4 +29,4 @@ Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ur
 Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Granskningen låg till grund för 0.2.1-dev.
 
 ## Nästa steg
-Prova Transport, kortinbetalning som vanlig räkning och månadsbyte på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.
+Prova Inkomster, hopfällning, Transport, kortinbetalning och kopiering till nästa månad på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.

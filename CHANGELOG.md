@@ -3,6 +3,7 @@
 - Egen flik Inkomster före Månad. Redigera lönen direkt i månadsöversikten. Inaktiva inkomster döljs och likvärdiga stavningar av underhållsstöd samlas i ett val.
 - Kopiera till nästa månad visas även när den redan finns. Dialogen visar riktning, vad som tillkommer och om allt redan finns. Ändrade uppgifter kräver ny förhandsgranskning.
 - Fäll ihop en grupp och behåll delsumman synlig. Lån och sparande redovisas var för sig i månad, år och formeln för räkningar. Inga ändringar i sparade belopp, betalningssätt eller databasschema.
+- Enter och Skift+Enter hoppar över stängda grupper. 210 tester godkända lokalt och i GitHub Actions. Utvecklingsversion 28b740b verifierad på Unraid.
 
 ## 0.2.1-dev
 - Transport visas som ett redigerbart månadsbelopp. Befintliga konton med egen saldouppföljning finns kvar. Komplettera skyddar angivna belopp, även noll.
