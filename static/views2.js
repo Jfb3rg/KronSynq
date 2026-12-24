@@ -197,11 +197,49 @@ function compareCard(a, b) {
 const DEBT_KIND = { loan: "Lån", credit: "Kredit", internal: "Internt lån" };
 const PURPOSE = { "": "—", transport: "Transport", tax: "Fordonsskatt & linser", other: "Övrigt", custom: "Eget syfte" };
 
+function savingsOverview(d) {
+  const panel=h("section",{class:"card savings-overview","aria-label":"Sparande per månad"});
+  const month=select(MONTHS.map((n,i)=>[i+1,cap(n)]),ST.month,{"aria-label":"Månad för sparande"});
+  const sum=(rows,key)=>rows.reduce((total,row)=>total+(row[key]??0),0);
+  const edit=async row=>{
+    const data=await api("GET","/api/month/"+d.year+"/"+row.month);
+    if(!panel.isConnected || +month.value!==row.month) return;
+    const item=data.items.find(i=>i.id===row.id && i.kind==="savings_transfer");
+    if(!item) {toast("Sparraden har ändrats. Laddar om.");return route();}
+    itemDialog(data,item);
+  };
+  const display=()=>{
+    const rows=d.savings.filter(r=>r.month===+month.value);
+    const list=rows.map(row=>{
+      const account=d.accounts.find(a=>a.id===row.account_id);
+      const target=account?accountName(account,d.accounts):"Välj sparkonto";
+      const status=debitLabel(row) || (row.booked==null?"Planerat":row.actual!=null?"Utfall":"Betalt");
+      return h("div",{class:"saving-row"},
+        h("div",null,h("strong",null,row.label),h("small",{class:"muted"},status)),
+        h("div",null,h("small",{class:"muted"},"Planerat"),amtSpan(row.budget)),
+        h("div",null,h("small",{class:"muted"},"Bokfört"),row.booked==null?"—":amtSpan(row.booked)),
+        h("button",{type:"button",class:"btn",onclick:()=>edit(row),
+          "aria-label":"Ändra sparande för "+row.label},target));
+    });
+    panel.replaceChildren(
+      h("div",{class:"card-head"},h("h2",null,"Sparande · "+d.year),month),
+      h("p",null,"Bokfört i "+monthName(+month.value)+" ",h("strong",null,fmt(sum(rows,"booked"))),
+        " · Hela året ",h("strong",null,fmt(sum(d.savings,"booked")))),
+      ...(rows.length?list:[h("p",{class:"muted"},"Inga sparöverföringar i "+monthName(+month.value)+".")]),
+      h("p",{class:"small muted"},"Här visas även sparande utan valt konto. Endast kopplade rader påverkar kontosaldon. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Ingen bankkontroll görs."),
+      h("a",{href:"#/manad/"+d.year+"/"+month.value},"Öppna "+monthName(+month.value)+" i Månad"));
+  };
+  month.onchange=()=>{selectPeriod([d.year,+month.value]);history.replaceState(null,"","#/konton/"+d.year+"/"+month.value);display();};
+  display();
+  return panel;
+}
+
 VIEWS.konton = async (args, tok) => {
   const y=Number(args[0]) || ST.year;
   const [d,ys]=await Promise.all([api("GET","/api/accounts?year="+y),api("GET","/api/years")]);
   if (stale(tok)) return;
-  selectPeriod([y,ST.month]);
+  const selected=Number(args[1]);
+  selectPeriod([y,Number.isInteger(selected) && selected>=1 && selected<=12 ? selected : ST.month]);
   const years=[...new Set([...ys.years,y,y-1,y+1])].filter(v=>v>=1900 && v<=2200).sort();
   const yearSelect=select(years.map(v=>[v,v]),y,{"aria-label":"År för skulder och sparande"});
   yearSelect.onchange=()=>{location.hash="#/konton/"+yearSelect.value;};
@@ -217,12 +255,13 @@ VIEWS.konton = async (args, tok) => {
     h("div", { class: "toolbar" }, h("h1", null, "Skulder och sparande"), yearSelect, h("div", { class: "spacer" }),
       h("button", { class: "btn", onclick: () => accountDialog(null) }, "+ Konto / reserv / sparmål"),
       h("button", { class: "btn", onclick: () => debtDialog(null) }, "+ Lån / kredit")),
-    h("div", { class: "info" }, "Bokfört följer avläsningar, utfall och avbockade poster. Planen tar med registrerade poster till och med december "+y+". Okända saldon ingår inte i summorna."),
+    h("div", { class: "info" }, "Bokfört följer avläsningar, utfall, autogiro och avbockade poster. Planen tar med registrerade poster till och med december "+y+". Okända saldon ingår inte i summorna."),
     h("div", { class: "hero" },
       tile(unknown ? "Kända skulder" : "Total skuld "+y, unknown && unknown === debts.length ? null : -totalDebt,
         unknown ? `${unknown} saknar saldo · se Historik` : `${debts.length} skulder`, null),
-      tile("Sparande och reserver (kända)", totalSave, "Okända saldon ingår inte", null),
+      tile("Saldo på sparkonton och reserver", totalSave, "Endast kända saldon. Sparraderna visas nedan.", null),
       tile("Nettoförmögenhet (känd)", unknown || totalSave==null ? null : totalSave - totalDebt, unknown ? "Skuldsaldo saknas" : "Känt sparande minus skulder", null)),
+    savingsOverview(d),
     h("section", { class: "card" }, h("h2", null, "Konton, reserver och sparmål"),
       h("div", { class: "tablewrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Typ"), h("th", { class: "r" }, "Ingående i januari"), h("th", { class: "r" }, "Enligt plan i december"), h("th", { class: "r" }, "Bokfört"), h("th", null, "Sparmål"), h("th"))),
@@ -286,7 +325,7 @@ function accountDialog(a) {
   const own=a.purpose?.startsWith("other:");
   const purposeText=h("input",{value:own?a.purpose.slice(6):"",maxlength:60});
   const ownField=field("Beskriv syftet",purposeText);
-  const savingsInfo=h("p",{class:"muted small"},"Varje sparkonto har eget saldo. Välj kontot på sparraden i Månad → Sparande. Markera Betald eller fyll i Utfall när du har fört över pengarna.");
+  const savingsInfo=h("p",{class:"muted small"},"Varje sparkonto har eget saldo. Välj kontot på sparraden i Månad → Sparande. Autogiro räknas automatiskt. Vid manuell överföring markerar du Betald eller fyller i Utfall.");
   const f = {
     name: h("input", { value: a.name }), kind: select(Object.entries(ACC_KIND), a.kind), purpose: select(Object.entries(PURPOSE), own?"custom":a.purpose || ""),
     owner: h("input", { value: a.owner || "", placeholder: "t.ex. barnets namn" }), opening: amountInput(a.opening, { placeholder: "okänt" }),
@@ -402,7 +441,7 @@ function monthlySubscriptions(month, hasContracts, restart) {
     return h("li", null, h("button", {type:"button", onclick:()=>itemDialog(month, i),
       "aria-label":"Ändra månadspost " + i.label},
       h("span", null, h("strong", null, i.label), h("small", {class:"muted"}, source + group +
-        (i.idle_subscription ? " · Ingen kostnad" : i.credit_purchase ? " · Kreditköp" : i.paid ? " · Betald" : " · Obetald"))),
+        (i.idle_subscription ? " · Ingen kostnad" : i.debit_status ? " · "+debitLabel(i) : i.credit_purchase ? " · Kreditköp" : i.paid ? " · Betald" : " · Obetald"))),
       amtSpan(i.eff), h("span", {"aria-hidden":"true"}, "›")),
       available.has(i.id)?restartButton(month,available.get(i.id)):null);
   };

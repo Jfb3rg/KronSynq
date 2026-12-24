@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.5-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.6-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -20,13 +20,13 @@ Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga 
 
 I månadens budget kan du välja **Kompakt vy** för att få plats med fler rader. Öppna **Belopp** för att redigera lön, transport, skattereserv och levnadsbudget. Välj **Visa alla detaljer** för att få tillbaka den vanliga vyn. **Fäll ihop alla** och **Visa alla grupper** gäller de grupper som syns. Webbläsaren minns dina val.
 
-Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
+Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
 Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
 
 Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, betalningsscheman och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Betalningsscheman följer kalendern. Tom månad hoppar över schemalagda betalningar. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Avstämda månader är skyddade mot ångra. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
 
-Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
+Budgeten räknar med angivet utfall när det finns. För kassaflödet räknas angivet utfall och budgetbeloppet för avbockade eller automatiskt medräknade poster. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
 
 **Kopiering och kortfakturor.** Kreditkortsfaktura är normalt en engångspost. Markera den som återkommande för att ta med budgetbeloppet i kopiering och kassaflödesprognos. Betalstatus och utfall nollställs. En räkning som förfaller månaden före eller efter budgetmånaden behåller den förskjutningen. Ligger datumet längre bort visas ett förslag i målmånaden som behöver kontrolleras. Valutabelopp kopieras med ursprungligt kursunderlag. Skriv in beloppet på nytt om du vill hämta en annan kurs.
 
@@ -34,11 +34,17 @@ Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde r�
 
 Årsprognosen fyller luckor med senaste tidigare budgetens återkommande poster. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
 
+## Autogiro
+
+Autogiro räknas automatiskt från förfallodagen. Saknas datum räknas beloppet från månadens början. Det gäller även befintliga importer, inklusive sparande med betalsättet Autogiro. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
+
+**Kvar att betala** visar manuella poster. **Kommande autogiro** visar planerade dragningar separat. De ingår redan i budgeten. I en framtida månad utan utfall eller betalmarkering finns de bara i planen. Prognosen för en ännu oskapad månad bokför inga betalningar.
+
 ## Sparande
 
-**Planerat sparande** summerar sparradernas budget. **Bokfört sparande** tar med angivna utfall och avbockade överföringar. Utfall gäller före budget, även vid 0 kr. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
+**Planerat sparande** summerar sparradernas budget. **Bokfört sparande** tar med angivna utfall, avbockade överföringar och automatiskt medräknade autogiron. Utfall gäller före budget, även vid 0 kr. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
 
-Skapa sparkonton under **Skulder & sparande**. Välj **Månad → Sparande → Välj sparkonto** för att koppla varje överföring till rätt konto. En okopplad rad påverkar månaden utan att ändra ett kontosaldo. För kontotypen Reserv kan du välja **Eget syfte** och skriva vad pengarna ska användas till.
+Under **Skulder & sparande** finns en månadsväljare med alla sparrader, även utan kontokoppling. Välj **Välj sparkonto → Nytt sparkonto** här eller i **Månad → Sparande**. Ange eventuellt saldo före månadens överföringar. Kontot och kopplingen skapas tillsammans när du sparar raden. Nästa månadskopiering tar med kopplingen. Redan skapade månader lämnas orörda. En okopplad rad ingår i månadens sparande utan att ändra något saldo. För kontotypen Reserv kan du välja **Eget syfte** och skriva vad pengarna ska användas till.
 
 ## Abonnemang och prenumerationer
 
@@ -68,7 +74,7 @@ Transport är normalt ett månadsbelopp. Ange 0 om kostnaden redan ingår i en r
 
 **Välj kalenderår.** Fordonsskatt & linser och Månad för månad visar januari–december. Du kan också växla år under Skulder & sparande. Insättningar och uttag syns även för månader före första kända saldo. I dessa månader står det okänt tills ett saldo finns. Tomma månader skapar inga insättningar. Decembers slutsaldo förs vidare till januari. Nya poster i januari ändrar inte december.
 
-**Läs saldot.** Bokfört bygger på avbockade rader eller angivet utfall. Uttag visas med minustecken, namn och status. Förändring är insatt minus uttaget under månaden. Under bokfört visas planen där den skiljer sig. Där ingår även öppna rader. Till exempel visar en bekräftad överföring på 400 kr och en obetald faktura på 150 kr en bokförd ökning på 400 kr och en planerad ökning på 250 kr. Ett importerat belopp i Excel bekräftar inte att en betalning är genomförd.
+**Läs saldot.** Bokfört tar med avbockade rader, angivet utfall och automatiskt medräknade autogiron. Uttag visas med minustecken, namn och status. Förändring är insatt minus uttaget under månaden. Under bokfört visas planen där den skiljer sig. Där ingår även öppna rader. Till exempel visar en bekräftad överföring på 400 kr och en obetald faktura på 150 kr en bokförd ökning på 400 kr och en planerad ökning på 250 kr. Ett importerat belopp i Excel bekräftar inte att en betalning är genomförd.
 
 **Saldots datum.** Ange år och månad för ett nytt ingångssaldo. Startmånaden för ett känt saldo är låst. Stäm av saldo gäller vid månadens slut och förs vidare utan att skapa transaktioner. Ett senare daterat ingångssaldo gäller från den månad det avser. För lån finns avläst saldo i Historik. Äldre odaterade saldon behåller sin tidigare beräkningsstart när äldre månader tillkommer. Beräknad årskostnad under Ändra konto ger ett sparförslag. Utan angiven kostnad används registrerade uttag för valt år.
 

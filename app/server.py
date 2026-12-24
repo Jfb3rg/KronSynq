@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.5-dev"
+VERSION = "0.3.6-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -253,6 +253,7 @@ def month_payload(conn, y, m):
         i["revision"] = planning.digest(dict(i, year=y, month=m))
         i["eff"] = calc.eff(i)
         i["idle_subscription"] = calc.idle_subscription(i)
+        i["debit_status"] = calc.debit_status(i, mo)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
         for key in ("budget_fx","actual_fx"):
@@ -400,6 +401,28 @@ def _fix_debt_budget(f, current=None):
     return f
 
 
+def create_savings_for_item(req, fields, year, month, old=None):
+    """Spara nytt konto och dess första rad i samma transaktion."""
+    data = req.json().get("new_savings")
+    if data is None:
+        return
+    if (not isinstance(data, dict) or fields.get("kind", (old or {}).get("kind")) != "savings_transfer"
+            or fields.get("account_id") is not None):
+        raise ApiError(400, "Välj antingen ett befintligt eller ett nytt sparkonto.")
+    name = ACCOUNT_FIELDS["name"](data.get("name"))
+    opening = ACCOUNT_FIELDS["opening"](data.get("opening"))
+    owner = ACCOUNT_FIELDS["owner"](data.get("owner", ""))
+    kind = data.get("kind", "savings")
+    if kind not in ("savings", "child_savings"):
+        raise ApiError(400, "Välj sparkonto eller barnsparande.")
+    for row in req.conn.execute("SELECT name,owner FROM accounts WHERE kind IN ('savings','child_savings') AND archived=0"):
+        if (row["name"].casefold(), (row["owner"] or "").casefold()) == (name.casefold(), owner.casefold()):
+            raise ApiError(409, "Sparkontot finns redan. Välj kontot i listan eller ange en annan ägare.")
+    fields["account_id"] = req.conn.execute(
+        "INSERT INTO accounts(name,kind,owner,opening,opening_year,opening_month) VALUES(?,?,?,?,?,?)",
+        (name, kind, owner, opening, year, month)).lastrowid
+
+
 def item_details(req, fields, old=None):
     old = old or {}
     merged = {**old, **fields}
@@ -414,7 +437,11 @@ def item_details(req, fields, old=None):
             raise ApiError(400, "Välj en reserv som konto.")
     if merged.get("kind") == "savings_transfer" and merged.get("account_id") and (
             old.get("kind") != "savings_transfer" or merged["account_id"] != old.get("account_id")):
-        account = req.conn.execute("SELECT kind FROM accounts WHERE id=?", (merged["account_id"],)).fetchone()
+        account = req.conn.execute("SELECT * FROM accounts WHERE id=?", (merged["account_id"],)).fetchone()
+        year = old.get("year", req.json().get("year"))
+        if account and year and (calc.archived_in_year(req.conn, account, int(year)) or
+                                 not calc.visible_in_year(req.conn, account, int(year))):
+            raise ApiError(400, "Välj ett konto som är aktivt det här året.")
         if not account or account["kind"] == "reserve":
             raise ApiError(400, "Välj ett sparkonto, barnsparande eller bankkonto för sparöverföringen.")
     for key in ("budget","actual"):
@@ -532,8 +559,9 @@ def add_item(req):
     if f["kind"] in ("reserve_alloc", "reserve_payment") and not f.get("account_id"):
         f["account_id"] = db.reserve_id(req.conn, "tax")
     _fix_debt_budget(f)
-    item_details(req, f)
     with db.tx(req.conn):
+        create_savings_for_item(req, f, y, m)
+        item_details(req, f)
         mid, _ = db.get_or_create_month(req.conn, y, m)
         f["month_id"] = mid
         f["series_key"] = db.new_series()
@@ -566,10 +594,11 @@ def _checked_item(req, iid):
 @route("PATCH", r"/api/items/(\d+)")
 def patch_item(req, iid):
     f = clean(ITEM_FIELDS, req.json())
-    if not f:
+    if not f and "new_savings" not in req.json():
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
         it = _checked_item(req, iid)
+        create_savings_for_item(req, f, it["year"], it["month"], it)
         if "due_date" in f and f["due_date"] != it["due_date"]:
             f["anchor_day"] = None
         _fix_debt_budget(f, it)
@@ -717,7 +746,13 @@ def accounts(req):
                       "year_opening": opening,
                       "balance": led["balance"], "actual_balance": led["actual_balance"],
                       "actual_as_of": led["actual_as_of"], "ledger": [r for r in led["rows"] if r["year"] == year]})
-    return {"accounts": out, "debts": debts, "year": year}
+    # Sparflöden är egna månadsrader. Även sparande utan känt kontosaldo ska synas.
+    savings = []
+    for row in calc.drill(req.conn, year, "savings_part"):
+        savings.append(dict(id=row["id"], month=row["month"], label=row["label"], account_id=row["account_id"],
+                            budget=row["budget"], actual=row["actual"], debit_status=calc.debit_status(row, row),
+                            booked=calc.eff(row) if calc.booked(row, row) else None))
+    return {"accounts": out, "debts": debts, "year": year, "savings": savings}
 
 
 @route("POST", "/api/accounts")
@@ -966,10 +1001,11 @@ def subscription_history(conn, year):
     """Visa bara registrerade månadsposter. Samma namn kan återkomma efter ett uppehåll."""
     groups = {}
     for item in conn.execute(
-        "SELECT m.month, i.label, i.actual, i.budget, i.paid, i.kind, i.subscription_id FROM items i JOIN months m ON m.id=i.month_id "
+        "SELECT m.year, m.month, i.label, i.actual, i.budget, i.paid, i.kind, i.subscription_id, i.method, i.due_date FROM items i JOIN months m ON m.id=i.month_id "
         "WHERE m.year=? AND (i.kind='card_sub' OR i.subscription_id IS NOT NULL) ORDER BY m.month,i.id",
         (year,)):
-        if calc.idle_subscription(dict(item)):
+        item = dict(item)
+        if calc.idle_subscription(item):
             continue
         name = planning.contract_name(item["label"])
         row = groups.setdefault(name, {"name": item["label"], "months": [None] * 12})
@@ -977,7 +1013,7 @@ def subscription_history(conn, year):
         if row["months"][idx] is None:
             row["months"][idx] = {"booked": 0, "plan": 0, "has_booked": False, "pending": False}
         cell = row["months"][idx]
-        if item["paid"] or item["actual"] is not None:
+        if calc.booked(item, item):
             cell["has_booked"] = True
             cell["booked"] += calc.eff(item)
         else:

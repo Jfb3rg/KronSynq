@@ -45,18 +45,28 @@ def _text(ws, cref, value, bad=None):
 def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None, bad=None):
     """Fyll rader; överskott slås ihop i sista raden så att summan alltid stämmer."""
     if len(entries) > len(rows):
-        # Slå aldrig ihop kreditköp med direktbetalningar i samma summarad.
+        # En summerad rad måste ha samma effekt på sparande, autogiro och kreditköp.
+        def group_key(e):
+            saving = e.get("kind") == "savings_transfer"
+            if e.get("method") == "kreditkort":
+                return saving, "kreditkort"
+            if method_col and calc.direct_debit(e):
+                return saving, "autogiro"
+            return saving, "manuell" if method_col else ""
+
         split = len(rows) - 1
-        if method_col and len({e["method"] == "kreditkort" for e in entries[split:]}) > 1:
+        while split + len({group_key(e) for e in entries[split:]}) > len(rows):
             split -= 1
         head = entries[:split]
-        for credit in (False, True):
-            group = [e for e in entries[split:] if (e.get("method") == "kreditkort") == credit]
-            if group:
-                label = "Övriga kreditköp" if credit else "Övrigt"
-                head.append({"label": f"{label} ({len(group)} poster)", "amount": sum(e["amount"] for e in group),
-                             "method": "kreditkort" if credit else "", "marker": "", "info": "",
-                             "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in group) else {}})
+        groups = {}
+        for e in entries[split:]:
+            groups.setdefault(group_key(e), []).append(e)
+        for (saving, method), group in groups.items():
+            label = "Övrigt sparande" if saving else "Övriga kreditköp" if method == "kreditkort" else "Övrigt"
+            kind = "savings_transfer" if saving else "autogiro" if method_col == "AC" else ""
+            head.append({"label": f"{label} ({len(group)} poster)", "amount": sum(e["amount"] for e in group),
+                         "method": method, "kind": kind, "marker": "", "info": "",
+                         "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in group) else {}})
         entries = head
     for r, e in zip(rows, entries):
         if e.get("kind") == "savings_transfer":

@@ -21,6 +21,18 @@ class CreditTest(TempDataMixin, unittest.TestCase):
         sm = calc.month_summary(self.conn, 2031, 1)[2]
         self.assertEqual((sm["paid_total"], sm["real"]["out"]), (kr(1110), kr(1110)))
 
+    def test_savings_overflow_separates_manual_and_automatic(self):
+        for i in range(19):
+            kind = "savings_transfer" if i % 2 else "autogiro"
+            method = ("manuell", "autogiro", "kreditkort")[i % 3]
+            add(self.conn, 2031, 2, kind, f"Prov {i}", kr(29 + i), method=method)
+        data = xlsx_export.build(self.conn, 2031)
+        with db.tx(self.conn):
+            xlsx_import.commit(self.conn, xlsx_import.analyze(data, 2032))
+        before, after = [calc.month_summary(self.conn, y, 2)[2] for y in (2031, 2032)]
+        for key in ("remaining", "bills_total", "cashflow", "savings_part", "savings_budget"):
+            self.assertEqual(before[key], after[key], key)
+
     def test_methods_survive_excel_including_overflow(self):
         for month, count in [(1, 1), (2, 33)]:
             for n in range(count):

@@ -1,3 +1,10 @@
+# KronSynq 0.3.6-dev
+
+## Autogiro och sparande
+399 godkända prov lokalt (19, 144, 82 och 154). Efter justering av månadslänken kördes de två berörda webbläsarproven igen. Lokal Docker-nyinstallation och uppgradering från 0.3.5-dev godkända. Claude Code granskade bland annat beräkningsdatum, sparmarkeringar och kommande betalningar.
+
+Autogiro härleds vid läsning, även för befintliga importer. Ingen bankkontakt. Utan förfallodatum används första dagen i den registrerade månaden. Uppgifter från enbart prognos bokförs aldrig. En okopplad sparrad syns direkt under Skulder & sparande. Ett nytt konto knyts till den valda raden först vid sparning.
+
 # KronSynq 0.3.5-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24

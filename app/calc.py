@@ -118,9 +118,37 @@ def idle_subscription(item):
             and item.get("actual") is None and item["budget"] == 0)
 
 
-def summarize(month, items, accounts, weeks=4):
+def direct_debit(item):
+    """Ett uttryckligt betalsätt har företräde framför gruppens standard."""
+    return item["kind"] in OUTFLOW_KINDS and (item.get("method") == "autogiro" or
+            (item["kind"] == "autogiro" and not item.get("method")))
+
+
+def debit_status(item, period, today=None):
+    """Beräknas vid läsning. Import, utfall och sparade betalmarkeringar lämnas orörda."""
+    if not direct_debit(item):
+        return None
+    if item["actual"] is not None or item["paid"]:
+        return "recorded"
+    if not item["budget"]:
+        return "empty"
+    today = today or iso_today()
+    # Ett gammalt förfallodatum får aldrig tidigarelägga en framtida månads betalning.
+    if not period or not period.get("year") or not period.get("month"):
+        return "pending"
+    start = f"{period['year']:04d}-{period['month']:02d}-01"
+    return "automatic" if max(start, item.get("due_date") or start) <= today else "pending"
+
+
+def booked(item, period, today=None):
+    return bool(item["paid"] or item["actual"] is not None or debit_status(item, period, today) == "automatic")
+
+
+def summarize(month, items, accounts, weeks=4, *, projection=False):
     """Månadens budget, formler och kassaflöde. Ren funktion (ingen databas)."""
     month = month or {"gross": 0, "living_budget": 0}
+    period = None if projection else month
+    today = iso_today()
     by = {}
     for it in items:
         by.setdefault(it["kind"], []).append(it)
@@ -135,7 +163,7 @@ def summarize(month, items, accounts, weeks=4):
     savings_part = total(("savings_transfer",))
     transfers_to_savings = by.get("savings_transfer", [])
     savings_budget = sum(i["budget"] for i in transfers_to_savings)
-    savings_booked = [i for i in transfers_to_savings if i["paid"] or i["actual"] is not None]
+    savings_booked = [i for i in transfers_to_savings if booked(i, period, today)]
     savings_actual = sum(map(eff, savings_booked))
     debt_part = total(("debt_payment",))
     display = dict.fromkeys(BILL_KINDS, 0)
@@ -158,9 +186,12 @@ def summarize(month, items, accounts, weeks=4):
     disp_week = money.div_round(disposable, weeks) if weeks else 0
 
     outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i)]
-    unpaid = [i for i in outflows if not i["paid"] and not idle_subscription(i)]
+    unpaid = [i for i in outflows if not i["paid"] and not direct_debit(i) and not idle_subscription(i)]
+    automatic = [i for i in outflows if debit_status(i, period, today) == "automatic"]
+    upcoming = [i for i in outflows if debit_status(i, period, today) == "pending"]
+    paid = [i for i in outflows if i["paid"] or debit_status(i, period, today) in ("automatic", "recorded")]
     remaining = sum(eff(i) for i in unpaid)
-    paid_total = sum(eff(i) for i in outflows if i["paid"])
+    paid_total = sum(map(eff, paid))
     reserve_payments = sum(eff(i) for i in by.get("reserve_payment", []))
     card_invoices = sum(eff(i) for i in by.get("card_invoice", []))
 
@@ -205,7 +236,7 @@ def summarize(month, items, accounts, weeks=4):
         ("Betalningar ur reserv", reserve_payments, "-"), ("Kreditkortsfakturor", card_invoices, "-"),
         ("Levnadskostnader (budget)", living, "-")], cashflow["net"])
 
-    settled = [i for i in items if i["paid"] or i["actual"] is not None]
+    settled = [i for i in items if booked(i, period, today)]
     received = sum(eff(i) for i in settled if i["kind"] in INCOME_KINDS)
     spent = sum(eff(i) for i in settled if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i))
     real = {"in": received, "out": spent, "net": received - spent}
@@ -226,7 +257,9 @@ def summarize(month, items, accounts, weeks=4):
         ("loans", "Varav lån", [i for i in items if display_kind(i) == "debt_payment"]),
         ("savings", "Sparande i räkningar", by.get("savings_transfer", [])),
         ("actual_bills", "Utfall räkningar", actual_items),
-        ("paid_total", "Betalda poster", [i for i in outflows if i["paid"]]),
+        ("paid_total", "Betalda poster inklusive autogiro", paid),
+        ("auto_total", "Automatiskt medräknade autogiron", automatic),
+        ("auto_pending", "Kommande autogiron", upcoming),
     ):
         fx[key] = _formula(name, [(i["label"], eff(i), "+") for i in rows], sum(map(eff, rows)))
     fx["savings_budget"] = _formula("Planerade sparöverföringar",
@@ -250,6 +283,7 @@ def summarize(month, items, accounts, weeks=4):
         "left": left, "allocs": allocs, "allocs_total": allocs_total,
         "disposable": disposable, "living_budget": living, "weeks": weeks,
         "per_week": per_week, "disposable_per_week": disp_week, "extra": extra,
+        "auto_total": sum(map(eff, automatic)), "auto_pending": sum(map(eff, upcoming)),
         "remaining": remaining, "paid_total": paid_total, "unpaid_count": len(unpaid),
         "reserve_payments": reserve_payments, "card_invoices": card_invoices,
         "budget_bills": budget_bills,
@@ -308,10 +342,10 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
     as_of = None
     per = {}
     for r in conn.execute(
-        "SELECT m.year, m.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid "
+        "SELECT m.year, m.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid, i.method, i.due_date "
         "FROM items i JOIN months m ON m.id=i.month_id WHERE i.account_id=? "
         "AND (m.year,m.month)<=(?,?) ORDER BY m.year,m.month,i.id", (account_id, *limit)):
-        per.setdefault((r["year"], r["month"]), []).append(r)
+        per.setdefault((r["year"], r["month"]), []).append(dict(r))
     moved = 0
     out = []
     accounts = accounts_by_id(conn) if acc["kind"] == "bank" else {}
@@ -331,16 +365,16 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         d = dict(year=k[0], month=k[1], exists=k in periods, added=0, paid=0, items=[],
                  actual_in=0, actual_out=0, opening=bal, actual_opening=actual,
                  start=k == start, check=checks.get(k))
-        booked = False
+        has_bookings = False
         for r in per.get(k, []):
             if r["kind"] not in ("reserve_alloc", "savings_transfer", "reserve_payment"):
                 continue
             amt = eff(r)
             withdrawal = r["kind"] == "reserve_payment"
-            settled = bool(r["paid"] or r["actual"] is not None)
+            settled = booked(r, r)
             d["paid" if withdrawal else "added"] += amt
             if settled:
-                booked = True
+                has_bookings = True
                 d["actual_out" if withdrawal else "actual_in"] += amt
             d["items"].append(dict(id=r["id"], kind=r["kind"], label=r["label"], amount=amt,
                                    ack=r["ack"], booked=settled))
@@ -349,7 +383,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
             flow = summarize(month, items, accounts)["real"]
             d["added"] = d["actual_in"] = flow["in"]
             d["paid"] = d["actual_out"] = flow["payroll_out"]
-            booked = bool(d["added"] or d["paid"])
+            has_bookings = bool(d["added"] or d["paid"])
         d["planned_net"] = d["added"] - d["paid"]
         d["actual_net"] = d["actual_in"] - d["actual_out"]
         moved += d["planned_net"]
@@ -361,7 +395,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         if k in checks:
             actual = bal = checks[k]
             moved = 0
-        if booked or k in checks:
+        if has_bookings or k in checks:
             as_of = k
         d.update(actual_closing=actual, closing=bal, movement_since_start=moved)
         if calendar_year is None or k[0] == calendar_year:
@@ -426,11 +460,12 @@ def debt_ledger(conn, debt_id, until=None):
     snaps = {(r["year"], r["month"]): r["balance"] for r in conn.execute(
         "SELECT year, month, balance FROM debt_balances WHERE debt_id=?", (debt_id,))}
     pays = {}
-    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual, i.paid FROM items i "
+    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual, i.paid, i.kind, i.method, i.due_date FROM items i "
                           "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,)):
+        r = dict(r)
         p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
         amort, interest, known = debt_split(r)
-        if r["paid"] or r["actual"] is not None:
+        if booked(r, r):
             p["actual_amort"] = p.get("actual_amort", 0) + amort
             p["actual_paid"] = p.get("actual_paid", 0) + eff(r)
             p["actual_mismatch"] = p.get("actual_mismatch", False) or not known
@@ -602,14 +637,14 @@ def drill(conn, year, metric, month=None):
     if metric in ("savings_budget", "savings_actual"):
         rows = drill(conn, year, "savings_part", month)
         if metric == "savings_actual":
-            return [r for r in rows if r["paid"] or r["actual"] is not None]
+            return [r for r in rows if booked(r, r)]
         return [dict(r, actual=None) for r in rows]
     if metric in ("tax_actual", "lenses_actual", "tax_alloc", "tax_alloc_actual"):
         kind = "reserve_alloc" if metric.startswith("tax_alloc") else "reserve_payment"
         rows = drill(conn, year, "allocs_total" if kind == "reserve_alloc" else "reserve_payments", month)
         tax = {a["id"] for a in accounts_by_id(conn).values() if a["kind"] == "reserve" and a["purpose"] == "tax"}
         return [r for r in rows if r["account_id"] in tax
-                and (metric == "tax_alloc" or r["paid"] or r["actual"] is not None)
+                and (metric == "tax_alloc" or booked(r, r))
                 and (kind == "reserve_alloc" or payment_class(r) == metric.split("_")[0])]
     if metric in ("gross", "living_budget", "extra", "left", "disposable"):
         result = []

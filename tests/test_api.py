@@ -2,6 +2,7 @@
 import os
 import sqlite3
 import unittest
+from unittest.mock import patch
 import urllib.parse
 
 from tests.helpers import Client, PASSWORD, ServerMixin, XLSX, kr
@@ -87,7 +88,8 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         # bocka av och redigera
         iid = d["items"][2]["id"]
         s, d, _ = c.req("PATCH", f"/api/items/{iid}", {"paid": True, "actual": kr(12100)})
-        self.assertEqual(d["summary"]["remaining"], kr(3000))
+        self.assertEqual(d["summary"]["remaining"], kr(600))
+        self.assertEqual(d["summary"]["auto_total"], kr(2400))
         # negativ levnadsbudget avvisas, negativ post (återbetalning) tillåts
         s, d, _ = c.req("PATCH", "/api/month/2025/1", {"living_budget": -100})
         self.assertEqual(s, 400)
@@ -194,7 +196,8 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         q = urllib.parse.urlencode({"year": year, "filename": name})
         return self.c.req("POST", f"/api/import/preview?{q}", raw=data)
 
-    def test_import_twice_broken_export_reimport(self):
+    @patch("app.calc.iso_today", return_value="2026-03-15")
+    def test_import_twice_broken_export_reimport(self, _today):
         with open(XLSX, "rb") as f:
             data = f.read()
         s, p, _ = self._upload(data)
@@ -220,6 +223,9 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         self.assertEqual(s, 200)
         a = self.c.req("GET", "/api/year/2025")[1]["totals"]
         b = self.c.req("GET", "/api/year/2031")[1]["totals"]
+        # Excel kopierar planen. Framtida autogiro har ännu inte räknats som sparat.
+        self.assertEqual(a.pop("savings_actual"), kr(24000))
+        self.assertEqual(b.pop("savings_actual"), 0)
         self.assertEqual(a, b)
         s, lst, _ = self.c.req("GET", "/api/imports")
         self.assertEqual(len(lst["imports"]), 2)

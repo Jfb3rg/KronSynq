@@ -40,3 +40,8 @@ Prova uppehåll och återstart med olika priser. Kontrollera månadskopiering, f
 Prova Starta igen på vanliga månadsrader och på schemalagda abonnemang var för sig. Kontrollera tom nollrad, nollutfall, betald rad, dubbla klick, inaktuell revision och uppehåll. Vid återstart utan rad ska betalsättet följa med. Kontrollera att kreditköp inte ger en extra utbetalning. Räkna aldrig ett framtida pris som tidigare pris.
 
 Stäm av sparrader mot både plan, bokföring och räkningar. Testa två konton, en okopplad rad, samma namn vid kopiering och egna reservsyften genom Excel. Överföringar får aldrig kopplas till befintliga konton enbart utifrån beloppet.
+
+## Kontroller från 0.3.6-dev
+Autogiro beräknas vid läsning. Skriv inte om paid eller actual för att aktivera gamla importer. Prova dagens datum, kommande dragningar, nollutfall, årsskifte, manuell betalmarkering, ångra import och avsaknad av en månad i prognosen. Kontrollera budget, betalfilter, kassaflöde, sparrader utan konto och kontosaldo separat. Stäm av årsvyn och dess underlag mot månadsvyn.
+
+Prova Nytt sparkonto direkt på en sparrad, även när inga aktiva sparkonton finns. Kontrollera att inaktuell revision och felaktigt radinnehåll inte lämnar ett tomt konto. En koppling i vald månad får inte ändra andra befintliga månader. Prova även Excel med så många rader att summering krävs.

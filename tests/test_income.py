@@ -1,5 +1,6 @@
 """Belopp och visningsgrupper i samma fiktiva månadsbudget."""
 import unittest
+from unittest.mock import patch
 
 from app import calc
 from tests.helpers import ServerMixin, kr
@@ -49,7 +50,8 @@ class IncomeTest(ServerMixin, unittest.TestCase):
         self.request("POST", self.month + "/salary", {**body, "actual": kr(11900)}, 409)
         self.assertEqual(self.request("GET", self.month)["summary"]["income_total"], kr(15400))
 
-    def test_grouping_preserves_kind_and_totals(self):
+    @patch("app.calc.iso_today", return_value="2032-03-31")
+    def test_grouping_preserves_kind_and_totals(self, _today):
         self.add("bill", "Billån", 130, actual=kr(100))
         self.add("bill", "Betalkort", 220)
         self.add("autogiro", "Exempel LÅN", 320, method="autogiro")
@@ -60,7 +62,9 @@ class IncomeTest(ServerMixin, unittest.TestCase):
         s = d["summary"]
         self.assertEqual(s["bills"], {"fixed": kr(370), "autogiro": kr(515), "subs": kr(25)})
         self.assertEqual(s["bills_total"], kr(910))
-        self.assertEqual(s["remaining"], kr(910))
+        self.assertEqual(s["remaining"], kr(535))
+        self.assertEqual(s["auto_pending"], kr(375))
+        self.assertEqual(s["remaining"] + s["auto_pending"], s["bills_total"])
         self.assertEqual(s["debt_part"], kr(50))
         self.assertEqual(s["formulas"]["bills"]["result"], kr(910))
         self.assertEqual(sum(r["amount"] for r in s["formulas"]["bills"]["terms"]), kr(910))

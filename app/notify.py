@@ -5,7 +5,7 @@ som skulle skickas, med hemliga värden maskerade.
 """
 import datetime as dt
 
-from . import money, subs
+from . import calc, money, subs
 from .db import get_setting
 
 
@@ -14,9 +14,11 @@ def upcoming(conn, today=None, days=None):
     days = int(days if days is not None else get_setting(conn, "notify_days_before", "3") or 3)
     until = today + dt.timedelta(days=days)
     out = []
-    for r in conn.execute("SELECT i.label, i.budget, i.actual, i.due_date, i.kind FROM items i "
+    for r in conn.execute("SELECT i.label, i.budget, i.actual, i.due_date, i.kind, i.method FROM items i "
                           "WHERE i.paid=0 AND i.due_date IS NOT NULL AND i.due_date BETWEEN ? AND ? "
                           "ORDER BY i.due_date", (today.isoformat(), until.isoformat())):
+        if calc.direct_debit(dict(r)):
+            continue
         amt = r["actual"] if r["actual"] is not None else r["budget"]
         out.append({"date": r["due_date"], "text": f"{r['label']} {money.fmt(amt)} förfaller {r['due_date']}"})
     for s in conn.execute("SELECT * FROM subscriptions"):

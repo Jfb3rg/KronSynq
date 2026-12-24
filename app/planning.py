@@ -375,7 +375,7 @@ def forecast(conn, year):
             # Befintlig månad är användarens plan, även om avtal saknas där.
             contracts = list(charges(conn, (year, m), items))
             items = [i for i in items if not contract_match(i, contracts)] + contracts
-        sm = calc.summarize(base, items, accounts)
+        sm = calc.summarize(base, items, accounts, projection=not month)
         result.append(
             dict(
                 month=m,

@@ -140,8 +140,9 @@ async function createMonth(y,m,src) {
 }
 
 function payments(d) {
-  const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase&&!i.idle_subscription);
-  const paid=rows.filter(i=>i.paid).length;
+  const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase&&!i.idle_subscription&&(!i.debit_status||countedPayment(i)));
+  const paid=rows.filter(countedPayment).length;
+  const pending=d.items.filter(i=>i.debit_status==="pending").length;
   return h("div",{class:"toolbar payment-tools"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
     h("div",{class:"seg"},["Alla","Obetalda","Betalda"].map((name,i)=>h("button",{
@@ -149,6 +150,8 @@ function payments(d) {
     h("button",{class:"amount-link small",title:"Visa betalda poster",onclick:()=>showFormula(d.summary.formulas.paid_total)},
       paid+" av "+rows.length+" betalda"),
     h("progress",{value:paid,max:rows.length||1,"aria-label":"Betalningar"}),
+    pending || ST.filter===3 ? h("button",{class:"btn","aria-pressed":String(ST.filter===3),
+      onclick:()=>{ST.filter=ST.filter===3?0:3;renderMonth(ST.data);}},"Kommande autogiro ("+pending+")"):null,
     h("div",{class:"spacer"}),
     h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
     h("button",{class:"btn compact-button","aria-pressed":String(compactMode()),
@@ -166,7 +169,7 @@ function forecastCard(d) {
   const cols=[["actual","Utfall netto"],["remaining","Återstår netto"],["cash","Prognos netto"],["income","Inkomster"],["bills","Räkningar"],["savings","Planerat sparande"],["extra","Extra utrymme"]];
   const values=rows=>cols.map(([key])=>h("td",{class:"r"},amtSpan(rows.reduce((a,r)=>a+r[key],0))));
   return h("section",{class:"card"},h("h2",null,"Årsprognos · "+d.year),
-    h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
+    h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
     h("p",{class:"muted small"},"* Befintlig månad följer registrerade rader. Synka abonnemang vid behov. Saknad månad bygger på senaste tidigare budgetens återkommande poster och schemalagda abonnemang. Före första budgeten ingår bara schemalagda abonnemang. Inga poster sparas."),
     h("div",{class:"tablewrap"},h("table",{class:"forecast"},
       h("thead",null,h("tr",null,h("th",null,"Månad"),cols.map(c=>h("th",{class:"r"},c[1])))),

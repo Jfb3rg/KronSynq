@@ -1,4 +1,10 @@
 # Ändringslogg
+## 0.3.6-dev
+- Autogiro räknas utan avbockning, även i befintliga importer och på sparrader. Datum styr när det räknas med. Utfall och tidigare betalmarkeringar har företräde. Kommande dragningar visas separat.
+- Skulder & sparande visar alla sparrader för vald månad, även utan mottagarkonto. Plan, bokfört belopp och kontosaldo visas var för sig.
+- Nytt sparkonto och barnsparande kan skapas direkt från sparraden. Konto och koppling sparas tillsammans.
+- Excel-export med många poster skiljer på sparande, kreditköp, autogiro och manuella betalningar även på summerade rader.
+
 ## 0.3.5-dev
 - Starta igen finns på vanliga tomma abonnemangsrader i både Månad och Abonnemang. Den befintliga raden används även vid Excel-import. Tidigare abonnemang som saknas i månaden kan hämtas med tidigare betalsätt. Betalningsschema är valfritt.
 - Tomma nollrader räknas inte som obetalda. Registrerade utfall på noll finns kvar i historiken.

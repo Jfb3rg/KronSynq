@@ -489,3 +489,17 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
 .restart-sub{white-space:nowrap;margin:3px 0}
 .savings-target{overflow-wrap:anywhere;white-space:normal;text-align:left}
 .month-subs li .restart-sub{margin-left:auto}
+
+.auto-debit{font-size:11px;font-weight:600;color:var(--text-2);overflow-wrap:anywhere}
+.saving-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px;align-items:center;border-top:1px solid var(--border);padding:10px 0}
+.saving-row>*{min-width:0;overflow-wrap:anywhere}
+.saving-row small{display:block}
+.saving-row .btn{white-space:normal;justify-content:center}
+.savings-overview .card-head{flex-wrap:wrap}
+.savings-overview select{width:auto}
+.new-savings{margin:12px 0}
+@media(max-width:760px){
+  .saving-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .saving-row>:first-child,.saving-row .btn{grid-column:span 2}
+  .saving-row .amt{white-space:normal}
+}
