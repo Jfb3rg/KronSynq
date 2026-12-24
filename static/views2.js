@@ -38,8 +38,9 @@ VIEWS.ar = async (args, tok) => {
       h("div", { class: "tablewrap" }, yearTable(d))),
     h("div", { class: "cards2" },
       h("section", { class: "card" }, h("h2", null, "Skatt och reserver"), h("table", null, h("tbody", null,
-        h("tr", null, h("td", null, "Faktisk skattekostnad (betalt ur skattereserv)"), h("td", { class: "r" }, amtSpan(d.tax_actual))),
-        h("tr", null, h("td", null, "Avsatt till skattereserv"), h("td", { class: "r" }, amtSpan(d.tax_alloc))),
+        h("tr", null, h("td", null, "Betald fordonsskatt"), h("td", { class: "r" }, amtSpan(d.tax_actual))),
+        h("tr",null,h("td",null,"Betalda linser"),h("td",{class:"r"},amtSpan(d.lenses_actual))),
+        h("tr", null, h("td", null, "Avsatt till fordonsskatt och linser"), h("td", { class: "r" }, amtSpan(d.tax_alloc))),
         h("tr", null, h("td", { class: "muted small", colspan: 2 }, "Avsättningar är interna överföringar och ingen extra kostnad."))))),
       h("section", { class: "card" }, h("h2", null, "Senaste saldon"), h("table", null, h("tbody", null,
         d.balances.debts.map((x) => h("tr", null, h("td", null, x.name, h("div", { class: "muted small" }, x.as_of ? `per ${x.as_of}` : "ingen avläsning")), h("td", { class: "r" }, x.balance === null ? h("span", { class: "muted" }, "okänt") : amtSpan(-x.balance)))),
@@ -171,7 +172,7 @@ function compareCard(a, b) {
 
 /* ---------- skulder & sparande ---------- */
 const DEBT_KIND = { loan: "Lån", credit: "Kredit", internal: "Internt lån" };
-const PURPOSE = { "": "—", transport: "Transport", tax: "Skatt/fordonsskatt", other: "Övrigt" };
+const PURPOSE = { "": "—", transport: "Transport", tax: "Fordonsskatt & linser", other: "Övrigt" };
 
 VIEWS.konton = async (args, tok) => {
   const d = await api("GET", "/api/accounts");
@@ -220,7 +221,7 @@ function goalBar(a) {
 function ledgerDialog(a) {
   const rows = a.ledger;
   dialog(`${a.name} – månad för månad`, h("div", null,
-    h("p", { class: "muted small" }, a.kind === "bank" ? "Första aktiva bankkontot följer faktiskt kassaflöde. Övriga visar ingångssaldo." : a.kind === "reserve" ? "Avsättning ökar reserven, betalning ur reserv minskar både reserven och bankkontot." : "Insättningar via sparöverföringar i månadsbudgeten."),
+    h("p", { class: "muted small" }, a.kind === "bank" ? "Första aktiva bankkontot följer faktiskt kassaflöde. Övriga visar ingångssaldo." : a.kind === "reserve" ? "Planerade saldon inkluderar ej avbockade rader. Se bokfört saldo och stäm av i månadsvyn." : "Insättningar via sparöverföringar i månadsbudgeten."),
     rows.length ? h("div", { class: "tablewrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Månad"), h("th", { class: "r" }, "In"), h("th", { class: "r" }, a.kind==="bank"?"Insatt":"Avsatt"), h("th", { class: "r" }, "Betalt"), h("th", { class: "r" }, "Ut"))),
       h("tbody", null, rows.map((r) => h("tr", { class: "clickable", onclick: () => { $$("dialog").forEach((x) => x.remove()); gotoMonth(r.year, r.month); } },
@@ -255,16 +256,28 @@ function accountDialog(a) {
     opening_month: select([["", "—"], ...MONTHS.map((n, i) => [i + 1, cap(n)])], a.opening_month ?? ""),
     goal: amountInput(a.goal), goal_date: h("input", { type: "date", value: a.goal_date || "" }), note: h("textarea", null, a.note || ""),
   };
+  const separate=h("input",{type:"checkbox",checked:!!a.separate});
+  const budgetOnly=h("input",{type:"checkbox",checked:!!a.budget_only});
+  const annual=amountInput(a.annual_cost);
+  const options=h("div",{class:"reserve-settings"},
+    h("label",{class:"check"},separate,"Separat sparkonto · betalningar dras direkt härifrån"),
+    h("label",{class:"check"},budgetOnly,"Följ endast budgeten utan saldopåminnelser"),
+    field("Beräknad årskostnad (valfri)",annual),
+    h("p",{class:"small muted"},"Kontotyp och separat sparkonto gäller alla månader. För att stämma av en enskild månad använder du Stäm av saldo i månadsvyn."));
+  const syncOptions=()=>{options.hidden=f.kind.value!=="reserve";};
+  f.kind.onchange=syncOptions;
+  syncOptions();
   const btns = [];
   if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort konto", "Konton med poster arkiveras i stället för att raderas.", "Ta bort", true))) return false; await api("DELETE", `/api/accounts/${a.id}`); route(); } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, kind: f.kind.value, purpose: f.purpose.value, owner: f.owner.value, opening: readAmount(f.opening),
       opening_year: f.opening_year.value ? Number(f.opening_year.value) : null, opening_month: f.opening_month.value ? Number(f.opening_month.value) : null,
       goal: readAmount(f.goal), goal_date: f.goal_date.value || null, note: f.note.value };
+    if(f.kind.value==="reserve") Object.assign(p,{separate:separate.checked,budget_only:budgetOnly.checked,annual_cost:readAmount(annual)});
     await api(isNew ? "POST" : "PATCH", isNew ? "/api/accounts" : `/api/accounts/${a.id}`, p); toast("Sparat"); route();
   } });
   dialog(isNew ? "Nytt konto" : a.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Syfte (reserver)", f.purpose), field("Ägare", f.owner),
-    field("Ingångssaldo", f.opening), field("Gäller från år", f.opening_year), field("Månad", f.opening_month), field("Sparmål", f.goal), field("Måldatum", f.goal_date)), field("Anteckning", f.note)), btns);
+    field("Ingångssaldo", f.opening), field("Gäller från år", f.opening_year), field("Månad", f.opening_month), field("Sparmål", f.goal), field("Måldatum", f.goal_date)),options,field("Anteckning", f.note)), btns);
 }
 
 function debtDialog(x) {
@@ -345,23 +358,25 @@ function subDialog(x) {
     note: h("textarea", null, x.note || ""), amount: amountInput(cur.amount), currency: select(CUR.map((c) => [c, c]), cur.currency),
   };
   const pAmount = amountInput(null), pCur = select(CUR.map((c) => [c, c]), cur.currency), pDate = h("input", { type: "date", value: todayISO() });
+  const priceInfo=currencyInput(f.amount), newPriceInfo=currencyInput(pAmount);
   const priceHist = !isNew ? h("div", null, h("h3", null, "Prishistorik"),
     h("p", { class: "muted small" }, "En prisändring gäller från datumet. Redan bokförda månader behåller sitt belopp."),
     h("table", null, h("tbody", null, x.prices.map((p) => h("tr", null, h("td", null, `från ${p.valid_from}`), h("td", { class: "r" }, fmtCur(p.amount, p.currency)),
       h("td", { class: "r" }, x.prices.length > 1 ? h("button", { class: "btn ghost danger", onclick: async () => { await api("DELETE", `/api/sub-prices/${p.id}`); $$("dialog").forEach((z) => z.remove()); route(); } }, "✕") : null))))),
-    h("div", { class: "grid2" }, field("Nytt pris", pAmount), field("Valuta", pCur), field("Gäller från", pDate)),
-    h("button", { class: "btn", type: "button", onclick: async () => { await api("POST", `/api/subscriptions/${x.id}/prices`, { valid_from: pDate.value, amount: readAmount(pAmount, { allowEmpty: false }), currency: pCur.value }); toast("Prisändring sparad"); $$("dialog").forEach((z) => z.remove()); route(); } }, "Lägg till prisändring")) : null;
+    h("div", { class: "grid2" }, field("Nytt pris", pAmount), field("Valuta", pCur), field("Gäller från", pDate)),newPriceInfo,
+    h("button", { class: "btn", type: "button", onclick: async () => { const price=await convertedPrice(pAmount,pCur); if(!price)return; await api("POST", `/api/subscriptions/${x.id}/prices`, { valid_from: pDate.value, ...price }); toast("Prisändring sparad"); $$("dialog").forEach((z) => z.remove()); route(); } }, "Lägg till prisändring")) : null;
   const btns = [];
   if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort abonnemang", "Bokförda månadsposter ligger kvar.", "Ta bort", true))) return false; await api("DELETE", `/api/subscriptions/${x.id}`); route(); } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, category: f.category.value, cycle: f.cycle.value, start_date: f.start_date.value, end_date: f.end_date.value || null,
       cancelled_on: f.cancelled_on.value || null, notice_days: Number(f.notice_days.value || 0), method: f.method.value, note: f.note.value, kind: f.kind.value };
-    if (isNew) { p.amount = readAmount(f.amount, { allowEmpty: false }); p.currency = f.currency.value; }
+    if (isNew) { const price=await convertedPrice(f.amount,f.currency); if(!price)return false; Object.assign(p,price); }
     await api(isNew ? "POST" : "PATCH", isNew ? "/api/subscriptions" : `/api/subscriptions/${x.id}`, p); toast("Sparat"); route();
   } });
   dialog(isNew ? "Nytt abonnemang" : x.name, h("div", null,
+    h("p",{class:"small muted"},"Skriv 15 EUR för att spara ett fast pris i kronor. För ett avtal i euro skriver du 15 och väljer EUR i valutalistan."),
     h("div", { class: "grid2" }, field("Namn", f.name), field("Kategori", f.category), field("Period", f.cycle), field("Start / första debitering", f.start_date),
-      isNew ? field("Pris", f.amount) : null, isNew ? field("Valuta", f.currency) : null,
+      isNew ? h("div",null,field("Pris", f.amount),priceInfo) : null, isNew ? field("Valuta", f.currency) : null,
       field("Uppsagd datum", f.cancelled_on), field("Sista giltighetsdag", f.end_date), field("Uppsägningstid (dagar)", f.notice_days), field("Betalningssätt", f.method), field("Bokförs som", f.kind)),
     h("p", { class: "muted small" }, "Engång och livstid debiteras en gång och förnyas aldrig. Månadsdebiteringar på den 29–31:a flyttas till månadens sista dag i kortare månader."),
     field("Anteckning", f.note), priceHist), btns);

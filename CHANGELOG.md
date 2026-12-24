@@ -1,4 +1,12 @@
 # Ändringslogg
+## 0.2.0-dev
+- Beloppen för Transport och Skattereserv kan ändras direkt i månadsöversikten.
+- Gemensamt sparkonto för fordonsskatt och linser, fler separata reserver, avstämning, valfri saldouppföljning, sparförslag och tolv månaders prognos.
+- Skilda rörelser på lönekontot, sparkontot och i samlat kassaflöde. H14 och H15 kan betalas från samma konto och särredovisas på året.
+- Skydd mot dubbelimport från föregående version och möjlighet att flytta tidigare importerade linsräkningar.
+- Valutasuffix för EUR, USD och GBP med daterad kurs, lokala alternativ och bevarat underlag i månadsposter.
+- Automatisk säkerhetskopia före uppgradering till databasschema 2.
+
 ## 0.1.0-dev
 - Första utvecklingsversionen av KronSynq med svensk månadsbudget, årsvy, avtal, konton, kalkyler och lokal Excel-hantering.
 - Förhandsgranskning, urval, komplettering och ångra vid månadsbyte. Ursprunglig förfallodag återkommer efter korta månader.

@@ -3,3 +3,6 @@ Arbeta på dev. Inga stabila versioner, ändringar på main eller ingrepp i andr
 Belopp är heltal i ören. Håll beräkningarna i Python. Förhandsvisningar ska vara läsande, skrivningar transaktionella. Säkerhetskopiera före migrering. Kör testerna enligt README och dokumentera utfall och avvikelser vid leverans.
 
 Kör python -m tools.make_test_xlsx före unittest discover. Förnya aldrig testdata med en privat fil. Kontrollera både fullständigt testutfall och antal prov. Granska den faktiska avbildens filinnehåll. Håll maskinnamn, lokala driftkommandon och GUI-rapporter utanför Git. Installera endast verifierad dev-revision och lämna första kontot till ägaren.
+
+## Från 0.2.0-dev
+Håll lönekonto, separata reserver och samlat kassaflöde isär. En betald överföring till separat reserv går ut från lönekontot och in på reserven. Själva fakturan minskar reserven och det samlade kassaflödet. Ändra aldrig ett historiskt valutabelopp när en ny kurs hämtas. Ersätt alltid AUTO_FX_FETCHER med en attrapp i prov som anger valutasuffix. Koppla aldrig tester till den installerade databasen. Testa schema 1 till 2 med fiktiva data och kontrollera backup innan driftsättning.

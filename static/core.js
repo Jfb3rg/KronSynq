@@ -128,7 +128,19 @@ function dialog(title, body, buttons = [], opts = {}) {
   for (const b of buttons) {
     foot.append(h("button", {
       class: "btn " + (b.cls || ""), type: b.submit ? "submit" : "button",
-      onclick: async (e) => { e.preventDefault(); try { const r = b.onClick ? await b.onClick(close) : undefined; if (r !== false && !b.keepOpen) close(); } catch (err) { if (!err.status) toast(err.message, true); } },
+      onclick: async (e) => {
+        e.preventDefault();
+        const button=e.currentTarget;
+        button.disabled=true;
+        try {
+          const r = b.onClick ? await b.onClick(close) : undefined;
+          if (r !== false && !b.keepOpen) close();
+        } catch (err) {
+          let alert=$(".dialog-error",d);
+          if(!alert){alert=h("p",{class:"dialog-error neg",role:"alert"});foot.prepend(alert);}
+          alert.textContent=err.message;
+        } finally {button.disabled=false;}
+      },
     }, b.label));
   }
   d.append(h("div", { class: "d-head" }, h("h2", null, title), h("button", { class: "btn ghost icon", "aria-label": "Stäng", onclick: close }, "✕")),

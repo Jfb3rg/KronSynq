@@ -205,3 +205,67 @@ class UiTest(ServerMixin, unittest.TestCase):
         p.get_by_role("button",name="Ångra",exact=True).click()
         expect(p.get_by_text("Ingen budget för januari 2026 ännu")).to_be_visible()
         self.assertEqual(self.errors,[])
+
+    def test_edit_reserves_and_currency(self):
+        import datetime
+        from unittest.mock import patch
+        from app import server, fx_quote
+        p=self.page(1440,900)
+        p.set_default_timeout(6000)
+        self.setup_and_import(p)
+        p.goto(self.base+"/#/manad/2025/1")
+        expect(p.locator("h1.label")).to_have_text("Januari 2025")
+        for field,value in [("Transport","2100"),("Skattereserv","700")]:
+            box=p.get_by_role("textbox",name=field,exact=True)
+            with p.expect_response("**/allocation"):
+                box.fill(value)
+                box.press("Enter")
+            expect(box).to_have_value("2\u00a0100,00" if field=="Transport" else "700,00")
+        expect(p.locator(".hero .t-value").nth(1)).to_have_text("14\u00a0200,00\u00a0kr")
+        fx_quote.clear_cache()
+        with patch.object(server,"AUTO_FX_FETCHER",return_value={
+                "date":datetime.date.today().isoformat(),"rates":{"EUR":11.25,"USD":10.25}}) as fetch:
+            cell=p.get_by_label("Budget Hyra",exact=True)
+            cell.fill("15eur")
+            cell.press("Enter")
+            expect(cell).to_have_value("168,75")
+            p.reload()
+            expect(p.get_by_text("15,00 EUR =",exact=False).first).to_be_visible()
+            p.set_viewport_size({"width":390,"height":780})
+            p.reload()
+            p.get_by_role("button",name="+ Ny post").click()
+            dialog=p.locator("dialog")
+            dialog.get_by_label("Benämning").fill("Provköp")
+            dialog.get_by_label("Budget",exact=True).fill("12,50 USD")
+            expect(dialog.locator(".currency-note").first).to_contain_text("128,13")
+            shot(p,"valuta-390.png")
+            dialog.get_by_role("button",name="Lägg till").click()
+            expect(p.locator(".mlist li").filter(has_text="Provköp")).to_contain_text("128,13")
+            self.assertEqual(fetch.call_count,1)
+        fx_quote.clear_cache()
+        for width in (320,390,768,1440):
+            p.set_viewport_size({"width":width,"height":800})
+            p.reload()
+            card=p.locator(".reserve-card").filter(has_text="Fordonsskatt & linser").first
+            if not card.evaluate("e=>e.open"): card.locator("summary").click()
+            expect(card.get_by_text("Kommande tolv månader",exact=True)).to_be_visible()
+            for theme in ("light","dark"):
+                p.emulate_media(color_scheme=theme)
+                self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,theme))
+                shot(p,f"reserv-{width}-{theme}.png")
+        card.get_by_role("button",name="Ny betalning").click()
+        dialog=p.locator("dialog")
+        dialog.get_by_label("Betalningen gäller").select_option("lenses")
+        dialog.get_by_label("Benämning").fill("Provlinser")
+        dialog.get_by_label("Budget",exact=True).fill("250")
+        dialog.get_by_label("Betald",exact=True).check()
+        dialog.get_by_role("button",name="Lägg till").click()
+        expect(p.get_by_role("button",name="Följ endast budgeten")).to_be_visible()
+        p.get_by_role("button",name="Följ endast budgeten").click()
+        expect(p.get_by_role("button",name="Följ endast budgeten")).to_have_count(0)
+        if not card.evaluate("e=>e.open"): card.locator("summary").click()
+        card.get_by_role("button",name="Stäm av saldo").click()
+        dialog.get_by_label("Avstämt slutsaldo").fill("1250")
+        dialog.get_by_role("button",name="Spara").click()
+        expect(dialog).to_have_count(0)
+        self.assertEqual(self.errors,[])

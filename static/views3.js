@@ -255,7 +255,7 @@ VIEWS.installningar = async (args, tok) => {
   const chk = (k) => h("input", { type: "checkbox", checked: s0[k] === "1" });
   const n = { ha_en: chk("notify_ha_enabled"), ha_url: h("input", { value: s0.notify_ha_url, placeholder: "https://automation.example" }), ha_ent: h("input", { value: s0.notify_ha_entity }),
     tg_en: chk("notify_tg_enabled"), tg_chat: h("input", { value: s0.notify_tg_chat, placeholder: "chat-id" }), days: h("input", { type: "number", min: 0, max: 60, value: s0.notify_days_before }),
-    fx_en: chk("fx_auto_enabled"), fx_url: h("input", { value: s0.fx_auto_url, placeholder: "https://…" }) };
+    fx_input:chk("fx_input_enabled"),fx_en: chk("fx_auto_enabled"), fx_url: h("input", { value: s0.fx_auto_url, placeholder: "https://…" }) };
   const askPw = (title) => new Promise((resolve) => {
     const pw = h("input", { type: "password", autocomplete: "current-password" });
     let done = false;
@@ -294,7 +294,8 @@ VIEWS.installningar = async (args, tok) => {
       h("details", null, h("summary", null, "Nyttolast Home Assistant"), h("pre", { class: "code" }, JSON.stringify(np.home_assistant, null, 2))),
       h("details", null, h("summary", null, "Nyttolast Telegram"), h("pre", { class: "code" }, JSON.stringify(np.telegram, null, 2)))),
     h("section", { class: "card" }, h("h2", null, "Automatisk valutauppdatering"),
-      h("p", { class: "muted small" }, "Avstängd som standard. När den är på hämtas kurser endast när du klickar på \"Hämta automatiskt\" under Abonnemang. Svaret ska vara JSON med rates (SEK per enhet, eller base SEK)."),
-      h("div", { class: "grid2" }, h("label", { class: "check" }, n.fx_en, "Aktivera"), field("Adress (https)", n.fx_url)),
-      h("button", { class: "btn", onclick: async () => { await api("PATCH", "/api/settings", { fx_auto_enabled: n.fx_en.checked, fx_auto_url: n.fx_url.value }); toast("Sparat"); } }, "Spara")));
+      h("label",{class:"check"},n.fx_input,"Hämta kurs när jag skriver exempelvis 15 EUR"),
+      h("p",{class:"muted small"},"Senaste publicerade kurs från Frankfurter för EUR, USD och GBP. Belopp och postnamn stannar här. Avmarkera för att enbart använda lokala kurser."),
+      h("div", { class: "grid2" }, h("label", { class: "check" }, n.fx_en, "Använd egen kurstjänst och aktivera hämtning under Abonnemang"), field("Egen adress (https)", n.fx_url)),
+      h("button", { class: "btn", onclick: async () => { await api("PATCH", "/api/settings", { fx_input_enabled:n.fx_input.checked, fx_auto_enabled: n.fx_en.checked, fx_auto_url: n.fx_url.value }); toast("Sparat"); } }, "Spara")));
 };

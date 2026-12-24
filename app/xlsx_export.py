@@ -72,7 +72,7 @@ def build(conn, year):
         ws = wb[str(m)]
         mo, items = calc.load_month(conn, year, m)
         ws["B2"], ws["B15"], ws["B18"], ws["B19"] = "Bruttolön", "Summa nettoinkomster", "Summa räkningar", "Kvar efter räkningar"
-        ws["B20"], ws["B21"], ws["B22"], ws["B23"] = "Levnadsbudget", "Disponibelt", "Transport", "Skattereserv (fordonsskatt)"
+        ws["B20"], ws["B21"], ws["B22"], ws["B23"] = "Levnadsbudget", "Disponibelt", "Transport", "Skattereserv (fordonsskatt och linser)"
         ws["B24"], ws["B26"], ws["B27"], ws["B29"] = "Extra sparutrymme", "Delsumma fasta + abonnemang", "Delsumma autogiro", "Totalsumma räkningar"
         ws["G1"], ws["K1"], ws["N1"], ws["N19"] = "Fasta räkningar", "Abonnemang", "Skuldsaldon", "Autogiro"
         ws["G33"], ws["K31"], ws["N31"] = "Summa fasta", "Summa abonnemang", "Summa autogiro"
@@ -93,22 +93,32 @@ def build(conn, year):
             _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F")
             _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J")
             _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")))
-            tax_pay, other_pay = 0, 0
+            tax_pay = lenses = 0
+            extra = []
             for i in items:
-                if i["kind"] == "reserve_payment":
-                    acc = accounts.get(i["account_id"]) or {}
-                    if acc.get("purpose") == "tax":
-                        tax_pay += calc.eff(i)
+                acc = accounts.get(i["account_id"]) or {}
+                if i["kind"] == "reserve_payment" and acc.get("purpose")=="tax":
+                    if calc.payment_class(i) == "lenses":
+                        lenses += calc.eff(i)
                     else:
-                        other_pay += calc.eff(i)
-                elif i["kind"] == "card_invoice":
-                    other_pay += calc.eff(i)
+                        tax_pay += calc.eff(i)
+                elif i["kind"] in ("reserve_payment","card_invoice"):
+                    extra.append((i,acc))
             ws["H14"] = kr(tax_pay) if tax_pay else None
-            ws["H15"] = kr(other_pay) if other_pay else None
-            if other_pay:
-                ws["G15"] = "Kreditkortsfaktura" if not any(i["kind"] == "reserve_payment" and
-                                                            (accounts.get(i["account_id"]) or {}).get("purpose") != "tax"
-                                                            for i in items) else "Betalning ur reserv (övrigt)"
+            ws["G15"], ws["H15"] = "Linser ur reserv", kr(lenses) if lenses else None
+            if extra:
+                for col,label in zip("WXYZ",("Övrig betalning","Belopp","Typ","Reservkonto")):
+                    ws[col+"1"] = label
+                for row,(i,acc) in enumerate(extra,2):
+                    ws[f"W{row}"] = i["label"]
+                    ws[f"W{row}"].data_type = "s"
+                    ws[f"X{row}"] = kr(calc.eff(i))
+                    if i["kind"]=="card_invoice":
+                        ws[f"Y{row}"] = "Kreditkortsfaktura"
+                    else:
+                        ws[f"Y{row}"] = "Transport" if acc.get("purpose")=="transport" else "Övrig reserv"
+                        ws[f"Z{row}"] = acc.get("name","Övriga reserver")
+                        ws[f"Z{row}"].data_type = "s"
             tr = tax = other = 0
             for i in items:
                 if i["kind"] == "reserve_alloc":

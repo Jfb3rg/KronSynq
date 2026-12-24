@@ -13,7 +13,7 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import planning, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
+from . import reserves, fx_quote, planning, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
@@ -22,7 +22,7 @@ MAX_UPLOAD = 20 * 1024 * 1024
 IMPORT_TTL = 1800
 _imports = {}
 _imports_lock = threading.Lock()
-AUTO_FX_FETCHER = None  # sätts i tester; annars urllib (endast om användaren aktiverat)
+AUTO_FX_FETCHER = None  # ersätts i tester, vid valutainmatning används fx_input_enabled
 
 
 class ApiError(Exception):
@@ -104,6 +104,7 @@ ITEM_FIELDS = {
     "method": lambda v: v if v in calc.METHODS else (_ for _ in ()).throw(ApiError(400, "Ogiltigt betalningssätt")),
     "note": lambda v: v_str(v, "Anteckning", 1000),
     "recurring": lambda v: 1 if v else 0,
+    "payment_class": lambda v: v if v in ("tax","lenses",None) else (_ for _ in ()).throw(ApiError(400,"Välj skatt eller linser.")),
     "marker": lambda v: v_str(v, "Symbol", 10),
     "account_id": lambda v: v_int(v, "Konto", 1, 10**9, null=True),
     "debt_id": lambda v: v_int(v, "Skuld", 1, 10**9, null=True),
@@ -236,6 +237,16 @@ def month_payload(conn, y, m):
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     for i in items:
         i["eff"] = calc.eff(i)
+        for key in ("budget_fx","actual_fx"):
+            if i[key]:
+                i[key] = json.loads(i[key])
+        i["lens_candidate"] = (i["kind"]=="bill" and (i.get("source_ref") or "").upper().endswith("!H15")
+                               and calc.payment_class(i)=="lenses")
+        if i["kind"]=="reserve_payment":
+            i["payment_class"] = calc.payment_class(i)
+    for a in accounts:
+        if mo and a["kind"]=="reserve":
+            a["overview"] = reserves.overview(conn,a,y,m)
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
             "accounts": accounts, "debts": debts,
             "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
@@ -326,6 +337,7 @@ def delete_month(req, y, m):
     y, m = v_ym(y, m)
     require_password(req, req.json().get("password"))
     with db.tx(req.conn):
+        req.conn.execute("DELETE FROM reserve_checks WHERE year=? AND month=?", (y,m))
         req.conn.execute("DELETE FROM months WHERE year=? AND month=?", (y, m))
         req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key((y,m)),))
         db.audit(req.conn, "month_delete", f"{y}-{m}")
@@ -339,6 +351,85 @@ def _fix_debt_budget(f, current=None):
             (cur.get("amort") is not None or cur.get("interest") is not None):
         f["budget"] = calc.debt_payment_amount(cur.get("amort"), cur.get("interest"))
     return f
+
+
+def item_details(req, fields, old=None):
+    old = old or {}
+    merged = {**old, **fields}
+    if merged.get("kind")=="reserve_payment" and any(
+            k in fields and fields[k]!=old.get(k) for k in ("account_id","budget","actual")):
+        fields["ack"]=0
+    if merged.get("kind") in ("reserve_alloc","reserve_payment"):
+        acc = req.conn.execute("SELECT kind FROM accounts WHERE id=?", (merged.get("account_id"),)).fetchone()
+        if not acc or acc[0]!="reserve":
+            raise ApiError(400, "Välj en reserv som konto.")
+    for key in ("budget","actual"):
+        name = key+"_fx"
+        data = req.json().get(name)
+        if data is None:
+            if key in fields and fields[key] != old.get(key):
+                fields[name] = None
+            continue
+        if not isinstance(data,dict) or data.get("currency") not in fx_quote.CURRENCIES:
+            raise ApiError(400,"Felaktig valuta.")
+        amount = v_int(data.get("amount"),"Belopp",1,10**12)
+        rate = v_int(data.get("rate_micro"),"Kurs",1,10**10)
+        if key not in fields or subs.convert(amount,rate)!=fields[key]:
+            raise ApiError(400,"Beloppet stämmer inte med valutakursen.")
+        fields[name] = json.dumps(dict(amount=amount, currency=data["currency"], rate_micro=rate,
+                date=v_date(data.get("date"),"Kursdatum"), source=v_str(data.get("source"),"Källa",32)))
+
+
+@route("POST", "/api/fx/quote")
+def quote_amount(req):
+    d=req.json()
+    try:
+        return fx_quote.quote(req.conn,d.get("currency"),d.get("amount"),AUTO_FX_FETCHER or _fetch_json)
+    except ValueError as exc:
+        raise ApiError(400,str(exc))
+
+
+@route("POST", r"/api/accounts/(\d+)/check")
+def check_balance(req,aid):
+    d=req.json()
+    y,m=v_ym(d.get("year"),d.get("month"))
+    balance=v_int(d.get("balance"),"Avstämt saldo",null=True)
+    with db.tx(req.conn):
+        if not req.conn.execute("SELECT 1 FROM accounts WHERE id=? AND kind='reserve' AND archived=0",(aid,)).fetchone():
+            raise ApiError(400,"Välj en aktiv reserv.")
+        if not calc.load_month(req.conn,y,m)[0]:
+            raise ApiError(400,"Skapa månaden först.")
+        if balance is None:
+            req.conn.execute("DELETE FROM reserve_checks WHERE account_id=? AND year=? AND month=?",(aid,y,m))
+        else:
+            req.conn.execute("UPDATE accounts SET budget_only=0 WHERE id=?", (aid,))
+            req.conn.execute("INSERT OR REPLACE INTO reserve_checks VALUES(?,?,?,?)",(aid,y,m,balance))
+    return month_payload(req.conn,y,m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/allocation")
+def set_allocation(req,y,m):
+    y,m=v_ym(y,m)
+    d=req.json()
+    aid=v_int(d.get("account_id"),"Konto",1,10**9)
+    value=v_int(d.get("amount"),"Avsättning",0)
+    with db.tx(req.conn):
+        acc=req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve' AND archived=0",(aid,)).fetchone()
+        mo,items=calc.load_month(req.conn,y,m)
+        if not acc or not mo:
+            raise ApiError(400,"Konto eller månad saknas.")
+        rows=[i for i in items if i["kind"]=="reserve_alloc" and i["account_id"]==aid]
+        if len(rows)>1:
+            raise ApiError(409,"Det finns flera avsättningar. Ändra respektive rad.")
+        row=rows[0] if rows else {}
+        if row.get("id")!=d.get("item_id") or row.get("budget")!=d.get("before") or row.get("actual")!=d.get("actual"):
+            raise ApiError(409,"Raden har ändrats. Ladda om månaden.")
+        if row:
+            req.conn.execute("UPDATE items SET budget=?,budget_fx=NULL WHERE id=?",(value,row["id"]))
+        else:
+            req.conn.execute("INSERT INTO items(month_id,kind,label,budget,account_id,series_key) "
+                             "VALUES(?,'reserve_alloc',?,?,?,?)",(mo["id"],acc["name"],value,aid,db.new_series()))
+    return month_payload(req.conn,y,m)
 
 
 @route("POST", "/api/items")
@@ -355,6 +446,7 @@ def add_item(req):
     if f["kind"] in ("reserve_alloc", "reserve_payment") and not f.get("account_id"):
         f["account_id"] = db.reserve_id(req.conn, "tax")
     _fix_debt_budget(f)
+    item_details(req, f)
     with db.tx(req.conn):
         mid, _ = db.get_or_create_month(req.conn, y, m)
         f["month_id"] = mid
@@ -386,6 +478,7 @@ def patch_item(req, iid):
     if "due_date" in f and f["due_date"] != it["due_date"]:
         f["anchor_day"] = None
     _fix_debt_budget(f, it)
+    item_details(req,f,it)
     with db.tx(req.conn):
         req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
     return month_payload(req.conn, it["year"], it["month"])
@@ -446,6 +539,9 @@ def year_drill(req, y):
 # ---------- konton, reserver, skulder ----------
 
 ACCOUNT_FIELDS = {
+    "separate": lambda v: int(bool(v)),
+    "budget_only": lambda v: int(bool(v)),
+    "annual_cost": lambda v: v_int(v,"Årskostnad",0,null=True),
     "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
     "kind": lambda v: v if v in ("bank", "savings", "child_savings", "reserve") else (_ for _ in ()).throw(ApiError(400, "Ogiltig kontotyp")),
     "purpose": lambda v: v if v in ("", "transport", "tax", "other") else (_ for _ in ()).throw(ApiError(400, "Ogiltigt syfte")),
@@ -777,6 +873,7 @@ def _fetch_json(url):
 # ---------- inställningar & aviseringar ----------
 
 SETTING_KEYS = {
+    "fx_input_enabled": lambda v: "1" if v in (True,"1",1) else "0",
     "fx_fallback_EUR": lambda v: str(v_int(int(v), "Reservkurs EUR", 1, 10**10)),
     "fx_fallback_USD": lambda v: str(v_int(int(v), "Reservkurs USD", 1, 10**10)),
     "fx_fallback_GBP": lambda v: str(v_int(int(v), "Reservkurs GBP", 1, 10**10)),
@@ -808,6 +905,8 @@ def patch_settings(req):
     with db.tx(req.conn):
         for k, v in vals.items():
             req.conn.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
+    if any(k.startswith("fx_") for k in vals):
+        fx_quote.clear_cache()
     return get_settings(req)
 
 
@@ -984,7 +1083,10 @@ def import_commit(req):
                            {"duplicate_of": dup["id"]})
         if st["revision"] != import_revision(req.conn, p["year"]):
             raise ApiError(409, "Underlaget ändrades efter förhandsgranskningen. Läs in filen igen.")
-        batch, summary = xlsx_import.commit(req.conn, p, dec, strategies)
+        try:
+            batch, summary = xlsx_import.commit(req.conn, p, dec, strategies)
+        except xlsx_import.ImportFailure as exc:
+            raise ApiError(400,str(exc))
     with _imports_lock:
         _imports.pop(d.get("token"), None)
     return {"batch": batch, "summary": summary}

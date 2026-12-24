@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.1.0-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.2.0-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 ## Kom igång
 
@@ -8,9 +8,20 @@ Välj år och månad. Skapa en tom månad eller importera en XLSX-fil under Impo
 
 Välj nästa månad och granska källmånad, poster, avtal och belopp. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Avtal följer kalendern. Tom månad lägger inte in avtal. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader.
 
-Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer dessa rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. För kreditkort bokförs köp med betalningssätt kreditkort och fakturan som separat kortfaktura.
+Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. För kreditkort bokförs köp med betalningssätt kreditkort och fakturan som separat kortfaktura.
 
 Årsprognosen fyller luckor med senaste tidigare budgetens återkommande poster. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
+
+## Transport och Fordonsskatt & linser
+
+Ändra Transport och Skattereserv i månadens beloppsöversikt. På mobil öppnar du Belopp. Enter eller byte av fält sparar i vald månad. Vid flera rader väljer du vilken du vill ändra. Ett angivet utfall går före budgeten. När en månad kopieras följer budgetbeloppet med, utfall och avbockning nollställs.
+
+Öppna Fordonsskatt & linser under nyckeltalen. Kontot är en separat reserv. Bocka av avsättningen när du överfört pengar. Välj Ny betalning och ange fordonsskatt eller linser när en faktura betalas därifrån. En överföring belastar lönekontot och månadens disponibla belopp. Fakturan minskar reserven och det samlade kassaflödet. Den dras inte en gång till från lönekontot. Transport är som förval öronmärkt på lönekontot. Fler konton skapas som Reserv under Skulder & sparande. Inställningen Separat sparkonto gäller hela kontots historik.
+
+Ange ett ingångssaldo vid månadens början, använd Stäm av saldo för ett känt slutsaldo eller välj Följ endast budgeten. Avstämningen sätter startvärdet för följande månad utan att skapa transaktioner. Bokfört saldo bygger på utfall och avbockade rader. Prognosen räknar även planerade rader. Ange beräknad årskostnad under Ändra konto för ett sparförslag. Endast registrerade betalningar ingår i tolvmånadersprognosen.
+
+### Valuta
+Skriv exempelvis 15eur eller 9,50 GBP i Budget eller Utfall. Vid ett valutasuffix hämtas senast publicerade referenskurser via [Frankfurter](https://frankfurter.dev/v1/) eller en egen aktiverad kurstjänst. Standardanropet hämtar en fast tabell för EUR, USD och GBP utan belopp eller namn. Kurser sparas i minnet i högst 15 minuter. Du kan stänga av hämtningen i Inställningar. Lokal kurs eller manuell reservkurs kan användas vid avbrott. Kontrollera kursdatumet och bekräfta varningen. På månadsposten sparas det omräknade kronbeloppet och kursunderlaget. Bankens slutliga debitering kan anges som utfall. På abonnemang ger suffix ett fast pris i kronor. Välj valuta i listan med ett rent sifferbelopp för avtal i utländsk valuta.
 
 ## Kör lokalt
 
@@ -38,7 +49,7 @@ Actions testar innan avbilden byggs. Utvecklingsbyggen får dev och hela Git-rev
 
 Import sker lokalt med förhandsgranskning. Kontrollera flaggor, år och kolumnmappning. Sammanfoga hoppar över matchande poster. Ersätt används bara när du vill byta ut en månad. Ångra kan stoppas om underlaget ändrats. Makron och externa länkar körs inte. Komplexa formler och avvikande layout kan behöva manuell hantering.
 
-Exporten är en beloppsöversikt med 19 blad. Synliga belopp läses tillbaka. C25 används för övriga avsättningar och Q–U för sparande och låneuppgifter. Rader utöver mallens utrymme summeras. H15 kan samla flera betalningar. Fullständig historik, kontokopplingar, avtal och betalstatus kräver SQLite-kopia. Importerade abonnemang blir månadsposter. Registrera avtal separat om intervall behövs. Aviseringar är lokala förhandsvisningar. Kursuppdatering kräver att användaren aktiverar och anropar en egen HTTPS-källa.
+Exporten är en beloppsöversikt med 19 blad. Synliga belopp läses tillbaka. C25 används för övriga avsättningar och Q–U för sparande och låneuppgifter. Rader utöver mallens utrymme summeras. C22 gäller transport, C23 gemensam avsättning, H14 fordonsskatt och H15 linser när etiketten bekräftar det. W–Z används för andra reservbetalningar och kortfakturor. För äldre H15-rader som importerats som räkning erbjuds flytt i månadsvyn. Fullständig historik, kontokopplingar, avtal och betalstatus kräver SQLite-kopia. Importerade abonnemang blir månadsposter. Registrera avtal separat om intervall behövs. Aviseringar är lokala förhandsvisningar. Manuell uppdatering av kursregistret kräver en egen aktiverad HTTPS-källa.
 
 ## Utveckling och prov
 

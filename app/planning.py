@@ -208,7 +208,7 @@ def undo(conn, dst):
     state = json.loads(stored[0])
     month, rows = calc.load_month(conn, *dst)
     for i in state["rows"]:
-        if i in rows:
+        if any(all(r.get(k)==i.get(k) for k in r) for r in rows):
             conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
     if month and month == state["month"]:
         conn.execute(

@@ -6,6 +6,7 @@ Alla belopp är heltal i ören. Principer:
   aldrig disponibelt en gång till (kostnaden är redan budgeterad via avsättningen / de bokförda köpen).
 """
 import datetime as dt
+import re
 
 from . import money, subs
 from .db import get_or_create_month, reserve_id
@@ -30,6 +31,12 @@ KIND_LABEL = {
     "card_invoice": "Kreditkortsfaktura",
 }
 METHODS = ("autogiro", "e-faktura", "kort", "kreditkort", "swish", "manuell", "övrigt", "")
+
+
+def payment_class(item):
+    if item.get("payment_class"):
+        return item["payment_class"]
+    return "lenses" if re.search(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b", item.get("label",""), re.I) else "tax"
 
 
 def eff(item):
@@ -132,7 +139,7 @@ def summarize(month, items, accounts, weeks=4):
     fx["remaining"] = _formula("Kvar att betala", [
         (i["label"] or KIND_LABEL[i["kind"]], eff(i), "+") for i in unpaid], remaining)
 
-    # Kassaflöde för lönekontot (reserver är öronmärkta delar av kontot).
+    # Samlat kassaflöde räknar externa betalningar en gång.
     cf_in = income_total
     on_credit = [i for i in items if i["kind"] in BILL_KINDS and (i.get("method") or "") == "kreditkort"]
     credit_total = sum(eff(i) for i in on_credit)
@@ -153,6 +160,16 @@ def summarize(month, items, accounts, weeks=4):
     received = sum(eff(i) for i in settled if i["kind"] in INCOME_KINDS)
     spent = sum(eff(i) for i in settled if i["kind"] in OUTFLOW_KINDS and i not in on_credit)
     real = {"in": received, "out": spent, "net": received - spent}
+    def separate_total(rows, kind):
+        return sum(eff(i) for i in rows if i["kind"] == kind and
+                   accounts.get(i.get("account_id"), {}).get("separate"))
+    transfers = separate_total(settled, "reserve_alloc")
+    direct = separate_total(settled, "reserve_payment")
+    real.update(transfers=transfers, direct=direct, payroll_out=spent-direct+transfers,
+                payroll_net=received-spent+direct-transfers)
+    cashflow.update(transfers=separate_total(items,"reserve_alloc"),
+                    direct=separate_total(items,"reserve_payment"))
+    cashflow["payroll_net"] = cashflow["net"] + cashflow["direct"] - cashflow["transfers"]
     fx["real"] = _formula("Faktiskt kassaflöde", [("In", received, "+"), ("Ut", spent, "-")], real["net"])
     budget_bills = sum(i["budget"] for k in BILL_KINDS for i in by.get(k, []))
     actual_items = [i for k in BILL_KINDS for i in by.get(k, []) if i["actual"] is not None]
@@ -192,13 +209,16 @@ def account_ledger(conn, account_id, until=None):
     if not acc:
         return None
     acc = dict(acc)
-    q = ("SELECT mo.year, mo.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack FROM items i "
+    q = ("SELECT mo.year, mo.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid FROM items i "
          "JOIN months mo ON mo.id=i.month_id WHERE i.account_id=? ORDER BY mo.year, mo.month, i.id")
     per = {}
     for r in conn.execute(q, (account_id,)):
         key = (r["year"], r["month"])
         d = per.setdefault(key, {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
         amt = eff(r)
+        if r["kind"] in ("reserve_alloc","reserve_payment") and (r["paid"] or r["actual"] is not None):
+            key2 = "actual_in" if r["kind"]=="reserve_alloc" else "actual_out"
+            d[key2] = d.get(key2,0)+amt
         if r["kind"] in ("reserve_alloc", "savings_transfer"):
             d["added"] += amt
         elif r["kind"] == "reserve_payment":
@@ -206,6 +226,8 @@ def account_ledger(conn, account_id, until=None):
         d["items"].append({"id": r["id"], "kind": r["kind"], "label": r["label"], "amount": amt, "ack": r["ack"]})
     for r in conn.execute("SELECT year, month FROM months"):
         per.setdefault((r["year"], r["month"]), {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
+    checks = {(r[0],r[1]):r[2] for r in conn.execute(
+        "SELECT year,month,balance FROM reserve_checks WHERE account_id=?", (account_id,))}
     keys = sorted(per)
     if until:
         keys = [k for k in keys if _ym(*k) <= _ym(*until)]
@@ -217,15 +239,25 @@ def account_ledger(conn, account_id, until=None):
     moved = 0
     out = []
     primary = conn.execute("SELECT MIN(id) FROM accounts WHERE kind='bank' AND archived=0").fetchone()[0]
+    accounts = accounts_by_id(conn) if account_id == primary else {}
+    actual = bal
     for k in keys:
         d = per[k]
         if account_id == primary:
             month, items = load_month(conn, *k)
-            flow = summarize(month, items, {})["real"]
-            d["added"], d["paid"] = flow["in"], flow["out"]
+            flow = summarize(month, items, accounts)["real"]
+            d["added"], d["paid"] = flow["in"], flow["payroll_out"]
         d["opening"] = bal
         moved += d["added"] - d["paid"]
         bal = None if bal is None else bal + d["added"] - d["paid"]
+        if acc["kind"]=="reserve":
+            d["actual_opening"] = actual
+            actual = None if actual is None else actual + d.get("actual_in",0) - d.get("actual_out",0)
+            d["before_check"] = actual
+            d["check"] = checks.get(k)
+            if k in checks:
+                actual = bal = checks[k]
+            d["actual_closing"] = actual
         d["closing"] = bal
         d["movement_since_start"] = moved
         out.append(d)
@@ -245,9 +277,11 @@ def reserve_warnings(conn, year, month, items):
             continue
         acked = all(x["ack"] for x in row["items"] if x["kind"] == "reserve_payment")
         if row["closing"] is None:
+            if led["account"]["budget_only"]:
+                continue
             warns.append({"type": "reserve_unknown", "account_id": aid, "account": led["account"]["name"],
                           "paid": row["paid"], "acked": acked,
-                          "text": f"Ingångssaldo för {led['account']['name']} är okänt. Ange saldo för att se om reserven räcker."})
+                          "text": f"Hur mycket hade du sparat på {led['account']['name']} vid månadens början? Du kan också följa enbart budgeten."})
         elif row["closing"] < 0:
             warns.append({"type": "reserve_shortage", "account_id": aid, "account": led["account"]["name"],
                           "shortage": -row["closing"], "acked": acked,
@@ -352,14 +386,19 @@ def year_summary(conn, year):
         months.append(row)
     # faktisk skattekostnad = betalningar ur skattereserv (avsättningar är interna överföringar)
     tax_ids = [a["id"] for a in accs.values() if a["kind"] == "reserve" and a["purpose"] == "tax"]
+    lenses_actual = 0
     tax_actual = 0
     tax_paid = 0
     tax_alloc = 0
     if tax_ids:
         ph = ",".join("?" * len(tax_ids))
-        for r in conn.execute(f"SELECT i.kind, i.budget, i.actual, i.paid FROM items i JOIN months mo ON mo.id=i.month_id "
+        for r in conn.execute(f"SELECT i.kind, i.budget, i.actual, i.paid,i.label,i.payment_class FROM items i JOIN months mo ON mo.id=i.month_id "
                               f"WHERE mo.year=? AND i.account_id IN ({ph})", [year] + tax_ids):
             if r["kind"] == "reserve_payment":
+                if payment_class(dict(r))=="lenses":
+                    if r["paid"] or r["actual"] is not None:
+                        lenses_actual += eff(r)
+                    continue
                 tax_paid += eff(r)
                 if r["paid"] or r["actual"] is not None:
                     tax_actual += eff(r)
@@ -379,7 +418,7 @@ def year_summary(conn, year):
         led = account_ledger(conn, a["id"], (year, last or 12))
         balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],
                                      "balance": led["balance"], "movement": led["movement"]})
-    return {"year": year, "months": months, "totals": totals, "tax_actual": tax_actual, "tax_paid": tax_paid, "tax_alloc": tax_alloc,
+    return {"year": year, "months": months, "totals": totals, "lenses_actual":lenses_actual, "tax_actual": tax_actual, "tax_paid": tax_paid, "tax_alloc": tax_alloc,
             "balances": balances}
 
 

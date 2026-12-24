@@ -17,7 +17,8 @@ def backup_dir():
     return d
 
 
-def create_backup(tag=""):
+def create_backup(tag="", path=None):
+    source = path
     ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     name = f"kronsynq-{ts}{('-' + tag) if tag else ''}.sqlite"
     path = os.path.join(backup_dir(), name)
@@ -27,8 +28,9 @@ def create_backup(tag=""):
         path = os.path.join(backup_dir(), name)
         i += 1
     with db.WRITE_LOCK:
-        src = db.connect()
+        src = db.connect(source)
         dst = sqlite3.connect(path)
+        os.chmod(path, 0o600)
         try:
             src.backup(dst)
         finally:
@@ -88,7 +90,7 @@ def restore_from_path(path):
     if err:
         raise ValueError(err)
     with db.WRITE_LOCK:
-        pre = create_backup("fore-aterstallning")
+        pre = create_backup("foreaterstallning")
         src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         dst = db.connect()
         try:

@@ -376,7 +376,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         add_rows("autogiro", autogiro_kind)
 
         def review_kind(it):
-            opts = [{"value": "reserve_payment", "label": "Betalning ur skattereserv"},
+            opts = [{"value": "reserve_payment", "label": "Betalning från Fordonsskatt & linser"},
                     {"value": "bill", "label": "Vanlig räkning"},
                     {"value": "card_invoice", "label": "Kreditkortsfaktura (redan bokförda köp)"},
                     {"value": "ignore", "label": "Importera inte"}]
@@ -384,6 +384,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             row = int(re.sub(r"\D", "", it["ref"]))
             if row == mp["review"]["rows"][0][0] and TAX_RE.search(lab):
                 default, text = "reserve_payment", "Etiketten bekräftar skattebetalning. Förval: betalning ur reserv (belastar inte disponibelt igen)."
+            elif row == 15 and re.search(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b",lab,re.I):
+                default, text = "reserve_payment", "Linser betalas från sparkontot för fordonsskatt och linser."
             elif "ur reserv" in lab:
                 default, text = "reserve_payment", "Etiketten anger betalning ur reserv."
             elif "kreditkort" in lab:
@@ -396,6 +398,21 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                               f"({money.fmt(it['amount'])}): {text}", opts, default)
             return default
         add_rows("review", review_kind)
+        if extended and text_of(book.cell(sname,"W",1))=="Övrig betalning":
+            for col in "WXYZ":
+                take(col,1)
+            for row in sorted(r for c,r in sheets[sname]["cells"] if c==24 and r>=2):
+                label=text_of(take("W",row))
+                amount,err=amount_of(take("X",row))
+                typ=text_of(take("Y",row))
+                name=text_of(take("Z",row))
+                if err or amount is None or typ not in ("Kreditkortsfaktura","Transport","Övrig reserv"):
+                    flag("text_amount",sname,f"X{row}","Kontrollera extra betalning. Belopp eller typ saknas. Raden hoppas över.")
+                    continue
+                kind="card_invoice" if typ=="Kreditkortsfaktura" else "reserve_payment"
+                items.append(dict(label=label or typ,amount=amount,group="review",ref=f"X{row}",
+                                  marker="",info="",empty=False,kind=kind,reserve_name=name,
+                                  purpose="transport" if typ=="Transport" else "other"))
 
         debts = []
         spec = mp["debts"]
@@ -633,10 +650,16 @@ def commit(conn, preview, decisions=None, strategies=None):
         existing_keys = {(r["kind"], _norm(r["label"])) for r in conn.execute(
             "SELECT kind, label FROM items WHERE month_id=?", (mid,))}
 
+        existing_cells={r[0] for r in conn.execute(
+            "SELECT source_ref FROM items WHERE month_id=? AND source_ref!=''", (mid,))}
+        existing_targets={r[0] for r in conn.execute(
+            "SELECT account_id FROM items WHERE month_id=? AND kind='reserve_alloc'",(mid,))}
+
         def insert(kind, label, amount, sref, marker="", note="", pay_day=None, account=None, recurring=1,
                    category="", details=None):
             key = (kind, _norm(label))
-            if key in existing_keys:
+            if (key in existing_keys or f"{m['sheet']}!{sref}" in existing_cells
+                    or (kind=="reserve_alloc" and account in existing_targets)):
                 summary["ignored"] += 1
                 return
             # Jämför med rader som fanns före importen. Två olika celler kan ha samma namn.
@@ -662,6 +685,16 @@ def commit(conn, preview, decisions=None, strategies=None):
 
         for kind, it in _resolve_items(m, decisions):
             acc = tx_ if kind == "reserve_payment" else None
+            if kind=="reserve_payment" and "purpose" in it:
+                row=conn.execute("SELECT id FROM accounts WHERE kind='reserve' AND purpose=? AND name=? AND archived=0",
+                                 (it["purpose"],it["reserve_name"])).fetchone()
+                acc=row[0] if row else reserve_id(conn,it["purpose"])
+                if not row and it["reserve_name"] and it["purpose"]=="other":
+                    acc=conn.execute("INSERT INTO accounts(name,kind,purpose) VALUES(?,'reserve','other')",
+                                     (it["reserve_name"][:80],)).lastrowid
+                    snapshot.setdefault("new_reserves",[]).append(acc)
+                if not acc:
+                    raise ImportFailure("Skapa motsvarande reservkonto innan importen.")
             if kind=="reserve_alloc":
                 acc=reserve_id(conn,"other")
                 if not acc:
@@ -675,7 +708,7 @@ def commit(conn, preview, decisions=None, strategies=None):
         if m["fields"]["transport"]:
             insert("reserve_alloc", "Transport", m["fields"]["transport"], m["field_refs"]["transport"], account=tr)
         if m["fields"]["tax"]:
-            insert("reserve_alloc", "Skattereserv (fordonsskatt)", m["fields"]["tax"], m["field_refs"]["tax"], account=tx_)
+            insert("reserve_alloc", "Fordonsskatt & linser", m["fields"]["tax"], m["field_refs"]["tax"], account=tx_)
         for f in preview["flags"]:
             if f["type"] == "outside_sum" and f["sheet"] == m["sheet"]:
                 ch = decisions.get(f["id"])
@@ -749,11 +782,16 @@ def undo(conn, batch):
         raise ImportFailure("Året har ändrats efter importen. Ångra stoppades för att skydda senare ändringar.")
     if snap.get("deleted_items") and snap.get("replace_state") != item_state(conn, b["year"]):
         raise ImportFailure("Poster har ändrats efter ersättningen. Ångra stoppades för att undvika dubbletter.")
+    if conn.execute("SELECT 1 FROM reserve_checks c JOIN months m ON c.year=m.year AND c.month=m.month "
+                    "WHERE m.import_batch=?", (batch,)).fetchone():
+        raise ImportFailure("Importen innehåller avstämda månader. Ångra stoppades för att bevara saldona.")
     for old in snap["items"]:
         row = conn.execute("SELECT * FROM items WHERE id=? AND import_batch=?", (old["id"], batch)).fetchone()
-        if row and dict(row)==old:
+        if row and all(row[k]==old.get(k) for k in row.keys()):
             conn.execute("DELETE FROM items WHERE id=?", (old["id"],))
     conn.execute("UPDATE items SET import_batch=NULL WHERE import_batch=?", (batch,))
+    for aid in snap.get("new_reserves",[]):
+        conn.execute("DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE account_id=accounts.id)",(aid,))
     if snap.get("created_reserve"):
         conn.execute("DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE account_id=accounts.id)",
                      (snap["created_reserve"],))

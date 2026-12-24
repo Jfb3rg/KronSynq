@@ -12,10 +12,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: |
@@ -33,7 +33,7 @@ jobs:
     env:
       IMAGE: ghcr.io/jfb3rg/kronsynq
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Bygg och kontrollera avbilden
@@ -56,7 +56,7 @@ jobs:
           docker image inspect "$IMAGE@$digest" --format '{{.Id}}' > image-id.txt
           echo "$digest" > digest.txt
           docker save "$IMAGE:$GITHUB_SHA" | gzip > kronsynq.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: kronsynq-dev
           path: |

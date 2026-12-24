@@ -294,3 +294,20 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 @media(max-height:460px){
  dialog .d-head,dialog .d-foot{padding:4px 12px}
 }
+.reserves{display:grid;gap:6px;margin:10px 0 16px}
+.reserve-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:4px 14px}
+.reserve-card summary{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:14px}
+.reserve-card summary strong{margin-right:auto}
+.reserve-card summary span{color:var(--text-2);font-weight:500;font-variant-numeric:tabular-nums}
+.reserve-settings{border-top:1px solid var(--border);padding:8px 0;display:grid;gap:6px}
+.currency-note{font-size:12px;line-height:1.4;overflow-wrap:anywhere;white-space:normal;color:var(--text-2);max-width:28em}
+.currency-note.neg{color:var(--bad)}
+.currency-note:not(:empty){padding:6px 0}
+.items .currency-note{max-width:120px}
+.dialog-error{width:100%;margin:0}
+#main .overview-grid{margin-bottom:8px}
+.reserves{grid-template-columns:minmax(0,1fr)}
+.reserve-card{min-width:0;overflow-wrap:anywhere}
+.reserve-card summary{min-width:0}
+.reserve-card .tablewrap{max-width:100%}
+.reserve-card th:first-child,.reserve-card td:first-child{position:sticky;left:0;background:var(--surface)}

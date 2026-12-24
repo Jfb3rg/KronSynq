@@ -5,7 +5,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 APP_ID = "kronsynq"
 WRITE_LOCK = threading.RLock()
 
@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS import_batches(
 CREATE TABLE IF NOT EXISTS supplementary_sheets(
   id INTEGER PRIMARY KEY, import_batch INTEGER REFERENCES import_batches(id) ON DELETE CASCADE,
   name TEXT NOT NULL, cells TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reserve_checks(
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  year INTEGER NOT NULL, month INTEGER NOT NULL, balance INTEGER NOT NULL,
+  PRIMARY KEY(account_id,year,month));
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, detail TEXT);
 """
@@ -95,6 +99,7 @@ DEFAULT_SETTINGS = {
     "fx_fallback_EUR": "11500000",
     "fx_fallback_USD": "10500000",
     "fx_fallback_GBP": "13500000",
+    "fx_input_enabled": "1",
     "fx_auto_enabled": "0",
     "fx_auto_url": "",
     "weeks_per_month": "4",
@@ -127,16 +132,32 @@ def init_db(path=None):
         conn = connect(path)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
+            has_meta = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
+            version = int(dict(conn.execute("SELECT key,value FROM meta WHERE key='schema_version'")).get("schema_version","0")) if has_meta else 0
+            if version > SCHEMA_VERSION:
+                raise ValueError("Databasen kräver en nyare version av KronSynq.")
+            if version == 1:
+                from .backup import create_backup
+                create_backup("foreschema2", path=path)
             conn.executescript(SCHEMA)
             with tx(conn):
                 conn.execute("INSERT OR IGNORE INTO meta VALUES('app', ?)", (APP_ID,))
-                conn.execute("INSERT OR IGNORE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
+                if version < 2:
+                    conn.execute("ALTER TABLE accounts ADD COLUMN separate INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("ALTER TABLE accounts ADD COLUMN budget_only INTEGER NOT NULL DEFAULT 0")
+                    conn.execute("ALTER TABLE accounts ADD COLUMN annual_cost INTEGER")
+                    conn.execute("ALTER TABLE items ADD COLUMN budget_fx TEXT")
+                    conn.execute("ALTER TABLE items ADD COLUMN actual_fx TEXT")
+                    conn.execute("ALTER TABLE items ADD COLUMN payment_class TEXT")
+                    conn.execute("UPDATE accounts SET separate=1 WHERE kind='reserve' AND purpose='tax'")
+                    conn.execute("UPDATE accounts SET name='Fordonsskatt & linser' WHERE kind='reserve' AND purpose='tax' AND name='Fordonsskatt'")
+                    conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
                 for k, v in DEFAULT_SETTINGS.items():
                     conn.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
                 if not conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
                     conn.execute("INSERT INTO accounts(name, kind) VALUES('Lönekonto','bank')")
                     conn.execute("INSERT INTO accounts(name, kind, purpose) VALUES('Transportreserv','reserve','transport')")
-                    conn.execute("INSERT INTO accounts(name, kind, purpose) VALUES('Fordonsskatt','reserve','tax')")
+                    conn.execute("INSERT INTO accounts(name, kind, purpose, separate) VALUES('Fordonsskatt & linser','reserve','tax',1)")
         finally:
             conn.close()
 
