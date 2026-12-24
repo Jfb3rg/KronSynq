@@ -1,7 +1,11 @@
 # KronSynq 0.3.4-dev
 
 ## Kalenderår och reserver
-Lokalt godkänd inför Actions med 384 prov i fyra grupper (16, 143, 81 och 144). Isolerat Docker-prov och byte från 0.3.3-dev godkända med fiktiva data. Inga manuella korrigeringar av ekonomi. Claude Code arbetade med Excel och granskade även årsskifte och arkivering. Kontrollera kalenderår i båda reservvyerna, synlig version, historik och avtal med uppehåll. Tidigare importer och redan skapade månadsposter ändras inte vid uppgradering.
+[GitHub Actions 51657029067](https://github.com/Jfb3rg/KronSynq/actions/runs/51657029067) godkände samtliga 384 prov för `731e511fb81e414eae1c46140b23aeedbc974abe`. Samma antal godkända lokalt (16, 143, 81 och 144). Claude Code bidrog med rättningar och tester för Excel samt granskning av årsskiftet och arkivering.
+
+Utvecklingsversion installerad och verifierad 2026-12-24. GHCR-taggarna dev och revisionen pekade på `ghcr.io/jfb3rg/kronsynq@sha256:f0df1013f2948ec014a5f5dea1aa723f43c681182ee56f6df2295b14db86ed98`. Anonym hämtning och alla 29 programfiler kontrollerade på Debian. Isolerad nyinstallation och byte från 0.3.3-dev godkända med fiktiva uppgifter. Validerad säkerhetskopia före byte. Samma filer på Unraid. Hälsa, revision, databas, rättigheter och oförändrade ekonomiposter kontrollerade. Inloggningens versionsnummer och levererade skript och stilmallar verifierade i Chromium vid 320, 390, 768 och 1 440 pixlar. Inloggade webbläsarprov använder bara fiktiva uppgifter på Debian.
+
+Vid användarprov, ladda om äldre flikar och kontrollera att 0.3.4-dev visas. Kontrollera kalenderår i båda reservvyerna samt månadshistorik för abonnemang med uppehåll. Befintliga importer, planerade rader och betalmarkeringar ändras inte vid uppgradering. Invänta godkännande före eventuell stabil version.
 
 # KronSynq 0.3.3-dev
 
