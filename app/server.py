@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.6-dev"
+VERSION = "0.3.7-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -231,6 +231,23 @@ def months_list(req):
     return {"months": out}
 
 
+def investment_labels():
+    """Lokala namn från äldre Excel-blad utan fält för kontotyp."""
+    try:
+        with open(os.path.join(db.data_dir(), "isk-namn.txt"), encoding="utf-8") as source:
+            return {planning.contract_name(line) for line in source if line.strip()}
+    except (OSError, UnicodeError):
+        return set()
+
+
+def is_investment(row, accounts, labels):
+    if row["kind"] != "savings_transfer":
+        return False
+    if row["account_id"] is not None:
+        return any(a["id"] == row["account_id"] and a["purpose"] == "isk" for a in accounts)
+    return planning.contract_name(row["label"]) in labels
+
+
 def month_payload(conn, y, m):
     mo, items, s = calc.month_summary(conn, y, m)
     states, revision = planning.month_progress(conn, y, m, mo, items)
@@ -247,6 +264,7 @@ def month_payload(conn, y, m):
     exists = {(r[0], r[1]) for r in conn.execute("SELECT year, month FROM months")}
     latest_before = conn.execute("SELECT year, month FROM months WHERE year*12+month-1 < ? "
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
+    labels = investment_labels()
     restart = restart_candidates(conn, y, m, mo, items)
     for i in items:
         # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
@@ -254,6 +272,7 @@ def month_payload(conn, y, m):
         i["eff"] = calc.eff(i)
         i["idle_subscription"] = calc.idle_subscription(i)
         i["debit_status"] = calc.debit_status(i, mo)
+        i["investment"] = is_investment(i, accounts, labels)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
         for key in ("budget_fx","actual_fx"):
@@ -413,14 +432,19 @@ def create_savings_for_item(req, fields, year, month, old=None):
     opening = ACCOUNT_FIELDS["opening"](data.get("opening"))
     owner = ACCOUNT_FIELDS["owner"](data.get("owner", ""))
     kind = data.get("kind", "savings")
-    if kind not in ("savings", "child_savings"):
-        raise ApiError(400, "Välj sparkonto eller barnsparande.")
+    if kind not in ("savings", "child_savings", "isk"):
+        raise ApiError(400, "Välj sparkonto, barnsparande eller ISK.")
+    purpose = ""
+    if kind == "isk":
+        if opening is not None:
+            raise ApiError(400, "Registrera marknadsvärde med datum för ISK.")
+        kind, purpose = "savings", "isk"
     for row in req.conn.execute("SELECT name,owner FROM accounts WHERE kind IN ('savings','child_savings') AND archived=0"):
         if (row["name"].casefold(), (row["owner"] or "").casefold()) == (name.casefold(), owner.casefold()):
             raise ApiError(409, "Sparkontot finns redan. Välj kontot i listan eller ange en annan ägare.")
     fields["account_id"] = req.conn.execute(
-        "INSERT INTO accounts(name,kind,owner,opening,opening_year,opening_month) VALUES(?,?,?,?,?,?)",
-        (name, kind, owner, opening, year, month)).lastrowid
+        "INSERT INTO accounts(name,kind,owner,opening,opening_year,opening_month,purpose) VALUES(?,?,?,?,?,?,?)",
+        (name, kind, owner, opening, year, month, purpose)).lastrowid
 
 
 def item_details(req, fields, old=None):
@@ -667,7 +691,7 @@ def year_drill(req, y):
 # ---------- konton, reserver, skulder ----------
 
 def reserve_purpose(value):
-    if value in ("", "transport", "tax", "other"):
+    if value in ("", "transport", "tax", "other", "isk"):
         return value
     if isinstance(value, str) and value.startswith("other:"):
         label = v_str(value[6:], "Eget syfte", 60)
@@ -729,7 +753,10 @@ def accounts(req):
             continue
         led = calc.account_ledger(req.conn, a["id"], calendar_year=year)
         rows = led["rows"]
-        out.append({**dict(a), "archived": calc.archived_in_year(req.conn, a, year),
+        valuations = {date: amount for date, amount in req.conn.execute(
+            "SELECT valued_on,amount FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ? ORDER BY valued_on",
+            (a["id"], f"{year:04d}-01-01", f"{year:04d}-12-31"))} if a["purpose"] == "isk" else {}
+        out.append({**dict(a), "valuations": valuations, "archived": calc.archived_in_year(req.conn, a, year),
                     "simple_transport": calc.simple_transport(req.conn, a, until),
                     "balance": led["balance"], "actual_balance": led["actual_balance"],
                     "actual_as_of": led["actual_as_of"], "year_opening": rows[0]["actual_opening"],
@@ -748,11 +775,49 @@ def accounts(req):
                       "actual_as_of": led["actual_as_of"], "ledger": [r for r in led["rows"] if r["year"] == year]})
     # Sparflöden är egna månadsrader. Även sparande utan känt kontosaldo ska synas.
     savings = []
+    labels = investment_labels()
     for row in calc.drill(req.conn, year, "savings_part"):
         savings.append(dict(id=row["id"], month=row["month"], label=row["label"], account_id=row["account_id"],
+                            investment=is_investment(row, out, labels),
                             budget=row["budget"], actual=row["actual"], debit_status=calc.debit_status(row, row),
                             booked=calc.eff(row) if calc.booked(row, row) else None))
     return {"accounts": out, "debts": debts, "year": year, "savings": savings}
+
+
+def validate_investment(fields, previous=None):
+    account = {**dict(previous or {}), **fields}
+    if previous and (previous["purpose"] == "isk") != (account["purpose"] == "isk"):
+        raise ApiError(400, "Skapa ett separat ISK så att tidigare saldon bevaras.")
+    if account.get("purpose") == "isk" and (account.get("kind") != "savings" or account.get("opening") is not None):
+        raise ApiError(400, "ISK använder ett daterat marknadsvärde i stället för ingångssaldo.")
+
+
+@route("POST", r"/api/accounts/(\d+)/valuation")
+def save_valuation(req, aid):
+    data = req.json()
+    date = v_date(data.get("date"), "Värdedatum", null=False)
+    remove = data.get("remove") is True
+    amount = None if remove else v_int(data.get("amount"), "Marknadsvärde", 0)
+    if date > calc.iso_today():
+        raise ApiError(400, "Välj ett värdedatum som inte ligger i framtiden.")
+    with db.tx(req.conn):
+        account = req.conn.execute("SELECT * FROM accounts WHERE id=? AND purpose='isk' AND kind='savings'", (aid,)).fetchone()
+        if not account or account["archived"]:
+            raise ApiError(400, "Välj ett aktivt ISK.")
+        start = calc.opening_period(req.conn, "accounts", account)
+        if start and tuple(map(int, date[:7].split("-"))) < start:
+            raise ApiError(400, "Datumet ligger före kontots startmånad.")
+        old = req.conn.execute("SELECT amount FROM investment_values WHERE account_id=? AND valued_on=?", (aid, date)).fetchone()
+        if data.get("before") != (old[0] if old else None):
+            raise ApiError(409, "Det finns redan ett annat värde för dagen. Ladda om och kontrollera beloppet.")
+        if remove:
+            if not old:
+                raise ApiError(409, "Inget värde finns för det datumet.")
+            req.conn.execute("DELETE FROM investment_values WHERE account_id=? AND valued_on=?", (aid, date))
+        else:
+            req.conn.execute("INSERT OR REPLACE INTO investment_values(account_id,valued_on,amount) VALUES(?,?,?)",
+                             (aid, date, amount))
+    return {"ok": True}
 
 
 @route("POST", "/api/accounts")
@@ -760,6 +825,7 @@ def add_account(req):
     f = clean(ACCOUNT_FIELDS, req.json())
     if not f.get("name") or not f.get("kind"):
         raise ApiError(400, "Namn och typ krävs")
+    validate_investment(f)
     validate_opening(f)
     with db.tx(req.conn):
         req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
@@ -775,6 +841,7 @@ def patch_account(req, aid):
         old = req.conn.execute("SELECT * FROM accounts WHERE id=?", (int(aid),)).fetchone()
         if not old:
             raise ApiError(404, "Kontot eller skulden finns inte")
+        validate_investment(f, old)
         validate_opening(f, old, debt=False)
         if "archived" in f:
             archive_period(req, "accounts", aid, f["archived"])
@@ -788,7 +855,7 @@ def delete_account(req, aid):
         used = req.conn.execute("SELECT COUNT(*) FROM items WHERE account_id=?", (int(aid),)).fetchone()[0]
         saved = req.conn.execute("SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
                                  "SELECT 1 FROM accounts WHERE id=? AND opening IS NOT NULL", (int(aid), int(aid))).fetchone()
-        if used or saved:
+        if used or saved or req.conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
             archive_period(req, "accounts", aid, True)
             req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
         else:

@@ -45,3 +45,8 @@ Stäm av sparrader mot både plan, bokföring och räkningar. Testa två konton,
 Autogiro beräknas vid läsning. Skriv inte om paid eller actual för att aktivera gamla importer. Prova dagens datum, kommande dragningar, nollutfall, årsskifte, manuell betalmarkering, ångra import och avsaknad av en månad i prognosen. Kontrollera budget, betalfilter, kassaflöde, sparrader utan konto och kontosaldo separat. Stäm av årsvyn och dess underlag mot månadsvyn.
 
 Prova Nytt sparkonto direkt på en sparrad, även när inga aktiva sparkonton finns. Kontrollera att inaktuell revision och felaktigt radinnehåll inte lämnar ett tomt konto. En koppling i vald månad får inte ändra andra befintliga månader. Prova även Excel med så många rader att summering krävs.
+
+## Kontroller från 0.3.7-dev
+Ett ISK lagras som savings med purpose isk. investment_values innehåller daterade avläsningar. Håll marknadsvärde och insättningar åtskilda i månadsflöde, årsvy, bokfört saldo, sparmål och Excel. Prova okänt värde, noll, två avläsningar i samma månad, en senare insättning, rättning, arkivering och ångra import. Kontrollera att en januarivärdering inte påverkar december.
+
+Lokala namnregler i isk-namn.txt får bara ge förval på okopplade sparrader. Använd enbart fiktiva namn i tester. Verkliga namnregler ska aldrig finnas i Git eller i avbilden.

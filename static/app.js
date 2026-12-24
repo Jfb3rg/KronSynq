@@ -19,7 +19,7 @@ const KINDS = {
   reserve_payment: "Betalning ur reserv", card_invoice: "Kreditkortsfaktura",
 };
 const METHOD_LABEL = { "": "—", autogiro: "Autogiro", "e-faktura": "E-faktura", kort: "Kort", kreditkort: "Kreditkort", swish: "Swish", manuell: "Manuell", "övrigt": "Övrigt" };
-const ACC_KIND = { bank: "Bankkonto", savings: "Sparkonto", child_savings: "Barnsparande", reserve: "Reserv" };
+const ACC_KIND = { isk:"ISK / fonder", bank: "Bankkonto", savings: "Sparkonto", child_savings: "Barnsparande", reserve: "Reserv" };
 const ST = { year: null, month: null, mode: "budget", data: null };
 
 /* ---------- inloggning ---------- */
@@ -461,7 +461,7 @@ function monthlyRestart(d,it) {
 
 function savingsTarget(d,it) {
   const account=d.accounts.find(a=>a.id===it.account_id);
-  const title=account?accountName(account,d.accounts):"Välj sparkonto";
+  const title=account?accountName(account,d.accounts):it.investment?"ISK / fonder":"Välj sparkonto";
   return h("button",{class:"amount-link small savings-target",type:"button",
     "aria-label":"Välj sparkonto för "+it.label,
     onclick:ev=>{ev.stopPropagation();itemDialog(d,it);}},title);
@@ -582,7 +582,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     note: h("textarea", { maxlength: 1000 }, it.note || ""),
     recurring: h("input", { type: "checkbox", checked: !!it.recurring }),
     marker: h("input", { value: it.marker || "", maxlength: 10 }),
-    account_id: select([["", "—"], ...d.accounts.map(a => [a.id, a.simple_transport ? "Transport (månadsbudget)" : `${accountName(a,d.accounts)} (${ACC_KIND[a.kind]})`])], it.account_id ?? ""),
+    account_id: select([["", "—"], ...d.accounts.map(a => [a.id, a.simple_transport ? "Transport (månadsbudget)" : `${accountName(a,d.accounts)} (${ACC_KIND[a.purpose==="isk"?"isk":a.kind]})`])], it.account_id ?? ""),
     debt_id: select([["", "—"], ...d.debts.map((x) => [x.id, x.name])], it.debt_id ?? ""),
     amort: amountInput(it.amort),
     interest: amountInput(it.interest),
@@ -595,7 +595,8 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const autoNote=h("p",{class:"small muted"},"Autogiro räknas automatiskt från förfallodagen eller månadens början om datum saknas. Ingen bankkontroll görs. Utfall ersätter budgeten, även vid 0 kr.");
   const newName=h("input",{maxlength:80});
   const owner=h("input",{maxlength:60});
-  const newKind=select([["savings","Sparkonto"],["child_savings","Barnsparande"]],"savings");
+  const newKind=select([["savings","Sparkonto"],["child_savings","Barnsparande"],["isk","ISK / fonder"]],it.investment?"isk":"savings");
+  if(it.investment) newName.value=it.label.slice(0,80);
   const opening=amountInput(null,{placeholder:"Okänt"});
   let creating=false;
   const create=h("button",{type:"button",class:"btn",onclick:()=>{
@@ -603,9 +604,11 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     sync();
     if(creating) newName.focus();
   }},"+ Nytt sparkonto");
+  const openingField=field("Saldo före överföringar i "+period([d.year,d.month])+" (valfritt)",opening);
+  const fundHint=h("p",{class:"muted small"},"På ISK är överföringen en insättning. Registrera marknadsvärdet separat under Skulder & sparande.");
   const newFields=h("div",{class:"grid2 new-savings"},
     field("Namn på nytt sparkonto",newName),field("Kontotyp",newKind),field("Ägare (valfritt)",owner),
-    field("Saldo före överföringar i "+period([d.year,d.month])+" (valfritt)",opening),
+    openingField,fundHint,
     h("p",{class:"small muted"},"Kontot skapas när du sparar raden. Kopplingen gäller den här månaden och följer med vid kopiering."));
   const classification=select([["tax","Fordonsskatt"],["lenses","Linser"]],it.payment_class||"tax");
   const wrapClass=field("Betalningen gäller",classification);
@@ -623,9 +626,11 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     create.hidden=!saving;
     create.textContent=creating?"Välj befintligt konto":"+ Nytt sparkonto";
     newFields.hidden=!saving || !creating;
+    openingField.hidden=newKind.value==="isk";
+    fundHint.hidden=!openingField.hidden;
     wrapAcc.classList.toggle("hidden", (saving && creating) || !["reserve_alloc","reserve_payment","savings_transfer"].includes(k));
     const isReserve=["reserve_payment","reserve_alloc"].includes(k);
-    wrapAcc.firstChild.textContent=k==="savings_transfer"?"Till sparkonto":"Konto / reserv";
+    wrapAcc.firstChild.textContent=k==="savings_transfer"?(it.investment?"Till ISK":"Till sparkonto"):"Konto / reserv";
     f.account_id.options[0].textContent=k==="savings_transfer"?"Inget konto valt":"—";
     if(k==="savings_transfer" && d.accounts.some(a=>a.id===+f.account_id.value && a.kind==="reserve"))
       f.account_id.value="";
@@ -663,6 +668,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   };
   f.account_id.addEventListener("change",sync);
   f.method.addEventListener("change",sync);
+  newKind.addEventListener("change",sync);
   f.kind.addEventListener("change", ()=>{f.recurring.checked=!(["reserve_payment","card_invoice"].includes(f.kind.value));sync();}); f.amort.addEventListener("input", sync); f.interest.addEventListener("input", sync);
   sync();
   const body = h("div", null,
@@ -684,7 +690,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     };
     if (k==="savings_transfer" && creating) {
       if(!newName.value.trim()) throw new Error("Ange ett namn på sparkontot.");
-      p.new_savings={name:newName.value.trim(),owner:owner.value.trim(),kind:newKind.value,opening:readAmount(opening)};
+      p.new_savings={name:newName.value.trim(),owner:owner.value.trim(),kind:newKind.value,opening:newKind.value==="isk"?null:readAmount(opening)};
     }
     if (k === "debt_payment") {
       p.debt_id = f.debt_id.value ? Number(f.debt_id.value) : null;

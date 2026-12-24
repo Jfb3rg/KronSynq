@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS accounts(
   opening_year INTEGER, opening_month INTEGER,
   goal INTEGER, goal_date TEXT, note TEXT DEFAULT '', archived INTEGER DEFAULT 0);
 
+CREATE TABLE IF NOT EXISTS investment_values(
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  valued_on TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>=0),
+  PRIMARY KEY(account_id,valued_on));
+
 CREATE TABLE IF NOT EXISTS debts(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'loan' CHECK(kind IN ('loan','credit','internal')),

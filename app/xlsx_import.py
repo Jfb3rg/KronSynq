@@ -769,7 +769,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     it["kind"]="savings_transfer"
                     if info_of("sav_name", r) or info_of("sav_id", r):
                         kind = info_of("sav_kind", r)
-                        it["account_ref"] = _account_ref("bank" if kind == "bank" else "savings",
+                        it["account_ref"] = _account_ref(kind if kind in ("bank", "isk") else "savings",
                                                          info_of("sav_name", r), info_of("sav_id", r), kind)
                 elif typed and group == "autogiro" and text_of(take("Q", r)) == "Autogiro":
                     it["kind"] = "autogiro"
@@ -1347,11 +1347,12 @@ def _link_plan(conn, preview):
         ask(k, "loan_link", f"Lånet '{loan_name(k)}' {why}.{pos} Välj vilket lån uppgifterna gäller.", options, target)
 
     accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY id")]
-    for cls in ("bank", "savings", "other", "transport", "tax"):
+    for cls in ("bank", "savings", "isk", "other", "transport", "tax"):
         if cls == "bank":
             rows = [a for a in accounts if a["kind"] == "bank"]
-        elif cls == "savings":
-            rows = [a for a in accounts if a["kind"] in ("savings", "child_savings")]
+        elif cls in ("savings", "isk"):
+            rows = [a for a in accounts if a["kind"] in ("savings", "child_savings")
+                    and (a["purpose"] == "isk") == (cls == "isk")]
         else:
             rows = [a for a in accounts if a["kind"] == "reserve" and
                     (a["purpose"] if a["purpose"] in ("transport", "tax") else "other") == cls]
@@ -1387,7 +1388,7 @@ def _link_plan(conn, preview):
                 text = "Raden saknar reservkonto i filen."
                 if len(active) > 1:
                     text += f" Det finns flera reserver av typen {RESERVE_TYPES.get(cls, 'sparkonto')}."
-            if cls in ("savings", "bank"):
+            if cls in ("savings", "bank", "isk"):
                 options.append(("none", "Importera utan konto"))
             elif plan[k]["target"] == "none":
                 plan[k]["target"] = None
@@ -1411,7 +1412,7 @@ def _link_plan(conn, preview):
             elif sure:
                 continue
             options = new + choices(rows, "account", account_name(k), account_text)
-            if cls in ("savings", "bank"):
+            if cls in ("savings", "bank", "isk"):
                 options.append(("none", "Importera utan konto"))
             ask(k, "account_link", f"Kontot '{account_name(k)}' {why}. Välj vilket konto uppgifterna gäller.", options, target)
     return plan
@@ -1685,6 +1686,8 @@ def commit(conn, preview, decisions=None, strategies=None):
                 kind = "reserve"
                 if purpose == "bank":
                     kind, purpose = "bank", ""
+                elif purpose == "isk":
+                    kind = "savings"
                 elif purpose == "savings":
                     purpose = ""
                     kind = "child_savings" if link.get("kind") == "child_savings" else "savings"
@@ -1905,6 +1908,8 @@ def undo(conn, batch):
     rows = {r["id"]: r for r in snap.get("account_rows", [])}
     for aid in snap.get("new_reserves",[]):
         now = conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
+        if conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
+            continue
         if now and aid in rows and (dict(now) != rows[aid] or conn.execute(
                 "SELECT 1 FROM reserve_checks WHERE account_id=?", (aid,)).fetchone()):
             continue  # kontot har fått egna uppgifter efter importen

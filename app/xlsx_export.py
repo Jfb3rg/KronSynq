@@ -114,8 +114,9 @@ def _future_account(conn, account, year):
     if account["opening_year"] or account["opening"] is not None:
         return False  # visible_in_year har redan prövat startmånaden
     first = conn.execute("SELECT MIN(year) FROM (SELECT m.year FROM items i JOIN months m ON m.id=i.month_id "
-                         "WHERE i.account_id=? UNION ALL SELECT year FROM reserve_checks WHERE account_id=?)",
-                         (account["id"], account["id"])).fetchone()[0]
+                         "WHERE i.account_id=? UNION ALL SELECT year FROM reserve_checks WHERE account_id=? "
+                         "UNION ALL SELECT CAST(substr(valued_on,1,4) AS INTEGER) FROM investment_values WHERE account_id=?)",
+                         (account["id"], account["id"], account["id"])).fetchone()[0]
     return first is not None and first > year
 
 
@@ -180,7 +181,7 @@ def build_with_warnings(conn, year):
                 if i["kind"] == "debt_payment" and i["debt_id"]:
                     return {"pay_debt": f"L{i['debt_id']}"}
                 if i["kind"] == "savings_transfer" and acc:
-                    return {"sav_name": acc["name"], "sav_kind": acc["kind"], "sav_id": f"K{acc['id']}"}
+                    return {"sav_name": acc["name"], "sav_kind": "isk" if acc["purpose"] == "isk" else acc["kind"], "sav_id": f"K{acc['id']}"}
                 return {}
 
             def ent(kinds):
@@ -294,6 +295,7 @@ def build_with_warnings(conn, year):
     sp = wb["Spar1"]
     sp["B1"], sp["C1"], sp["D1"] = "Konto", "Typ", "Saldo enligt plan"
     sp["E1"] = "Bokfört saldo"
+    sp["F1"] = "Värdedatum för ISK"
     r = 2
     for a in accounts.values():
         if (a["kind"] == "bank" or not calc.visible_in_year(conn, a, year) or _future_account(conn, a, year)
@@ -302,7 +304,10 @@ def build_with_warnings(conn, year):
         led = calc.account_ledger(conn, a["id"], (year, 12))
         _text(sp, f"B{r}", a["name"], bad)
         kinds = {"savings": "Sparkonto", "child_savings": "Barnsparande", "reserve": "Reserv"}
-        sp.cell(row=r, column=3, value=kinds.get(a["kind"], a["kind"]))
+        investment = a["purpose"] == "isk"
+        sp.cell(row=r, column=3, value="ISK / fonder" if investment else kinds.get(a["kind"], a["kind"]))
+        if investment and led["actual_as_of"]:
+            sp.cell(row=r, column=6, value=led["actual_as_of"])
         sp.cell(row=r, column=5, value=kr(led["actual_balance"]) if led["actual_balance"] is not None else "okänt")
         sp.cell(row=r, column=4, value=kr(led["balance"]) if led["balance"] is not None else "okänt")
         r += 1

@@ -1,4 +1,9 @@
 # Ändringslogg
+## 0.3.7-dev
+- Skulder & sparande skiljer på överföringar och marknadsvärde. ISK och fonder visar senast registrerade värde med datum. Tidigare månader påverkas inte av senare värderingar.
+- Ett ISK kan skapas från en sparrad eller kontolistan. Avläsningar kan rättas och tas bort. Ett saknat värde visas som okänt.
+- Spar1 visar värdedatum. Kopplade ISK får egen typ i månadsbladens export. Lokala namnregler kan identifiera ISK-rader i äldre filer utan att ändra importerade uppgifter.
+
 ## 0.3.6-dev
 - Autogiro räknas utan avbockning, även i befintliga importer och på sparrader. Datum styr när det räknas med. Utfall och tidigare betalmarkeringar har företräde. Kommande dragningar visas separat.
 - Skulder & sparande visar alla sparrader för vald månad, även utan mottagarkonto. Plan, bokfört belopp och kontosaldo visas var för sig.

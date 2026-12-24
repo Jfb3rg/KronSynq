@@ -1,3 +1,10 @@
+# KronSynq 0.3.7-dev
+
+## ISK och marknadsvärden
+404 lokalt godkända prov (20, 144, 82 och 158). Claude Code granskade bland annat värdedatum, arkivering, borttagning och Excel-export. Nyinstallation och direkt uppgradering från 0.3.5-dev provade med fiktiva uppgifter. Mellanbygget 0.3.6-dev godkändes i [GitHub Actions 51663741244](https://github.com/Jfb3rg/KronSynq/actions/runs/51663741244) med 399 prov. Funktionerna ingår i 0.3.7-dev.
+
+Kontrollera att sparraderna i Skulder & sparande visar insättningar skilt från marknadsvärde. Ett oavläst fondvärde ska vara okänt. Namnregler hör hemma i den privata datakatalogen. Den separata tabellen investment_values skapas vid uppstart. Befintliga belopp och kontokopplingar ska vara oförändrade efter bytet.
+
 # KronSynq 0.3.6-dev
 
 ## Autogiro och sparande

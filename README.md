@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.6-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.7-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -45,6 +45,12 @@ Autogiro räknas automatiskt från förfallodagen. Saknas datum räknas beloppet
 **Planerat sparande** summerar sparradernas budget. **Bokfört sparande** tar med angivna utfall, avbockade överföringar och automatiskt medräknade autogiron. Utfall gäller före budget, även vid 0 kr. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
 
 Under **Skulder & sparande** finns en månadsväljare med alla sparrader, även utan kontokoppling. Välj **Välj sparkonto → Nytt sparkonto** här eller i **Månad → Sparande**. Ange eventuellt saldo före månadens överföringar. Kontot och kopplingen skapas tillsammans när du sparar raden. Nästa månadskopiering tar med kopplingen. Redan skapade månader lämnas orörda. En okopplad rad ingår i månadens sparande utan att ändra något saldo. För kontotypen Reserv kan du välja **Eget syfte** och skriva vad pengarna ska användas till.
+
+### ISK och fonder
+
+Under **Skulder & sparande** visas insättningar för vald månad och året. Kontots marknadsvärde kommer från en separat avläsning. Välj **ISK / fonder** när du skapar ett nytt konto. Använd **Marknadsvärde** för att spara hela värdet med datum. Du kan välja ett tidigare datum för att rätta eller ta bort en avläsning. Kontot visar det senast avlästa värdet med datum, eller okänt tills en avläsning finns. Insättningar läggs aldrig till det avlästa värdet. Ingen värdering eller fondkurs hämtas från banken.
+
+Om en äldre arbetsbok saknar kontotyper kan servern läsa en valfri lokal textfil `isk-namn.txt` i datakatalogen. Ange ett helt namn på en sparrad per rad i UTF-8. Matchningen bortser från stora och små bokstäver samt extra blanksteg. Det ger en etikett och ett förval för okopplade sparrader. Inga konton skapas och inga belopp flyttas. En uttrycklig kontokoppling har företräde. Filen behöver förvaras privat och säkerhetskopieras separat. Värdehistoriken ingår i SQLite-kopian. En Excel-export visar senaste avläsning och datum på Spar1. Återimport av månadsblad återskapar inte värdehistoriken.
 
 ## Abonnemang och prenumerationer
 

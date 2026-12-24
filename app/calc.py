@@ -334,6 +334,15 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         "SELECT year,month,balance FROM reserve_checks WHERE account_id=? AND (year,month)<=(?,?)",
         (account_id, *limit))}
     keys.update(checks)
+    investment = acc["kind"] == "savings" and acc["purpose"] == "isk"
+    values = {}
+    if investment:
+        for date, amount in conn.execute(
+                "SELECT valued_on, amount FROM investment_values WHERE account_id=? AND valued_on<=? ORDER BY valued_on",
+                (account_id, f"{limit[0]:04d}-{limit[1]:02d}-31")):
+            values[tuple(map(int, date[:7].split("-")))] = (date, amount)
+        keys.update(values)
+    last_value_date = None
     start = opening_period(conn, "accounts", acc)
     if start and start <= limit:
         keys.add(start)
@@ -389,7 +398,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         moved += d["planned_net"]
         if bal is not None:
             bal += d["planned_net"]
-        if actual is not None:
+        if not investment and actual is not None:
             actual += d["actual_net"]
         d["before_check"] = actual
         if k in checks:
@@ -397,11 +406,18 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
             moved = 0
         if has_bookings or k in checks:
             as_of = k
+        if investment:
+            # Insättningar är kassaflöden. De bestämmer aldrig fondens värde.
+            actual = d["actual_opening"]
+            bal = None
+            if k in values:
+                last_value_date, actual = values[k]
+            d["value_date"] = last_value_date
         d.update(actual_closing=actual, closing=bal, movement_since_start=moved)
         if calendar_year is None or k[0] == calendar_year:
             out.append(d)
     return {"account": acc, "rows": out, "balance": bal, "movement": moved, "actual_balance": actual,
-            "actual_as_of": "%04d-%02d" % as_of if as_of else None}
+            "actual_as_of": last_value_date if investment else ("%04d-%02d" % as_of if as_of else None)}
 
 
 def reserve_warnings(conn, year, month, items):
@@ -569,6 +585,10 @@ def visible_in_year(conn, row, year, *, debt=False):
     """Arkivering gäller från valt år. Äldre data behåller sina saldon."""
     start = opening_period(conn, "debts" if debt else "accounts", row)
     if not archived_in_year(conn, row, year, debt=debt) and (not start or start[0] <= year):
+        return True
+    if not debt and row["purpose"] == "isk" and conn.execute(
+            "SELECT 1 FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ?",
+            (row["id"], f"{year:04d}-01-01", f"{year:04d}-12-31")).fetchone():
         return True
     # Äldre arkiv saknar arkiveringsår. Bevara år med underlag, även före första saldo.
     column = "debt_id" if debt else "account_id"
