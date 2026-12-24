@@ -80,7 +80,7 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def preview(conn, src, dst, mode="full", selected=None, once=False):
+def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False):
     if mode not in ("full", "recurring", "select", "empty"):
         raise ValueError("Ogiltigt val")
     target, existing = calc.load_month(conn, *dst)
@@ -93,11 +93,25 @@ def preview(conn, src, dst, mode="full", selected=None, once=False):
     if source and not target and mode != "select":
         fields = {k: source[k] for k in ("gross", "living_budget", "note")}
     rows, conflicts, notes, choices = [], [], [], []
-    if target:
-        notes.append(
-            "Befintliga poster, bruttolön, levnadsbudget och månadsanteckning behålls."
-        )
+    can_fill = bool(source and target and mode != "select" and not existing
+                    and not target["gross"] and not target["living_budget"]
+                    and (source["gross"] or source["living_budget"]))
+    if fill_empty and not can_fill:
+        raise ValueError("Månaden är inte längre tom. Granska den på nytt.")
+    if fill_empty:
+        fields = {"gross": source["gross"], "living_budget": source["living_budget"]}
+        notes.append("Månadens anteckning behålls. Bruttolön och levnadsbudget hämtas från källan.")
+    elif target:
+        notes.append("Befintliga poster, bruttolön, levnadsbudget och månadsanteckning behålls.")
     contracts = [] if not source else list(charges(conn, dst, existing))
+    # Direktinmatning och importerad C22 kan ha olika namn och serienycklar.
+    transport = {a["id"] for a in calc.accounts_by_id(conn).values()
+                 if a["kind"] == "reserve" and a["purpose"] == "transport"}
+    filled = {i["account_id"] for i in existing if i["kind"] == "reserve_alloc"}
+    legacy_zero = False
+    if target and target["import_batch"] and mode != "select" and not fill_empty:
+        batch = conn.execute("SELECT summary FROM import_batches WHERE id=?", (target["import_batch"],)).fetchone()
+        legacy_zero = bool(batch and not json.loads(batch[0] or "{}").get("transport_zero_preserved"))
     keys = {i["series_key"] for i in existing}
     names = {signature(i) for i in existing + contracts}
     for i in items:
@@ -120,6 +134,13 @@ def preview(conn, src, dst, mode="full", selected=None, once=False):
         elif not i["recurring"] and not (once and mode == "full"):
             notes.append(f"{i['label']} är en engångspost och ingår inte.")
             continue
+        if i["kind"] == "reserve_alloc" and i["account_id"] in transport:
+            # Äldre Excel-import sparade ingen rad för noll. Välj poster kan fylla en lucka.
+            if legacy_zero and i["account_id"] not in filled:
+                notes.append("Den äldre importen kan ha haft 0 kr för Transport. Använd Välj poster om du vill kopiera beloppet.")
+            if i["account_id"] in filled or legacy_zero:
+                conflicts.append(i["label"])
+                continue
         row = {k: i[k] for k in calc.COPY_FIELDS}
         row["series_key"] = i["series_key"] or f"rad-{i['id']}"
         if (
@@ -153,6 +174,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False):
         conflicts=conflicts,
         notes=notes,
         choices=choices,
+        can_fill=can_fill,
         created=not target,
     )
     data["revision"] = digest([data, target, existing])
@@ -187,11 +209,16 @@ def apply(conn, plan):
             "UPDATE months SET gross=:gross,living_budget=:living_budget,note=:note WHERE id=:id",
             dict(plan["fields"], id=mid),
         )
+    filled = not created and bool(plan["fields"])
+    if filled:
+        conn.execute("UPDATE months SET gross=?, living_budget=? WHERE id=?",
+                     (plan["fields"]["gross"], plan["fields"]["living_budget"], mid))
     ids = {insert(conn, mid, r) for r in plan["rows"]}
-    if created or ids:
+    if created or ids or filled:
         month, rows = calc.load_month(conn, *dst)
         state = dict(
-            month=month if created else None, rows=[i for i in rows if i["id"] in ids]
+            month=month if created else None, filled=plan["fields"] if filled else None,
+            rows=[i for i in rows if i["id"] in ids]
         )
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES(?,?)",
@@ -205,11 +232,17 @@ def undo(conn, dst):
     stored = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
     if not stored:
         raise ValueError("Ingen kopiering att ångra")
+    if conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=?", dst).fetchone():
+        raise ValueError("Månaden har ett avstämt saldo. Ta bort avstämningen innan du ångrar kopieringen.")
     state = json.loads(stored[0])
     month, rows = calc.load_month(conn, *dst)
     for i in state["rows"]:
         if any(all(r.get(k)==i.get(k) for k in r) for r in rows):
             conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
+    if month and state.get("filled"):
+        for field in ("gross", "living_budget"):
+            if month[field] == state["filled"][field]:
+                conn.execute(f"UPDATE months SET {field}=0 WHERE id=?", (month["id"],))
     if month and month == state["month"]:
         conn.execute(
             "DELETE FROM months WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=?)",

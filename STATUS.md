@@ -1,4 +1,7 @@
-# KronSynq 0.2.0-dev
+# KronSynq 0.2.1-dev
+
+## Inför 0.2.1-dev den 24 december 2026
+De nio avvikelserna i granskningen har fått rättningar och tester. Claude Code skrev sex transporttester samt importändringar och 34 importprov. En ny oberoende granskning gav tre ytterligare fall. Tom C22 hålls skild från noll genom export och återimport, äldre export med kortfaktura och saknade betalsätt ger varning, och möjliga dubbletter av manuella inkomst- och betalningsposter får en konfliktfråga. Tidigare importerade månader skrivs inte om automatiskt. Databasschemat förblir 2. Alla 200 lokala tester godkända. Docker-byte från 0.2.0-dev med fiktiv databas godkänt.
 
 ## Utveckling 2026-12-24
 Samlat konto för fordonsskatt och linser, redigerbara avsättningar, avstämning, reservprognos och valutainmatning. Claude Opus skrev kursmodulen och 14 tester samt granskade integrationen. Sammanfogning av äldre import och uppdelning av betalningar i Excel har särskilda prov. Kursuppslag vid uttryckligt valutasuffix är på som förval och kan stängas av. Samtliga 147 lokala prov godkända. Docker-byte från 0.1.0-dev testat med fiktiv databas och automatisk kopia.
@@ -17,5 +20,4 @@ Alla fyra underlag och GUI-rapporter granskade. 8313 är bas med 45 godkända ur
 Koden i 4bad661 granskades tillsammans med Claude Code. Samtliga 147 befintliga tester godkändes. Extra prov med fiktiva data visade avvikelser vid komplettering av avsättningar, återimport av kortköp, ändrad Excel-layout, sammanfogning, tomma blad, ångra efter avstämning, bokföring av kalkyl, kreditkortsfakturor och filtrering. Rapport och reproducerbara prov finns utanför Git under granskning-4bad661 i den lokala GUI-katalogen. Inga rättningar eller driftändringar har genomförts i denna granskning.
 
 ## Nästa steg
-Prioritera testfall för dubbelräkning, överhoppade rader, tomma månadsblad och saldon innan nya funktioner införs. Förenkla månadsvyn så att avsättning och saldo är lätta att skilja åt.
-Prova ändring av Transport och Skattereserv, betalning från sparkonto, eventuell flytt av äldre linsräkningar och valutainmatning på fysisk mobil. Kursuppslag har provats med simulerade svar. Ingen verklig kurstjänst eller avisering anropades under testerna. Se README för avgränsningar. Listning i Unraid Apps återstår. Invänta användarprov och godkännande före sammanslagning till main och stabil publicering.
+Prova Transport, kortinbetalning som vanlig räkning och månadsbyte på fysisk mobil. Kontrollera äldre importer och tidigare registrerade dubbletter manuellt. Undvik att ersätta befintliga månader med Excel för att uppdatera programmet. Vid osäker mappning ska förhandsgranskningen kontrolleras. Se även README. Ingen stabil publicering eller sammanslagning till main före användarens godkännande. Listning i Unraid Apps återstår.

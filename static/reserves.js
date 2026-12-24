@@ -11,6 +11,7 @@ function allocationControl(d,purpose,title) {
   }},fmt(d.summary.allocs[purpose])+" · Fördela");
   const a=accounts[0], row=rows[0];
   const input=amountInput(row?.budget??0,{"aria-label":title,"data-fk":purpose});
+  if(a.simple_transport) input.title="Ange 0 om bränslet redan ingår i en räkning.";
   input.addEventListener("keydown",e=>{
     if(e.key==="Escape") input.value=fmtIn(row?.budget??0);
     if(e.key==="Enter") input.blur();
@@ -18,7 +19,7 @@ function allocationControl(d,purpose,title) {
   input.addEventListener("change",async()=>{
     try {
       const amount=readAmount(input,{allowEmpty:false});
-      if(amount===(row?.budget??0)) return;
+      if(amount===row?.budget) return;
       if(amount<0) throw new Error("Avsättningen får inte vara negativ.");
       input.disabled=true;
       const r=await api("POST","/api/month/"+d.year+"/"+d.month+"/allocation",
@@ -36,7 +37,11 @@ function allocationControl(d,purpose,title) {
       if(!e.status) toast(e.message,true);
     } finally { input.disabled=false; }
   });
-  return h("div",null,input,row?.actual!=null?h("small",null,"Utfall styr · "+fmt(row.actual)):null);
+  const details = a.simple_transport && row ? h("button",{
+    class:"btn ghost", "aria-label":"Detaljer för Transport", onclick:()=>itemDialog(d,row)
+  },"⋯") : null;
+  return h("div",null,details?h("div",{class:"transport-input"},input,details):input,
+    row?.actual!=null?h("small",null,"Utfall styr · "+fmt(row.actual)):null);
 }
 
 function reservePanel(d) {

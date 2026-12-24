@@ -86,8 +86,22 @@ function bookCalc(c) {
     h("div", { class: "grid2" }, field("År", y), field("Månad", m), field("Bokför som", kind), field("Benämning", label))), [
     { label: "Avbryt" },
     { label: "Bokför", cls: "primary", onClick: async () => {
-      await api("POST", `/api/calcs/${c.id}/book`, { year: Number(y.value), month: Number(m.value), kind: kind.value, label: label.value, expected_total: c.preview.total });
-      toast("Bokförd"); gotoMonth(Number(y.value), Number(m.value));
+      const path = `/api/calcs/${c.id}/book`;
+      const data = {year:Number(y.value), month:Number(m.value), kind:kind.value,
+        label:label.value, expected_total:c.preview.total};
+      const month = await api("GET",`/api/month/${data.year}/${data.month}`);
+      const rows = month.items.filter(i=>i.series_key==="calc-"+c.id)
+        .map(({id,label,budget,actual,paid})=>({id,label,budget,actual,paid})).sort((a,b)=>a.id-b.id);
+      if(rows.length) {
+        const existing=rows.map(r=>r.label+" ("+fmt(r.actual??r.budget)+")").join(", ");
+        const confirmed=await confirmDialog("Kalkylen finns redan",
+          period([data.year,data.month])+" innehåller redan "+existing+
+          ". Vill du lägga till ytterligare "+fmt(data.expected_total)+"?", "Lägg till en gång till");
+        if(!confirmed) return false;
+        data.confirmed_rows=rows;
+      }
+      await api("POST",path,data);
+      toast("Bokförd"); gotoMonth(data.year, data.month);
     } }]);
 }
 
@@ -95,6 +109,8 @@ function bookCalc(c) {
 const FLAG_TITLE = {loan_split:"Lånebetalningens fördelning",
   review: "Granska H14:H15 (skatt/reserv)", outside_sum: "Belopp utanför summor", year_single_month: "Årsformler som bara refererar en månad",
   formula_no_cache: "Formler utan sparat resultat", empty_value: "Tomma värden", autogiro_savings: "Sparande i autogiro", moved_row: "Flyttade rader",
+  layout: "Osäker radplacering – måste väljas", extra_row: "Belopp utan säker summa – måste väljas", merge_conflict: "Sammanfoga: osäkra poster – måste väljas",
+  empty_month: "Tomma månadsblad", label_check: "Oväntad etikett", method_check: "Betalsätt att kontrollera",
   text_amount: "Text i beloppsceller", no_label: "Belopp utan etikett", debt_incomplete: "Ofullständiga skuldrader",
 };
 const IMP = { preview: null, decisions: {}, strategies: {} };
@@ -124,7 +140,7 @@ VIEWS.import = async (args, tok) => {
       h("p", { class: "muted small" }, "Filen läses bara i minnet och ändras aldrig. Makron körs inte och externa länkar följs inte. Du ser allt innan något sparas; importen sker i en transaktion och kan ångras."),
       h("div", { class: "row" }, field("Välj Excel-fil (.xlsx)", file), field("År för månadsbladen 1–12", year), h("button", { class: "btn primary", onclick: doPreview }, "Förhandsgranska")),
       h("details", null, h("summary", null, "Kolumnmappning (valfritt)"),
-        h("p", { class: "muted small" }, "Standard: brutto C2, inkomster B/C/D 4–14, fasta G/H 2–13 och 16–32, granskning H14:H15, abonnemang K/L 2–30, skuldsaldon N/O 2–15, autogiro N/O 20–30, levnad C20, transport C22, skattereserv C23. Ange avvikelser som JSON, t.ex. för flyttade rader."),
+        h("p", { class: "muted small" }, "Standard: brutto C2, inkomster B/C/D 4–14, fasta G/H 2–13 och 16–32, granskning H14:H15, abonnemang K/L 2–30, skuldsaldon N/O 2–15, autogiro N/O 20–30, levnad C20, transport C22, skattereserv C23. Flyttade rader hittas via summarader och etiketter. Ange avvikelser som JSON om placeringen är osäker. Rader du anger själv används alltid."),
         field("Mappning i JSON-format", mapping))),
     result,
     h("section", { class: "card" }, h("h2", null, "Exportera"),
@@ -135,7 +151,8 @@ VIEWS.import = async (args, tok) => {
         h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Fil"), h("th", null, "År"), h("th", null, "Tid"), h("th", null, "Resultat"), h("th", null, "Underlag"), h("th"))),
         h("tbody", null, hist.imports.map((b) => h("tr", { class: b.undone ? "paid" : null },
           h("td", null, b.id), h("td", null, b.filename, h("div", { class: "muted small" }, b.file_sha256.slice(0, 12) + "…")), h("td", null, b.year), h("td", null, b.created),
-          h("td", { class: "small" }, b.undone ? "ångrad" : `${b.summary.items || 0} poster, ${b.summary.months_created || 0} nya månader${(b.summary.months_skipped || []).length ? `, ${b.summary.months_skipped.length} överhoppade` : ""}`),
+          h("td", { class: "small" }, b.undone ? "ångrad" : `${b.summary.items || 0} poster, ${b.summary.months_created || 0} nya månader${(b.summary.months_skipped || []).length ? `, ${b.summary.months_skipped.length} överhoppade` : ""}${(b.summary.months_empty || []).length ? `, ${b.summary.months_empty.length} tomma blad` : ""}`,
+            (b.summary.skipped_items || []).length ? h("button", { class: "btn ghost small", onclick: () => skippedDialog(b.summary) }, `${b.summary.skipped_items.length} rader lades inte till`) : null),
           h("td", null, b.sheets.map((sn) => h("button", { class: "btn ghost small", onclick: () => sheetDialog(b.id, sn, b.year) }, sn))),
           h("td", { class: "r" }, b.undone ? null : h("button", { class: "btn", onclick: async () => {
             if (!(await confirmDialog("Ångra import", "Oförändrade importerade poster tas bort. Senare ändrade poster behålls. Vid konflikt avbryts ångringen.", "Ångra import", true))) return;
@@ -146,12 +163,14 @@ VIEWS.import = async (args, tok) => {
 function renderImportPreview(box) {
   const p = IMP.preview;
   const groups = {};
-  for (const f of p.flags) (groups[f.type] ||= []).push(f);
+  const merging = (month) => IMP.strategies[month] === "merge";
+  for (const f of p.flags) if (f.type !== "merge_conflict" || merging(f.data.month)) (groups[f.type] ||= []).push(f);
+  const mergePlans = (p.merge_plan || []).filter((x) => merging(x.month));
   const flagCards = Object.entries(groups).map(([type, fl]) => {
     const opts = fl[0].options;
     const bulk = opts.length ? select([["", "Sätt alla till…"], ...opts.map((o) => [o.value, o.label])], "", { "aria-label": "Sätt alla" }) : null;
-    if (bulk) bulk.addEventListener("change", () => { if (!bulk.value) return; for (const f of fl) IMP.decisions[f.id] = bulk.value; renderImportPreview(box); });
-    return h("details", { class: "card", open: ["review", "outside_sum", "year_single_month", "moved_row"].includes(type) || null },
+    if (bulk) bulk.addEventListener("change", () => { if (!bulk.value) return; for (const f of fl) if (f.options.some((o) => o.value === bulk.value)) IMP.decisions[f.id] = bulk.value; renderImportPreview(box); });
+    return h("details", { class: "card", open: ["review", "outside_sum", "year_single_month", "moved_row", "layout", "extra_row", "merge_conflict", "label_check", "method_check"].includes(type) || null },
       h("summary", null, h("strong", null, `${FLAG_TITLE[type] || type} (${fl.length})`)),
       bulk ? h("div", { class: "row" }, bulk) : null,
       h("table", { class: "flagtable" }, h("tbody", null, fl.map((f) => h("tr", null, h("td", { class: "small" }, f.text),
@@ -166,11 +185,15 @@ function renderImportPreview(box) {
         ...[["Månader", p.counts.months], ["Poster", p.counts.items], ["Flaggor", p.counts.flags], ["Omappade celler", p.counts.unmapped], ["Kompletterande blad", p.counts.supplementary]]
           .map(([k, v]) => h("div", null, h("div", { class: "k" }, k), h("div", { class: "v" }, v)))),
       p.existing_months.length ? h("div", null, h("h3", null, `Månader som redan finns för ${p.year}`),
-        h("p", { class: "muted small" }, "Hoppa över bevarar historiken. Sammanfoga lägger bara till poster som saknas. Ersätt tar bort månadens poster (återställs vid ångra)."),
-        h("div", { class: "grid2" }, p.existing_months.map((em) => { const sel = select([["skip", "Hoppa över"], ["merge", "Sammanfoga"], ["replace", "Ersätt"]], IMP.strategies[em.month]); sel.addEventListener("change", () => { IMP.strategies[em.month] = sel.value; }); return field(`${cap(monthName(em.month))} (${em.items} poster)`, sel); }))) : null),
+        h("p", { class: "muted small" }, "Hoppa över bevarar historiken. Sammanfoga lägger bara till poster som saknas och frågar vid osäkerhet. Ersätt tar bort månadens poster (återställs vid ångra)."),
+        h("div", { class: "grid2" }, p.existing_months.map((em) => { const sel = select([["skip", "Hoppa över"], ["merge", "Sammanfoga"], ["replace", "Ersätt"]], IMP.strategies[em.month]); sel.addEventListener("change", () => { IMP.strategies[em.month] = sel.value; renderImportPreview(box); }); return field(`${cap(monthName(em.month))} (${em.items} poster)`, sel); })),
+        mergePlans.map((x) => { const n = (st) => x.rows.filter((r) => r.status === st).length;
+          return h("details", null, h("summary", null, `Sammanfoga ${monthName(x.month)}: ${n("new")} nya, ${n("same")} finns redan, ${n("conflict")} att välja`),
+            h("table", { class: "small" }, h("tbody", null, x.rows.map((r) => h("tr", null, h("td", { class: "muted" }, r.ref), h("td", null, r.label), h("td", { class: "r" }, amtSpan(r.amount)),
+              h("td", null, r.status === "new" ? "läggs till" : r.reason)))))); })) : null),
     h("h2", null, "Flaggor – välj hantering"), ...flagCards,
     h("section", { class: "card" }, h("h2", null, "Äldre kalkyl och förslag sida vid sida"), compareBox),
-    h("section", { class: "card" }, h("h2", null, "Poster per månad"), p.months.map((m) => h("details", null,
+    h("section", { class: "card" }, h("h2", null, "Poster per månad"), p.months.map((m) => m.empty ? h("p", { class: "muted small" }, `Blad ${m.sheet}: inga angivna belopp.`) : h("details", null,
       h("summary", null, `Blad ${m.sheet}: ${m.items.length} poster, brutto ${fmt(m.fields.gross)}, levnad ${fmt(m.fields.living)}, transport ${fmt(m.fields.transport)}, skattereserv ${fmt(m.fields.tax)}`),
       h("table", { class: "small" }, h("tbody", null, m.items.map((i) => h("tr", null, h("td", { class: "muted" }, i.ref), h("td", null, i.label), h("td", null, KINDS[i.kind] || i.kind), h("td", null, i.marker), h("td", { class: "r" }, amtSpan(i.amount)))),
         m.debts.map((x) => h("tr", null, h("td", { class: "muted" }, x.ref), h("td", null, x.label), h("td", null, "Skuldsaldo"), h("td"), h("td", { class: "r" }, amtSpan(x.balance))))))))),
@@ -187,13 +210,14 @@ async function refreshCompare() {
   const p = IMP.preview, box = $("#imp-compare");
   if (!p || !box) return;
   const r = await api("POST", "/api/import/compare", { token: p.token, decisions: IMP.decisions });
+  const empty = new Set(p.months.filter((m) => m.empty).map((m) => m.month));
   box.replaceChildren(h("div", { class: "tablewrap" }, h("table", { class: "side-by-side small" },
     h("thead", null, h("tr", null, h("th", null, "Blad"), h("th", null, "Cell"), h("th", null, "Kontrollvärde"), h("th", { class: "r" }, "Äldre kalkyl"), h("th", { class: "r" }, "Förslag"), h("th", { class: "r" }, "Skillnad"), h("th", null, "Kommentar"))),
-    h("tbody", null, r.months.flatMap((m) => m.comparison.filter((c) => c.diff || c.ref === "C21" || c.error).map((c) => h("tr", null,
+    h("tbody", null, r.months.filter((m) => !empty.has(m.month)).flatMap((m) => m.comparison.filter((c) => c.diff || c.metric === "disposable" || c.error).map((c) => h("tr", null,
       h("td", null, m.month), h("td", null, c.ref, c.computed ? h("span", { class: "badge", title: "Formel utan sparat resultat – säkert beräknad" }, "beräknad") : null), h("td", null, c.label),
       h("td", { class: "r" }, c.legacy === null ? "—" : amtSpan(c.legacy)), h("td", { class: "r" }, c.proposal === null ? "—" : amtSpan(c.proposal)),
       h("td", { class: "r diff" }, c.diff ? amtSpan(c.diff, { plus: true }) : "0"), h("td", { class: "small muted" }, c.error || c.note))))))),
-  h("p", { class: "muted small" }, "Visar disponibelt (C21) för varje månad samt alla avvikelser. C26 och C27 är delsummor och läses aldrig som utgifter."));
+  h("p", { class: "muted small" }, "Visar disponibelt för varje månad samt alla avvikelser. C26 och C27 är delsummor och läses aldrig som utgifter."));
 }
 
 async function commitImport() {
@@ -204,7 +228,15 @@ async function commitImport() {
     IMP.preview = null;
     ST.year = p.year;
     route();
+    if ((r.summary.skipped_items || []).length) skippedDialog(r.summary);
   } catch (e) { toast(e.message, true); }
+}
+
+function skippedDialog(summary) {
+  dialog("Rader som inte lades till", h("div", null, h("p", { class: "muted small" }, "Appens version behölls för dessa rader."),
+    h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, summary.skipped_items.map((x) => h("tr", null,
+      h("td", null, cap(monthName(x.month))), h("td", { class: "muted" }, x.ref), h("td", null, x.label), h("td", { class: "r" }, amtSpan(x.amount)), h("td", null, x.reason))))))),
+  [{ label: "Stäng", cls: "primary" }], { noFocus: true });
 }
 
 async function sheetDialog(batch, name, year) {

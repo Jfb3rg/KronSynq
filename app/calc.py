@@ -39,6 +39,23 @@ def payment_class(item):
     return "lenses" if re.search(r"\b(?:kontakt)?lins(?:er|erna|abonnemang)?\b", item.get("label",""), re.I) else "tax"
 
 
+def simple_transport(conn, account):
+    """Ett månadsbelopp behöver ingen saldovy. Bevara aktiv reservhantering."""
+    if account["kind"] != "reserve" or account["purpose"] != "transport":
+        return False
+    if account["separate"] or any(account[k] is not None for k in ("opening", "goal", "annual_cost")):
+        return False
+    return not conn.execute(
+        "SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
+        "SELECT 1 FROM items WHERE account_id=? AND kind='reserve_payment' LIMIT 1",
+        (account["id"], account["id"]),
+    ).fetchone()
+
+
+def is_credit_purchase(item):
+    return item["kind"] in BILL_KINDS and item.get("method") == "kreditkort"
+
+
 def eff(item):
     """Effektivt belopp: utfall om angivet, annars budget."""
     return item["actual"] if item["actual"] is not None else item["budget"]
@@ -111,7 +128,7 @@ def summarize(month, items, accounts, weeks=4):
     per_week = money.div_round(living, weeks) if weeks else 0
     disp_week = money.div_round(disposable, weeks) if weeks else 0
 
-    outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS]
+    outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i)]
     unpaid = [i for i in outflows if not i["paid"]]
     remaining = sum(eff(i) for i in unpaid)
     paid_total = sum(eff(i) for i in outflows if i["paid"])
@@ -141,7 +158,7 @@ def summarize(month, items, accounts, weeks=4):
 
     # Samlat kassaflöde räknar externa betalningar en gång.
     cf_in = income_total
-    on_credit = [i for i in items if i["kind"] in BILL_KINDS and (i.get("method") or "") == "kreditkort"]
+    on_credit = [i for i in items if is_credit_purchase(i)]
     credit_total = sum(eff(i) for i in on_credit)
     bank_bills = bills_total - credit_total
     cf_out = bank_bills + reserve_payments + card_invoices + living
@@ -158,7 +175,7 @@ def summarize(month, items, accounts, weeks=4):
 
     settled = [i for i in items if i["paid"] or i["actual"] is not None]
     received = sum(eff(i) for i in settled if i["kind"] in INCOME_KINDS)
-    spent = sum(eff(i) for i in settled if i["kind"] in OUTFLOW_KINDS and i not in on_credit)
+    spent = sum(eff(i) for i in settled if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i))
     real = {"in": received, "out": spent, "net": received - spent}
     def separate_total(rows, kind):
         return sum(eff(i) for i in rows if i["kind"] == kind and
@@ -413,7 +430,7 @@ def year_summary(conn, year):
                                   "balance": rows_y[-1]["closing"] if rows_y else led["debt"]["opening"],
                                   "as_of": f"{rows_y[-1]['year']}-{rows_y[-1]['month']:02d}" if rows_y else None})
     for a in accs.values():
-        if a["kind"] == "bank" or a["archived"]:
+        if a["kind"] == "bank" or a["archived"] or simple_transport(conn, a):
             continue
         led = account_ledger(conn, a["id"], (year, last or 12))
         balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],

@@ -237,6 +237,7 @@ def month_payload(conn, y, m):
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     for i in items:
         i["eff"] = calc.eff(i)
+        i["credit_purchase"] = calc.is_credit_purchase(i)
         for key in ("budget_fx","actual_fx"):
             if i[key]:
                 i[key] = json.loads(i[key])
@@ -245,7 +246,8 @@ def month_payload(conn, y, m):
         if i["kind"]=="reserve_payment":
             i["payment_class"] = calc.payment_class(i)
     for a in accounts:
-        if mo and a["kind"]=="reserve":
+        a["simple_transport"] = calc.simple_transport(conn, a)
+        if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
             "accounts": accounts, "debts": debts,
@@ -273,7 +275,8 @@ def plan_month(req, y, m, action):
                 planning.undo(req.conn, dst)
             else:
                 src = None if d.get("mode") == "empty" else v_ym(d.get("year"), d.get("month"))
-                plan = planning.preview(req.conn, src, dst, d.get("mode"), d.get("selected"), d.get("once"))
+                plan = planning.preview(req.conn, src, dst, d.get("mode"), d.get("selected"), d.get("once"),
+                                        fill_empty=d.get("fill_empty") is True)
                 if action == "preview":
                     return plan
                 if d.get("revision") != plan["revision"]:
@@ -561,7 +564,7 @@ def accounts(req):
     out = []
     for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
         led = calc.account_ledger(req.conn, a["id"])
-        out.append({**dict(a), "balance": led["balance"], "movement": led["movement"], "ledger": led["rows"]})
+        out.append({**dict(a), "simple_transport": calc.simple_transport(req.conn, a), "balance": led["balance"], "movement": led["movement"], "ledger": led["rows"]})
     debts = []
     for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
         led = calc.debt_ledger(req.conn, d["id"])
@@ -979,19 +982,25 @@ def delete_calc(req, cid):
 @route("POST", r"/api/calcs/(\d+)/book")
 def book_calc(req, cid):
     """Bokför kalkylens resultat som en post i vald månad (efter förhandsgranskning)."""
-    r = req.conn.execute("SELECT * FROM calcs WHERE id=?", (int(cid),)).fetchone()
-    if not r:
-        raise ApiError(404, "Kalkylen finns inte")
     d = req.json()
     y, m = v_ym(d.get("year"), d.get("month"))
     kind = d.get("kind", "bill")
     if kind not in calc.INCOME_KINDS + calc.BILL_KINDS:
         raise ApiError(400, "Ogiltig posttyp")
-    prev = calc.calc_preview(r["type"], json.loads(r["params"]))
-    if d.get("expected_total") is not None and d["expected_total"] != prev["total"]:
-        raise ApiError(409, "Kalkylen har ändrats sedan förhandsgranskningen. Granska igen.")
     with db.tx(req.conn):
+        r = req.conn.execute("SELECT * FROM calcs WHERE id=?", (int(cid),)).fetchone()
+        if not r:
+            raise ApiError(404, "Kalkylen finns inte")
+        prev = calc.calc_preview(r["type"], json.loads(r["params"]))
+        if d.get("expected_total") is not None and d["expected_total"] != prev["total"]:
+            raise ApiError(409, "Kalkylen har ändrats sedan förhandsgranskningen. Granska igen.")
         mid, _ = db.get_or_create_month(req.conn, y, m)
+        existing = db.rows(req.conn.execute(
+            "SELECT id, label, budget, actual, paid FROM items WHERE month_id=? AND series_key=? ORDER BY id",
+            (mid, f"calc-{r['id']}")))
+        if d.get("confirmed_rows", []) != existing:
+            raise ApiError(409, "Kalkylen är redan bokförd i den valda månaden.",
+                           {"existing_rows": existing})
         req.conn.execute("INSERT INTO items(month_id, kind, label, category, budget, note, recurring, series_key) "
                          "VALUES(?,?,?,?,?,?,1,?)", (mid, kind, v_str(d.get("label") or r["name"], "Benämning", 120),
                                                      "Kalkyl", prev["total"], f"Från kalkyl: {r['name']}. {prev['text']}",

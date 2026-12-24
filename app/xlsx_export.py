@@ -25,13 +25,20 @@ def kr(ore):
     return int(v) if v == int(v) else float(v)
 
 
-def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None):
+def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None):
     """Fyll rader; överskott slås ihop i sista raden så att summan alltid stämmer."""
     if len(entries) > len(rows):
-        head = entries[:len(rows) - 1]
-        rest = entries[len(rows) - 1:]
-        head.append({"label": f"Övrigt ({len(rest)} poster)", "amount": sum(e["amount"] for e in rest),
-                     "marker": "", "info": ""})
+        # Slå aldrig ihop kreditköp med direktbetalningar i samma summarad.
+        split = len(rows) - 1
+        if method_col and len({e["method"] == "kreditkort" for e in entries[split:]}) > 1:
+            split -= 1
+        head = entries[:split]
+        for credit in (False, True):
+            group = [e for e in entries[split:] if (e.get("method") == "kreditkort") == credit]
+            if group:
+                label = "Övriga kreditköp" if credit else "Övrigt"
+                head.append({"label": f"{label} ({len(group)} poster)", "amount": sum(e["amount"] for e in group),
+                             "method": "kreditkort" if credit else "", "marker": "", "info": ""})
         entries = head
     for r, e in zip(rows, entries):
         if e.get("kind") == "savings_transfer":
@@ -44,6 +51,8 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None):
         ws[f"{lab_col}{r}"] = e["label"]
         ws[f"{lab_col}{r}"].data_type = "s"
         ws[f"{val_col}{r}"] = kr(e["amount"])
+        if method_col and e.get("method"):
+            ws[f"{method_col}{r}"] = e["method"]
         if marker_col and e.get("marker"):
             ws[f"{marker_col}{r}"] = e["marker"]
             ws[f"{marker_col}{r}"].data_type = "s"
@@ -83,16 +92,19 @@ def build(conn, year):
 
             ws["Q1"], ws["R1"] = "Typ för autogiro", "Typ för fast utgift"
             ws["S1"], ws["T1"], ws["U1"] = "Amortering", "Ränta", "Lånenamn"
+            for col, group in zip(("AA", "AB", "AC"), ("fasta", "abonnemang", "autogiro")):
+                ws[f"{col}1"] = "Betalsätt " + group
+                ws.column_dimensions[col].width = 24
             def ent(kinds):
-                return [{"kind":i["kind"], "amort":i["amort"], "interest":i["interest"],
+                return [{"kind":i["kind"], "method":i["method"], "amort":i["amort"], "interest":i["interest"],
                          "debt": next((d["name"] for d in debts if d["id"]==i["debt_id"]), ""),
                          "label": i["label"], "amount": calc.eff(i), "marker": i["marker"] or "",
                          "info": i["note"] or (f"{i['pay_day']}:e" if i["pay_day"] else "")}
                         for i in items if i["kind"] in kinds]
             _fill(ws, INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D")
-            _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F")
-            _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J")
-            _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")))
+            _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA")
+            _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB")
+            _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC")
             tax_pay = lenses = 0
             extra = []
             for i in items:
@@ -119,14 +131,15 @@ def build(conn, year):
                         ws[f"Y{row}"] = "Transport" if acc.get("purpose")=="transport" else "Övrig reserv"
                         ws[f"Z{row}"] = acc.get("name","Övriga reserver")
                         ws[f"Z{row}"].data_type = "s"
-            tr = tax = other = 0
+            tr = None  # tom C22 är inte samma sak som en vald nolla
+            tax = other = 0
             for i in items:
                 if i["kind"] == "reserve_alloc":
                     acc = accounts.get(i["account_id"]) or {}
                     if acc.get("purpose") == "tax":
                         tax += calc.eff(i)
                     elif acc.get("purpose") == "transport":
-                        tr += calc.eff(i)
+                        tr = (tr or 0) + calc.eff(i)
                     else:
                         other += calc.eff(i)
             if other:
@@ -179,7 +192,7 @@ def build(conn, year):
     sp["B1"], sp["C1"], sp["D1"] = "Konto", "Typ", "Saldo"
     r = 2
     for a in accounts.values():
-        if a["kind"] == "bank":
+        if a["kind"] == "bank" or calc.simple_transport(conn, a):
             continue
         led = calc.account_ledger(conn, a["id"], (year, 12))
         sp.cell(row=r, column=2, value=a["name"]).data_type = "s"

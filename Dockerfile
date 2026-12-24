@@ -24,4 +24,4 @@ HEALTHCHECK --start-period=5s --interval=15s --timeout=5s --retries=3 \
 CMD ["python", "-m", "app.server"]
 LABEL org.opencontainers.image.source="https://github.com/Jfb3rg/KronSynq" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="0.2.0-dev"
+      org.opencontainers.image.version="0.2.1-dev"

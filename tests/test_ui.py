@@ -269,3 +269,135 @@ class UiTest(ServerMixin, unittest.TestCase):
         dialog.get_by_role("button",name="Spara").click()
         expect(dialog).to_have_count(0)
         self.assertEqual(self.errors,[])
+
+    def test_transport_and_payment_filter(self):
+        p = self.page(1440, 900)
+        p.set_default_timeout(6500)
+        self.setup_and_import(p)
+        p.goto(self.base + "/#/manad/2025/1")
+        expect(p.locator("h1.label")).to_have_text("Januari 2025")
+        expect(p.locator(".reserve-card")).to_have_count(1)
+        expect(p.locator(".reserve-card summary")).to_contain_text("Fordonsskatt & linser")
+        expect(p.locator("#m-body").get_by_label("Budget Transport", exact=True)).to_have_count(0)
+        with p.expect_response("**/allocation"):
+            box = p.get_by_role("textbox", name="Transport", exact=True)
+            box.fill("0")
+            box.press("Enter")
+        expect(p.locator(".hero .t-value").nth(1)).to_have_text("16 500,00 kr")
+        p.reload()
+        expect(box).to_have_value("0,00")
+        with p.expect_response("**/api/items/*"):
+            p.get_by_role("checkbox", name="Betald: Hyra", exact=True).check()
+        p.get_by_role("button", name="Obetalda", exact=True).click()
+        expect(p.locator("#tot-fixed")).to_have_text("3 800,00 kr")
+        p.get_by_role("button", name="Betalda", exact=True).click()
+        expect(p.locator("#tot-fixed")).to_have_text("8 200,00 kr")
+        p.get_by_role("button", name="Alla", exact=True).click()
+        expect(p.locator("#tot-fixed")).to_have_text("12 000,00 kr")
+        self.assertEqual(self.errors, [])
+
+    def test_confirm_duplicate_calculation(self):
+        p = self.page(390, 844)
+        p.set_default_timeout(6000)
+        self.setup_and_import(p)
+        p.goto(self.base + "/#/manad/2025/1")
+        expect(p.locator("h1.label")).to_have_text("Januari 2025")
+        p.evaluate("""async () => {
+          const d = await api("POST","/api/calcs",{type:"underhall",name:"Exempel",
+            params:{persons:[{monthly:210}]}});
+          await api("POST","/api/calcs/"+d.calcs[0].id+"/book",{year:2025,month:1});
+        }""")
+        p.goto(self.base + "/#/kalkyler")
+        p.get_by_role("button", name="Bokför…").click()
+        book = p.get_by_role("button", name="Bokför", exact=True)
+        book.click()
+        confirm = p.get_by_role("dialog", name="Kalkylen finns redan")
+        expect(confirm).to_contain_text("210,00 kr")
+        confirm.get_by_role("button", name="Avbryt").click()
+        expect(confirm).to_have_count(0)
+        sql = "SELECT COUNT(*) FROM items WHERE series_key='calc-1'"
+        self.assertEqual(self.conn.execute(sql).fetchone()[0], 1)
+        book.click()
+        confirm.get_by_role("button", name="Lägg till en gång till").click()
+        expect(p.locator("h1.label")).to_have_text("Januari 2025")
+        self.assertEqual(self.conn.execute(sql).fetchone()[0], 2)
+        self.assertEqual(self.errors, [])
+
+    def test_fill_empty_and_keep_explicit_zero(self):
+        p = self.page(390, 844)
+        p.set_default_timeout(6000)
+        self.setup_and_import(p)
+        p.goto(self.base + "/#/manad/2025/12")
+        expect(p.locator("h1.label")).to_have_text("December 2025")
+        p.evaluate('() => api("POST","/api/month/2026/1",{})')
+        p.goto(self.base + "/#/manad/2026/1")
+        expect(p.locator("h1.label")).to_have_text("Januari 2026")
+        p.get_by_role("button", name="Komplettera").click()
+        dialog = p.locator("dialog")
+        fill = dialog.get_by_role("checkbox", name="Hämta även bruttolön", exact=False)
+        expect(fill).not_to_be_checked()
+        fill.check()
+        expect(dialog).to_contain_text("Levnadsbudget 10 000,00 kr")
+        dialog.get_by_role("button", name="Komplettera", exact=True).click()
+        expect(dialog).to_have_count(0)
+        p.locator(".overview-grid summary").click()
+        expect(p.get_by_label("Levnadsbudget", exact=True)).to_have_value("10\u00a0000,00")
+        box = p.get_by_role("textbox", name="Transport", exact=True)
+        with p.expect_response("**/allocation"):
+            box.fill("0")
+            box.press("Enter")
+        expect(box).to_have_value("0,00")
+        p.get_by_role("button", name="Komplettera").click()
+        expect(dialog).to_contain_text("0 nya poster")
+        expect(fill).not_to_be_visible()
+        dialog.get_by_role("button", name="Avbryt").click()
+        self.assertEqual(self.errors, [])
+
+    def test_credit_purchase_not_in_payments(self):
+        p = self.page(1440, 900)
+        p.set_default_timeout(6500)
+        self.setup_and_import(p)
+        p.evaluate("""async () => {
+          for(const row of [{kind:"bill", method:"kreditkort", label:"Köp på kredit"},
+                         {kind:"card_invoice",label:"Faktura för kreditköp"}])
+            await api("POST","/api/items",{year:2037,month:7,budget:41000,...row});
+        }""")
+        p.goto(self.base + "/#/manad/2037/7")
+        expect(p.locator("h1.label")).to_have_text("Juli 2037")
+        expect(p.locator(".hero .t-value").first).to_have_text("410,00 kr")
+        expect(p.get_by_text("0 av 1 betalda", exact=True)).to_be_visible()
+        expect(p.get_by_label("Budget Köp på kredit", exact=True)).to_be_visible()
+        p.get_by_role("button", name="Obetalda", exact=True).click()
+        expect(p.get_by_label("Budget Köp på kredit", exact=True)).to_have_count(0)
+        p.get_by_role("checkbox", name="Betald: Faktura för kreditköp", exact=True).check()
+        expect(p.locator(".hero .t-value").first).to_have_text("0,00 kr")
+        expect(p.get_by_text("1 av 1 betalda", exact=True)).to_be_visible()
+        self.assertEqual(self.errors, [])
+
+    def test_merge_asks_about_changed_cell(self):
+        import io
+        import openpyxl
+        p = self.page(390, 844)
+        p.set_default_timeout(7000)
+        self.setup_and_import(p)
+        book = openpyxl.load_workbook(XLSX)
+        book["1"]["G2"] = "Ny avgift"
+        book["1"]["H2"] = 310
+        buf = io.BytesIO()
+        book.save(buf)
+        p.get_by_label("Välj Excel-fil").set_input_files({
+            "name": "prov.xlsx", "buffer": buf.getvalue(),
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+        p.get_by_label("År för månadsbladen 1–12").fill("2025")
+        p.get_by_role("button", name="Förhandsgranska").click()
+        p.get_by_label("Januari (", exact=False).select_option("merge")
+        choice = p.locator("tr").filter(has_text="Ny avgift").locator("select").first
+        expect(choice).to_have_value("stop")
+        choice.select_option("add")
+        sql = "SELECT COUNT(*) FROM items WHERE label='Ny avgift'"
+        self.assertEqual(self.conn.execute(sql).fetchone()[0], 0)
+        self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        p.get_by_role("button", name="Importera", exact=True).click()
+        expect(p.get_by_role("dialog", name="Rader som inte lades till")).to_be_visible()
+        self.assertEqual(self.conn.execute(sql).fetchone()[0], 1)
+        self.assertEqual(self.errors, [])

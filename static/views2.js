@@ -5,7 +5,7 @@
 const YEAR_ROWS = [
   ["income_total", "Nettoinkomster", true], ["fixed", "Fasta räkningar och lån", true], ["subs", "Abonnemang", true],
   ["autogiro", "Autogiro och sparande", true], ["bills_total", "Summa räkningar", true], ["savings_part", "varav sparande", true],
-  ["left", "Kvar efter räkningar", true], ["allocs_total", "Avsättningar till reserver", true], ["disposable", "Disponibelt", true],
+  ["left", "Kvar efter räkningar", true], ["allocs_total", "Transport och reserver", true], ["disposable", "Disponibelt", true],
   ["living_budget", "Levnadsbudget", true], ["extra", "Möjligt extra sparande", true],
   ["reserve_payments", "Betalt ur reserv (kassaflöde)", true], ["card_invoices", "Kreditkortsfakturor (kassaflöde)", true],
 ];
@@ -194,7 +194,11 @@ VIEWS.konton = async (args, tok) => {
     h("section", { class: "card" }, h("h2", null, "Konton, reserver och sparmål"),
       h("div", { class: "tablewrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Typ"), h("th", { class: "r" }, "Ingående"), h("th", { class: "r" }, "Rörelse"), h("th", { class: "r" }, "Saldo"), h("th", null, "Sparmål"), h("th"))),
-        h("tbody", null, accRows.map((a) => h("tr", null,
+        h("tbody", null, accRows.map((a) => a.simple_transport ?
+          h("tr", null, h("td",null,a.name==="Transportreserv"?"Transport":a.name),
+            h("td",{colspan:5,class:"muted"},"Månadsbudget · redigeras under Månad"),
+            h("td",{class:"r"},h("button",{class:"btn ghost",onclick:()=>accountDialog(a)},"Ändra"))) :
+          h("tr", null,
           h("td", null, a.name, a.owner ? h("div", { class: "muted small" }, a.owner) : null),
           h("td", null, ACC_KIND[a.kind], a.purpose ? h("div", { class: "muted small" }, PURPOSE[a.purpose]) : null),
           h("td", { class: "r" }, a.opening === null ? h("span", { class: "badge warn" }, "okänt") : amtSpan(a.opening), a.opening_year ? h("div", { class: "muted small" }, `${a.opening_year}-${String(a.opening_month).padStart(2, "0")}`) : null),

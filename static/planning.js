@@ -24,10 +24,12 @@ async function createMonth(y,m,src) {
   const source = select(available.map(a=>[a.join("-"),period(a)]),(prior||available[0]||[]).join("-"));
   const once = h("input",{type:"checkbox"});
   const sourceBox = field("Källa",source), onceBox = h("label",{class:"check"},once,"Ta med engångsposter");
+  const fill = h("input",{type:"checkbox"});
+  const fillBox = h("label",{class:"check",hidden:true},fill,"Hämta även bruttolön och levnadsbudget till den tomma månaden");
   const choices = h("div"), summary = h("div",{"aria-live":"polite"});
   let request, sequence=0;
   const title = "Mål · "+period([y,m]);
-  const {el} = dialog(title,h("div",null,field("Starta med",mode),sourceBox,onceBox,choices,summary),
+  const {el} = dialog(title,h("div",null,field("Starta med",mode),sourceBox,onceBox,fillBox,choices,summary),
     [{label:"Avbryt"},{label:targetExists?"Komplettera":"Skapa månad",cls:"primary",onClick:async()=>{
       if (!request) return false;
       const result = await api("POST",path+"apply",request);
@@ -41,39 +43,43 @@ async function createMonth(y,m,src) {
     request=null; submit.disabled=true;
     sourceBox.hidden=mode.value==="empty";
     onceBox.hidden=mode.value!=="full";
-    if(reset) choices.replaceChildren();
+    if(reset) { choices.replaceChildren(); fill.checked=false; fillBox.hidden=true; }
     const [year,month]=source.value.split("-").map(Number);
-    const data={year,month,mode:mode.value,once:once.checked,selected:$$("input:checked",choices).map(i=>+i.value)};
+    const data={year,month,mode:mode.value,once:once.checked,fill_empty:fill.checked,selected:$$("input:checked",choices).map(i=>+i.value)};
     const plan=await api("POST",path+"preview",data);
     if(n!==sequence) return;
+    fillBox.hidden=!plan.can_fill;
     if(reset && mode.value==="select") choices.replaceChildren(...plan.choices.map(i=>
       h("label",{class:"check"},h("input",{type:"checkbox",value:i.id,onchange:()=>refresh(false)}),
         i.label+" · "+fmt(i.budget)+(i.recurring?"":" · engångs"))));
     const sum=k=>plan.rows.filter(i=>k.includes(i.kind)).reduce((a,i)=>a+i.budget,0);
     summary.replaceChildren(h("div",null,h("h3",null,plan.rows.length+" nya poster"),
       h("p",null,"Inkomster "+fmt(sum(SECTIONS[0].kinds))+" · Räkningar "+fmt(sum(SECTIONS.slice(1,4).flatMap(s=>s.kinds)))+
-        " · Reserver "+fmt(sum(["reserve_alloc"]))),
+        " · Transport och reserver "+fmt(sum(["reserve_alloc"]))),
       plan.fields.gross!==undefined?h("p",null,"Brutto "+fmt(plan.fields.gross)+" · Levnadsbudget "+fmt(plan.fields.living_budget)):null,
       h("p",{class:"small muted"},"Betaldstatus och utfall nollställs. Avtal följer sina debiteringsdatum utom vid tom månad."),
-      plan.conflicts.length?h("p",{class:"info"},"Finns redan eller har samma namn och typ, hoppas över: "+plan.conflicts.join(", ")):null,
+      plan.conflicts.length?h("p",{class:"info"},"Dessa poster hoppas över för att behålla befintliga belopp. "+plan.conflicts.join(", ")):null,
       plan.notes.map(note=>h("p",{class:"small muted"},note)),
       plan.rows.map(i=>h("div",{class:"planline"},h("span",null,i.label," ",i.due_date||""),amtSpan(i.budget)))));
     request={...data,revision:plan.revision};
-    submit.disabled=targetExists && !plan.rows.length;
+    submit.disabled=targetExists && !plan.rows.length && !fill.checked;
   }
+  fill.onchange=()=>refresh(false);
   for(const ctl of [source,mode,once]) ctl.onchange=()=>refresh(true);
   await refresh(true);
 }
 
 function payments(d) {
-  const rows=d.items.filter(i=>!SECTIONS[0].kinds.includes(i.kind)&&i.kind!=="reserve_alloc");
+  const rows=d.items.filter(i=>!SECTIONS[0].kinds.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase);
   const paid=rows.filter(i=>i.paid).length;
   return h("div",{class:"toolbar"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
     h("div",{class:"seg"},["Alla","Obetalda","Betalda"].map((name,i)=>h("button",{
       "aria-pressed":String((ST.filter||0)===i),onclick:()=>{ ST.filter=i; renderMonth(ST.data); }},name))),
     h("span",{class:"small"},paid+" av "+rows.length+" betalda"),
-    h("progress",{value:paid,max:rows.length||1,"aria-label":"Betalningar"}));
+    h("progress",{value:paid,max:rows.length||1,"aria-label":"Betalningar"}),
+    d.summary.cashflow.on_credit_card ? h("span",{class:"small muted"},
+      "Kreditköp "+fmt(d.summary.cashflow.on_credit_card)+" ingår i budgeten. Fakturan räknas i Kvar att betala.") : null);
 }
 
 function forecastCard(d) {
