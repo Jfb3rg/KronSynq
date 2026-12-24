@@ -54,3 +54,6 @@ Lokala namnregler i isk-namn.txt får bara ge förval på okopplade sparrader. A
 ## Kontroller från 0.3.8-dev
 Låt Inkomster sköta lönerna. Prova snabba ändringar av bruttolön och lönerad samt att länken Nettoinkomster behåller vald månad. Kontrollera kompakt vy, detaljer och en hopfälld spargrupp med flera rader. Redigera samma sparrad i Månad och i Skulder & sparande. Stäm av mot budgeten efter omladdning. Skilj gruppens filtrerade summa från insättningar och fondvärde.
 Prova båda datumsätten för autogiro, nollutfall, byte av betalsätt, kopiering över februari och varning vid Excel-ersättning. Läsning får aldrig sätta betald eller utfall.
+
+## Kontroller från 0.3.9-dev
+Prova att fälla ihop alla grupper och välja Detaljerad, ändra en rad och ladda om. Kontrollera att Kompakt återställer sina egna grupper. Testa även Månadsvy under Inställningar och blockerad lokal lagring. Webbläsarens visningsval får aldrig blockera redigering eller ändra budgetuppgifter.

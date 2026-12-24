@@ -145,7 +145,7 @@ tr.paid .lbl input { text-decoration: line-through; }
 .items td.c-amt { width: 120px; }
 .items td.c-date { width: 142px; }
 .items td.c-meth { width: 118px; }
-.items td.c-act { width: 76px; white-space: nowrap; text-align: right; }
+.items td.c-act { width: 106px; white-space: nowrap; text-align: right; }
 .items input.saved { animation: saved 1s ease; }
 @keyframes saved { from { background: var(--good-soft); } to { background: transparent; } }
 .clickable { cursor: pointer; }
@@ -419,7 +419,9 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 /* Läsvy för den löpande månadsrutinen */
 .payment-tools {margin-block:12px}
 .credit-info {flex-basis:100%}
-.compact-button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.items .edit-row,.mlist .btn.open {color:var(--accent);font-size:14px;padding-inline:5px}
+.items td input.amt:not([readonly]) {border-color:var(--border)}
+.items td input.amt:not([readonly]):is(:hover,:focus) {border-color:var(--accent)}
 #m-sum .overview-grid>summary {color:var(--accent);cursor:pointer}
 .bill-group:has(>details:not([open])) {padding-block:6px;margin-bottom:6px}
 .bill-group:has(>details:not([open])) .group-add {top:8px}
@@ -451,7 +453,9 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
   .payment-tools {display:grid;grid-template-columns:auto minmax(0,1fr);justify-items:start}
   .payment-tools .seg {justify-self:end}
   .payment-tools .spacer {display:none}
-  .payment-tools .compact-button {justify-self:end}
+  .payment-tools .layout-choice {grid-column:1/-1;width:100%}
+  .payment-tools .layout-choice button {flex:1}
+  .payment-tools #toggle-groups {grid-column:1/-1;justify-self:end}
   .credit-info {grid-column:1/-1}
   .payment-tools progress {width:100%}
   .payment-tools .btn,.payment-tools .seg button {padding-inline:7px}

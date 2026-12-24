@@ -1,4 +1,11 @@
-# KronSynq 0.3.8-dev
+# KronSynq 0.3.9-dev
+
+## Redigera med hopfällda grupper
+409 lokalt godkända prov i fyra grupper (21, 144, 85 och 159). Kontrollerat nyinstallation och byte från 0.3.8-dev med fiktiva uppgifter. Claude Code granskade vybyte, webbläsarlagring och åtkomst till fälten på mobil.
+
+I föregående version kunde alla rader förbli dolda efter byte av vy. När användaren trycker på Detaljerad öppnas nu grupper med poster. Kompakt behåller sina gruppval. Knappen Ändra öppnar radens formulär i båda vyerna. Månadsvy finns även i Inställningar. Nekad läsning eller skrivning i webbläsarens lokala lagring hindrar inte byte av vy. Ingen ändring av beräkningar eller databasformat.
+
+## Historik för 0.3.8-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [GitHub Actions 51669923657](https://github.com/Jfb3rg/KronSynq/actions/runs/51669923657) godkände alla 407 prov för `93f89fc3b15e31e7366038c0b1cdf4f855484684`. Installerad utvecklingsavbild `ghcr.io/jfb3rg/kronsynq@sha256:d157478df74e9739cd9cb98f10511728f1437e02dad12d533d3a24b832744ebf`. Båda etiketterna, anonym hämtning och alla 29 programfiler kontrollerade. Uppgradering från 0.3.7-dev på Unraid med verifierad säkerhetskopia. Hälsa, databas, behörigheter, inloggningsvy och levererade filer godkända. Alla tio jämförda ekonomitabeller var oförändrade. Sparandet stämde mellan Månad, Skulder & sparande och År på båda sidor om årsskiftet. Inloggad redigering provades med fiktiva uppgifter lokalt. Ingen stabil publicering.

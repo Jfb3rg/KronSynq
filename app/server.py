@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.8-dev"
+VERSION = "0.3.9-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024

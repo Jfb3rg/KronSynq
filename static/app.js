@@ -27,7 +27,7 @@ async function boot() {
   $("#theme-btn").addEventListener("click", () => {
     const order = ["system", "light", "dark"];
     const next = order[(order.indexOf(currentTheme()) + 1) % 3];
-    localStorage.setItem("kronsynq-theme", next); applyTheme(next);
+    writePreference("kronsynq-theme", next); applyTheme(next);
     toast({ system: "Tema: följer systemet", light: "Tema: ljust", dark: "Tema: mörkt" }[next]);
   });
   $("#logout-btn").addEventListener("click", async () => { await api("POST", "/api/logout", {}).catch(() => {}); S.csrf = null; showAuth(); });
@@ -223,7 +223,7 @@ function updateSummary(d) {
     cell("Utfall räkningar", sm.actual_bills, f.actual_bills, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
   if (!compact && sm.auto_total) grid.append(cell("Medräknade autogiron",sm.auto_total,f.auto_total));
   if (!compact && sm.auto_pending) grid.append(cell("Kommande autogiro",sm.auto_pending,f.auto_pending));
-  const expanded=$("#m-sum .overview-grid")?.open;
+  const expanded=$("#m-sum .overview-grid")?.open ?? (ST.mode==="budget" && !compact);
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
   $("#main").classList.toggle("compact",compact);
   $("#m-sum").replaceChildren(hero, ...warns,
@@ -311,7 +311,35 @@ function updateSectionTotals(d) {
 }
 
 function compactMode() {
-  try { return localStorage.getItem("kronsynq-compact")!=="no"; } catch { return true; }
+  return readPreference("kronsynq-compact")!=="no";
+}
+
+function chooseLayout(compact) {
+  const saved = writePreference("kronsynq-compact", compact ? "yes" : "no");
+  if (!saved) toast("Webbläsaren kan bara behålla vyn tills sidan laddas om.");
+}
+
+function groupKey(section) {
+  return (compactMode() ? "kronsynq-group-" : "kronsynq-detail-group-") + section;
+}
+
+function restoreGroup(group) {
+  const saved = readPreference(groupKey(group.dataset.section));
+  group.open = saved ? saved==="open" : !!$("tbody tr",group);
+}
+
+function showLayout(compact) {
+  const changed=compactMode()!==compact;
+  chooseLayout(compact);
+  // Behåll befintliga fält och eventuella pågående sparningar.
+  for (const group of $$(".bill-group details")) {
+    if (!compact && $("tbody tr",group)) setGroup(group,true);
+    else if (changed) restoreGroup(group);
+  }
+  updateSummary(ST.data);
+  const overview=$("#m-sum .overview-grid");
+  if (overview) overview.open=!compact;
+  $('.layout-choice [aria-pressed="true"]').focus({preventScroll:true});
 }
 
 function syncGroupButton() {
@@ -323,7 +351,7 @@ function syncGroupButton() {
 
 function setGroup(group,open) {
   group.open=open;
-  try { localStorage.setItem(group.dataset.groupKey, open ? "open" : "closed"); } catch { /* Valfritt */ }
+  writePreference(groupKey(group.dataset.section), open ? "open" : "closed");
 }
 
 function toggleGroups() {
@@ -336,10 +364,7 @@ function toggleGroups() {
 function renderSection(d, sec) {
   const items = sectionItems(d, sec);
   if (ST.filter && !items.length) return null;
-  const key = "kronsynq-group-" + sec.key;
-  let saved;
-  try { saved = localStorage.getItem(key); } catch { /* Privat surfning */ }
-  const group = h("details", { "data-group-key":key, open: saved ? saved === "open" : !!items.length },
+  const group = h("details", { "data-section":sec.key },
     h("summary", { class: "section-title" }, h("h2", null, sec.title),
       h("span", { class: "muted small" }, `${items.length} st`),
       h("span", { class: "tot", id: `tot-${sec.key}` }, amtSpan(sectionTotal(d, sec)))),
@@ -347,6 +372,7 @@ function renderSection(d, sec) {
     sec.key === "subs" ? h("p",{class:"muted small"},"Varje kostnad behöver bara läggas in en gång. ",
       h("a",{href:`#/abonnemang/${d.year}/${d.month}`},"Visa alla abonnemang")) : null,
     itemList(d, sec, items));
+  restoreGroup(group);
   // Spara direkt, även om användaren byter månad innan toggle-händelsen utlöses.
   $("summary", group).addEventListener("click", event => {
     event.preventDefault();
@@ -379,7 +405,7 @@ function itemRow(d, it, sec) {
   const label = h("input", { value: it.label, "aria-label": "Benämning", "data-col": "label", "data-fk": fk("label") });
   const derived = it.kind === "debt_payment" && (it.amort !== null || it.interest !== null);
   const budget = amountInput(it.budget, { "aria-label": `Budget ${it.label}`, "data-col": "budget", "data-fk": fk("budget"), readonly: derived || null,
-    title: derived ? "Amortering + ränta – ändra under ⋯" : null });
+    title: derived ? "Amortering + ränta. Välj Ändra för att justera lånet." : null });
   const actual = amountInput(it.actual, { "aria-label": `Utfall ${it.label}`, placeholder: "—", "data-col": "actual", "data-fk": fk("actual") });
   const budgetInfo=derived?null:currencyInput(budget,it.budget_fx);
   const actualInfo=currencyInput(actual,it.actual_fx);
@@ -434,7 +460,7 @@ function itemRow(d, it, sec) {
     h("td", { class: "c-amt" }, budget,budgetInfo), h("td", { class: "c-amt" }, actual,actualInfo), h("td", { class: "c-date" }, due),
     h("td", { class: "c-meth" }, method), h("td", null, note),
     h("td", { class: "c-act" },
-      h("button", { class: "btn ghost icon", "aria-label": `Detaljer för ${it.label}`, title: "Detaljer", onclick: () => itemDialog(d, it) }, "⋯"),
+      h("button", { class: "btn ghost icon edit-row", "aria-label": `Ändra ${it.label}`, onclick: () => itemDialog(d, it) }, "Ändra"),
       h("button", { class: "btn ghost icon danger", "aria-label": `Ta bort ${it.label}`, title: "Ta bort", onclick: () => deleteItem(it) }, "✕")));
   return tr;
 }
@@ -484,7 +510,7 @@ function itemCard(d, it, sec) {
     h("label", { class: "chk" }, chk),
     h("div", { class: "body clickable", onclick: () => itemDialog(d, it) }, h("div", { class: "name" }, it.label), h("div", { class: "meta" }, meta || (outflow ? "" : d.kinds[it.kind])),it.kind==="savings_transfer"?savingsTarget(d,it):it.kind==="card_sub"?monthlyRestart(d,it):null),
     h("div", { class: "amtcol clickable", onclick: () => itemDialog(d, it) }, amtSpan(it.eff)),
-    h("button", { class: "btn ghost open", "aria-label": `Ändra ${it.label}`, onclick: () => itemDialog(d, it) }, "›"));
+    h("button", { class: "btn ghost open", "aria-label": `Ändra ${it.label}`, onclick: () => itemDialog(d, it) }, "Ändra"));
   return li;
 }
 
@@ -546,7 +572,7 @@ async function saveRow(it, patch) {
           const buttons = $$(".c-act button",row);
           const target=$(".savings-target",row);
           if(target) target.replaceWith(savingsTarget(r,it));
-          buttons[0].setAttribute("aria-label","Detaljer för " + it.label);
+          buttons[0].setAttribute("aria-label","Ändra " + it.label);
           buttons[1].setAttribute("aria-label","Ta bort " + it.label);
         }
         if ("paid" in patch && !it.debit_status) {

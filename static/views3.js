@@ -374,7 +374,9 @@ VIEWS.installningar = async (args, tok) => {
   if (stale(tok)) return;
   const s0 = st.settings;
   const theme = select([["system", "Följ systemet"], ["light", "Ljust"], ["dark", "Mörkt"]], currentTheme());
-  theme.addEventListener("change", () => { localStorage.setItem("kronsynq-theme", theme.value); applyTheme(theme.value); });
+  theme.addEventListener("change", () => { writePreference("kronsynq-theme", theme.value); applyTheme(theme.value); });
+  const layout = select([["compact","Kompakt"],["detail","Detaljerad"]],compactMode()?"compact":"detail");
+  layout.addEventListener("change",()=>chooseLayout(layout.value==="compact"));
   const weeks = h("input", { type: "number", min: 1, max: 6, value: s0.weeks_per_month });
   const cur = h("input", { type: "password", autocomplete: "current-password" }), nw = h("input", { type: "password", autocomplete: "new-password" });
   const restoreFile = h("input", { type: "file", accept: ".sqlite,.db" });
@@ -394,7 +396,7 @@ VIEWS.installningar = async (args, tok) => {
     h("span",{class:"version-label"},"KronSynq · Version "+$("#version").textContent)),
     h("div", { class: "cards2" },
       h("section", { class: "card" }, h("h2", null, "Utseende och beräkning"),
-        h("div", { class: "grid2" }, field("Tema", theme), field("Veckor per månad (fyraveckorsbelopp)", weeks)),
+        h("div", { class: "grid2" }, field("Tema", theme), field("Månadsvy", layout), field("Veckor per månad (fyraveckorsbelopp)", weeks)),
         h("button", { class: "btn", onclick: async () => { await api("PATCH", "/api/settings", { weeks_per_month: Number(weeks.value) }); toast("Sparat"); } }, "Spara")),
       h("section", { class: "card" }, h("h2", null, "Konto"), h("p", { class: "muted small" }, `Inloggad som ${S.user}. Lösenord lagras som scrypt-hash.`),
         h("div", { class: "grid2" }, field("Nuvarande lösenord", cur), field("Nytt lösenord (minst 10 tecken)", nw)),

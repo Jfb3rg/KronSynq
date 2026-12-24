@@ -92,7 +92,7 @@ function incomeSections(d) {
   for (const it of active) choices.delete(name(it.label));
   const inactive = h("details", {class:"card inactive-income"},
     h("summary", null, "Inaktiva inkomster"),
-    h("p", {class:"muted small"}, "Välj en inkomst och ange belopp för månaden. Under ⋯ kan du inaktivera en inkomst utan utfall som du ännu inte fått."),
+    h("p", {class:"muted small"}, "Välj en inkomst och ange belopp för månaden. Med Ändra kan du inaktivera en inkomst utan utfall som du ännu inte fått."),
     h("div", {class:"row"}, [...choices.values()].map(({label,it}) =>
       h("button", {class:"btn",onclick:()=>it ? itemDialog(ST.data,it) : add("benefit",label)}, label))));
   const zeros = rows.filter(inactiveIncome);

@@ -203,10 +203,27 @@ function readFile(file) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsArrayBuffer(file); });
 }
 
+// Endast visningsval. Vid nekad lagring gäller valet tills fliken laddas om.
+const temporaryPreferences = new Map();
+function readPreference(key) {
+  if (temporaryPreferences.has(key)) return temporaryPreferences.get(key);
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function writePreference(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    temporaryPreferences.delete(key);
+    return true;
+  } catch {
+    temporaryPreferences.set(key, value);
+    return false;
+  }
+}
+
 /* ---------- tema ---------- */
 function applyTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
 }
-function currentTheme() { return localStorage.getItem("kronsynq-theme") || "system"; }
+function currentTheme() { return readPreference("kronsynq-theme") || "system"; }
 applyTheme(currentTheme());

@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.8-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.9-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -18,7 +18,9 @@ Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga 
 
 **Inaktiva inkomster** samlar övriga inkomster med noll i budget som saknar utfall och inte är avbockade. Välj ett namn och ange belopp. För att inaktivera en planerad inkomst öppnar du radens detaljer och bekräftar att just den månadens budget sätts till noll. Andra månader behålls. De två stavningarna av underhållsstöd visas som ett val. Sparade nollrader kan granskas separat.
 
-**Månad** börjar i kompakt vy. På dator syns nettoinkomster, räkningar, transport, skattereserv och levnadsbudget direkt under huvudbeloppen. På mindre skärmar öppnar du **Månadens belopp**. Välj **Visa alla detaljer** för fler summor och kolumner. **Fäll ihop alla** och **Visa alla grupper** gäller de grupper som syns. Webbläsaren minns dina val.
+I **Månad → Budget** väljer du **Kompakt** eller **Detaljerad** ovanför grupperna. Den markerade knappen visar aktuell vy. Tryck på **Detaljerad** för att öppna grupperna med poster och visa alla kolumner på datorn. När du går tillbaka till **Kompakt** återställs de grupper som var öppna där. I båda vyerna kan du öppna en grupp och välja **Ändra** på en rad. På datorn kan du också skriva direkt i beloppsfälten och trycka Enter.
+
+På datorn syns nettoinkomster, räkningar, transport, skattereserv och levnadsbudget direkt under huvudbeloppen. På mindre skärmar finns de under **Månadens belopp**. Vyn kan också väljas i **Inställningar → Månadsvy**. Webbläsaren kommer ihåg valet direkt. Om lokal lagring är blockerad gäller det tills sidan laddas om. Utan sparat val börjar du i kompakt vy. Visningsvalen påverkar inga belopp.
 
 Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
@@ -36,7 +38,7 @@ Budgeten räknar med angivet utfall när det finns. För kassaflödet räknas an
 
 ## Autogiro
 
-Öppna **⋯** på raden eller tryck på raden i mobilen. Under **Räkna autogiro** väljer du **Från månadens början** eller **På valt datum**. Välj ett dragningsdatum för det senare alternativet. Båda fungerar utan avbockning. Byter du till månadens början tas radens dragningsdatum bort när du sparar. Befintliga datum och tomma datum behåller sin tidigare betydelse. Vid kopiering följer datumets dag med så långt månaden tillåter. En ändring på en schemalagd månadsrad gäller bara den månaden. Excel sparar inte dragningsdatum. Förhandsvisningen varnar om datum kan förloras vid Ersätt. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
+Välj **Ändra** på raden. Under **Räkna autogiro** väljer du **Från månadens början** eller **På valt datum**. Välj ett dragningsdatum för det senare alternativet. Båda fungerar utan avbockning. Byter du till månadens början tas radens dragningsdatum bort när du sparar. Befintliga datum och tomma datum behåller sin tidigare betydelse. Vid kopiering följer datumets dag med så långt månaden tillåter. En ändring på en schemalagd månadsrad gäller bara den månaden. Excel sparar inte dragningsdatum. Förhandsvisningen varnar om datum kan förloras vid Ersätt. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
 
 **Kvar att betala** visar manuella poster. **Kommande autogiro** visar planerade dragningar separat. De ingår redan i budgeten. I en framtida månad utan utfall eller betalmarkering finns de bara i planen. Prognosen för en ännu oskapad månad bokför inga betalningar.
 

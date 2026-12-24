@@ -336,12 +336,12 @@ class Browser(unittest.TestCase):
         p.set_viewport_size({"width": 1440, "height": 900})
         self.go("manad/2025/1")
         test_ui.expect(p.locator("td.c-meth").first).to_be_hidden()
-        self.button("Visa alla detaljer").click()
+        self.button("Detaljerad").click()
         test_ui.expect(p.locator("td.c-meth").first).to_be_visible()
-        self.button("Kompakt vy").click()
+        self.button("Kompakt").click()
         self.button("Fäll ihop alla").click()
         p.reload()
-        test_ui.expect(self.button("Visa alla detaljer")).to_be_visible()
+        test_ui.expect(self.button("Detaljerad")).to_be_visible()
         test_ui.expect(p.locator(".bill-group details[open]")).to_have_count(0)
         self.button("Visa alla grupper").click()
         for w in [320, 390, 768, 1440]:
@@ -351,7 +351,7 @@ class Browser(unittest.TestCase):
             )
             test_ui.shot(p, f"kompakt-test-{w}.png")
         test_ui.expect(p.locator("td.c-meth").first).to_be_hidden()
-        self.button("Visa alla detaljer").click()
+        self.button("Detaljerad").click()
         test_ui.expect(p.locator("td.c-meth").first).to_be_visible()
         for name in (
             "Varav lån",
@@ -361,6 +361,70 @@ class Browser(unittest.TestCase):
             self.button("Visa formel: " + name).click()
             test_ui.expect(p.locator("dialog .ftext")).to_contain_text(name)
             p.keyboard.press("Escape")
+
+    def test_layout_with_folded_groups_and_settings(self):
+        p = self.p
+        p.set_viewport_size({"width": 1440, "height": 900})
+        self.go("manad/2025/1")
+        self.button("Fäll ihop alla").click()
+        budget = p.get_by_label("Budget Hyra", exact=True)
+        test_ui.expect(budget).to_be_hidden()
+        self.button("Detaljerad").press("Enter")
+        test_ui.expect(self.button("Detaljerad")).to_have_attribute("aria-pressed", "true")
+        test_ui.expect(budget).to_be_visible()
+        test_ui.expect(budget).to_be_editable()
+        budget.fill("8765")
+        with p.expect_response("**/api/items/*"):
+            budget.press("Enter")
+        p.reload()
+        test_ui.expect(budget).to_have_value("8\u00a0765,00")
+        test_ui.expect(self.button("Detaljerad")).to_have_attribute("aria-pressed", "true")
+        self.button("Kompakt").click()
+        test_ui.expect(budget).to_be_hidden()
+        self.go("installningar")
+        choice = p.get_by_role("combobox", name="Månadsvy")
+        test_ui.expect(choice).to_have_value("compact")
+        choice.select_option(label="Detaljerad")
+        p.reload()
+        test_ui.expect(choice).to_have_value("detail")
+        self.go("manad/2025/1")
+        test_ui.expect(budget).to_be_visible()
+        test_ui.expect(self.button("Ändra Hyra")).to_be_visible()
+        for width in (320, 390, 768, 1001, 1440):
+            p.set_viewport_size(dict(width=width, height=870))
+            for theme in ("light", "dark"):
+                p.emulate_media(color_scheme=theme)
+                self.button("Kompakt").click()
+                test_ui.expect(self.button("Kompakt")).to_have_attribute("aria-pressed", "true")
+                self.button("Detaljerad").click()
+                test_ui.expect(self.button("Ändra Hyra")).to_be_visible()
+                test_ui.expect(p.get_by_label("Transport", exact=True)).to_be_visible()
+                self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                self.assertTrue(p.locator(".payment-tools").evaluate("e => e.scrollWidth <= e.clientWidth"))
+                test_ui.shot(p, f"redigera-{width}-{theme}.png")
+
+    def test_change_layout_without_storage(self):
+        p = self.p
+        p.add_init_script("""Object.defineProperty(window, 'localStorage', {
+            get() { throw new DOMException('Nekad', 'SecurityError'); }
+        })""")
+        self.go("manad/2025/1")
+        p.reload()
+        self.button("Fäll ihop alla").click()
+        self.button("Detaljerad").click()
+        test_ui.expect(self.button("Detaljerad")).to_have_attribute("aria-pressed", "true")
+        self.button("Ändra Hyra").click()
+        dialog = p.locator("dialog")
+        dialog.get_by_label("Budget", exact=True).fill("8899")
+        dialog.get_by_role("button", name="Spara", exact=True).click()
+        test_ui.expect(dialog).to_have_count(0)
+        test_ui.expect(self.button("Detaljerad")).to_have_attribute("aria-pressed", "true")
+        self.button("Kompakt").click()
+        test_ui.expect(self.button("Ändra Hyra")).to_be_hidden()
+        self.button("Visa alla grupper").click()
+        test_ui.expect(p.locator(".mlist li").filter(has_text="Hyra")).to_contain_text("8 899,00")
+        p.reload()
+        test_ui.expect(p.locator(".mlist li").filter(has_text="Hyra")).to_contain_text("8 899,00")
 
     def test_annual_drill(self):
         p = self.p

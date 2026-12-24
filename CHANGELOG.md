@@ -1,4 +1,9 @@
 # Ändringslogg
+## 0.3.9-dev
+- Månad visar både Kompakt och Detaljerad. Tryck på Detaljerad för att öppna grupper med poster, även om alla tidigare var stängda. Kompakt minns sina egna grupper.
+- Knappen Ändra på varje rad ersätter de tidigare symbolerna. Inmatningsfälten för budget och utfall har synliga ramar.
+- Månadsvy finns även i Inställningar. Vid blockerad lokal lagring fungerar valet tills sidan laddas om.
+
 ## 0.3.8-dev
 - Månad öppnas i kompakt vy om inget annat val har sparats. Nettoinkomster länkar till Inkomster. Löner och de två separata sparrutorna har tagits bort från månadens översikt.
 - Sparande har tydliga beloppsfält. Ändra i Skulder & sparande öppnar samma månadsrad. Excel-cell och symbol visas i radens detaljer. Synka abonnemang visas i Månad när betalningsscheman finns.

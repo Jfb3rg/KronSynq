@@ -168,7 +168,7 @@ class Browser(unittest.TestCase):
         p = self.p
         q = p.context.new_page()
         q.goto(self.url)
-        q.get_by_role("button", name="Detaljer för Hyra").click()
+        q.get_by_role("button", name="Ändra Hyra").click()
         q.locator("dialog textarea").fill("Enbart anteckning")
         with p.expect_response("**/api/items/*"):
             p.get_by_role("checkbox", name="Betald: Hyra").check()

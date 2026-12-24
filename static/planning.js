@@ -154,13 +154,10 @@ function payments(d) {
       onclick:()=>{ST.filter=ST.filter===3?0:3;renderMonth(ST.data);}},"Kommande autogiro ("+pending+")"):null,
     h("div",{class:"spacer"}),
     h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
-    h("button",{class:"btn compact-button","aria-pressed":String(compactMode()),
-      title:"Växla mellan färre och fler belopp och kolumner",onclick:()=>{
-        try {localStorage.setItem("kronsynq-compact",compactMode()?"no":"yes");}
-        catch {toast("Webbläsaren kan inte spara visningsvalet.",true);return;}
-        updateSummary(ST.data);
-        $(".compact-button").focus({preventScroll:true});
-      }}, compactMode()?"Visa alla detaljer":"Kompakt vy"),
+    h("div",{class:"seg layout-choice",role:"group","aria-label":"Månadsvy"},
+      h("button",{"aria-pressed":String(compactMode()),onclick:()=>showLayout(true)},"Kompakt"),
+      h("button",{"aria-pressed":String(!compactMode()),onclick:()=>showLayout(false),
+        title:"Öppna grupperna och visa alla kolumner"},"Detaljerad")),
     d.summary.cashflow.on_credit_card ? h("span",{class:"small muted credit-info"},
       "Kreditköp "+fmt(d.summary.cashflow.on_credit_card)+" ingår i budgeten. Fakturan räknas i Kvar att betala.") : null);
 }
