@@ -1,9 +1,14 @@
 # KronSynq 0.3.2-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[Actions 51637548776](https://github.com/Jfb3rg/KronSynq/actions/runs/51637548776) godkände samtliga 320 tester och byggde `c5fda414b008582ecaf2160662626db037bd5d51`. Både dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:3feee27f82886c29dbae785a16f33c71d958aeb3ef3e960c6fc20cacda5ba782`. Avbilden hämtades anonymt. Alla 28 programfiler stämde med källkoden både lokalt och på Unraid. Den publicerade avbilden klarade isolerade prov med fiktiva uppgifter, inklusive uppgradering från 0.3.1-dev.
+
+Säkerhetskopian validerades före bytet på Unraid. Efteråt verifierades revision, hälsa, databas, sex statusutlösare och filrättigheter. Inloggningssidan och levererade skript och stilmallar kontrollerades vid 390 och 1 440 pixlar. Konton krävde inloggning. Ladda om öppna flikar före redigering så att de skickar aktuell radversion. Ingen ny Excel-import behövs.
+
 ## Rättningar 2026-12-24
 Granskningen omfattade 22 punkter. Radversioner skyddar ändring och borttagning. Avstämda saldon spärrar täckning. En ny SQLite-utlösare öppnar månaden när betalningsklass ändras. Databasschema 2 behålls. Webbläsarprov för två flikar, nätfel, säkerhetskopiering, mobilvisning och val mellan två likadant namngivna lån godkända. Claude Code utvecklade Excel-rättningar och beräkningar samt granskade integrationen. Slutgranskningen ledde till extra skydd för reservrader utan konto, bankkonton och okänt skuldsaldo vid återimport. Äldre test som uteslöt alla kortfakturor ersattes med ett prov som särskiljer återkommande faktura, engångsfaktura och reservuttag.
 
-Samtliga 320 prov godkända lokalt i två delar, 290 och 30. Docker-byte från 0.3.1-dev och prov av säkerhetskopia med fiktiva uppgifter godkända. Nästa steg är att verifiera Actions, avbild och installation. Behåll tidigare säkerhetskopior för kontroll av äldre importer. Historiska saldon ändras inte automatiskt i databasen.
+Samtliga 320 prov godkända lokalt i två delar, 290 och 30. Docker-byte från 0.3.1-dev och prov av säkerhetskopia med fiktiva uppgifter godkända. Behåll tidigare säkerhetskopior för kontroll av äldre importer. Historiska saldon ändras inte automatiskt i databasen.
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [Actions 51627571622](https://github.com/Jfb3rg/KronSynq/actions/runs/51627571622) godkände 229 tester och byggde d3d8c9b0ea240a091e4bf472bdf3fb0b08e0a3ec. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:273b037780a399b4f886ba3f070f806e425987eea185392e929cd4163f3639e0`. Anonym hämtning och alla 28 programfiler verifierades. Den publicerade avbilden klarade separata prov med fiktiva uppgifter för status, årsskifte och årsavgift. Säkerhetskopian validerades före bytet på Unraid. Revision, databas, statusutlösare, filrättigheter, hälsa, nekad obehörig åtkomst och inloggningsvy kontrollerades efteråt.

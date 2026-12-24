@@ -7,7 +7,7 @@
 - Avstämt underskott skyddas mot upprepad täckning. En ändring mellan fordonsskatt och linser öppnar månaden igen.
 - Inställningarna fungerar efter säkerhetskopiering, temavalet sparas och löner i årsvyn öppnar Inkomster.
 - Excel-import skiljer lån med samma namn och varnar för förlorade kopplingar. Nya exporter bevarar fler uppgifter om sparande, reserver, autogiro, lån och utbetalningsdag.
-- 320 godkända lokala tester inklusive nya fall för samtliga 22 granskningspunkter.
+- Alla 320 tester godkända lokalt och i GitHub Actions, inklusive nya fall för samtliga 22 granskningspunkter. Utvecklingsversion c5fda41 verifierad på Unraid. Ladda om öppna flikar före redigering.
 
 ## 0.3.1-dev
 - Röd månad är ej påbörjad, gul är påbörjad och grön är klar. Markera själv månaden som klar i Status. Betalningar och belopp påverkas inte.
