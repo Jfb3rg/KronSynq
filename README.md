@@ -1,12 +1,18 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.2.1-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.0-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 ## Kom igång
 
 Välj år och månad. Skapa en tom månad eller importera en XLSX-fil under Import/Export. Lägg in nettolön, räkningar, avsättningar och levnadsbudget. På mobil öppnar du beloppen under de tre nyckeltalen. Ange ingångssaldon under Skulder & sparande. Prova att öppna en summa med formelknappen eller via tabellen i årsvyn.
 
-Välj nästa månad och granska källmånad, poster, avtal och belopp. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Avtal följer kalendern. Tom månad lägger inte in avtal. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Avstämda månader är skyddade mot ångra. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
+Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. I **Månad** kan du också redigera en ensam lön direkt. Om raden har utfall ändrar snabbfältet utfallet och visar det i rubriken. Flera löner redigeras var för sig under Inkomster.
+
+**Inaktiva inkomster** samlar övriga inkomster med noll i budget som saknar utfall och inte är avbockade. Välj ett namn och ange belopp. För att inaktivera en planerad inkomst öppnar du radens detaljer och bekräftar att just den månadens budget sätts till noll. Andra månader behålls. De två stavningarna av underhållsstöd visas som ett val. Sparade nollrader kan granskas separat.
+
+Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
+
+Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, avtal och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Avtal följer kalendern. Tom månad lägger inte in avtal. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Avstämda månader är skyddade mot ångra. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
 
 Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
 

@@ -11,3 +11,6 @@ Håll lönekonto, separata reserver och samlat kassaflöde isär. En betald öve
 
 ## Kontroller från 0.2.1-dev
 Prova Transport som enkelt månadsbelopp med både noll och positivt värde, inklusive komplettering efter import. Bevara en tidigare aktiverad transportreserv. Skilj vanlig kortinbetalning från kreditköp med separat faktura. Jämför både disponibelt och kassaflöde efter Excel-export och återimport. Kontrollera delsummor i betalningsfiltren, avstämningar vid ångra och dubblettkontroll för bokförda kalkyler.
+
+## Kontroller från 0.3.0-dev
+Prova Inkomster och Månad för samma period, med och utan tidigare lön, utfall, flera löner och inaktiva rader. Ändra aldrig lagrade rader när en grupp döljs eller liknande benämningar visas som ett val. Håll Excel-kontrollsummorna i BILL_GROUPS åtskilda från visningsgrupperna i display_kind. Stäm av delbelopp i månad, formel, år och underliggande poster. Prova hopfällning med filter och omladdning samt kopiering mellan befintliga månader över årsskifte. Kontrollera även att ändringar efter förhandsvisning kräver ny granskning.

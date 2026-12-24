@@ -1,15 +1,18 @@
 /* KronSynq – inloggning, router och månadsvy. */
 "use strict";
 
+const INCOME_KINDS = ["net_salary", "other_income", "benefit"];
 const SECTIONS = [
-  { key: "income", title: "Inkomster (netto)", kinds: ["net_salary", "other_income", "benefit"], add: "net_salary", sign: 1 },
-  { key: "fixed", title: "Fasta räkningar och lån", kinds: ["bill", "debt_payment"], add: "bill" },
+  { key: "fixed", title: "Fasta räkningar", kinds: ["bill"], add: "bill" },
+  { key: "loans", title: "Lån", kinds: ["debt_payment"], add: "debt_payment" },
   { key: "subs", title: "Kortabonnemang", kinds: ["card_sub"], add: "card_sub" },
-  { key: "autogiro", title: "Autogiro och sparande", kinds: ["autogiro", "savings_transfer"], add: "autogiro" },
+  { key: "autogiro", title: "Autogiro", kinds: ["autogiro"], add: "autogiro" },
+  { key: "savings", title: "Sparande", kinds: ["savings_transfer"], add: "savings_transfer" },
   { key: "allocs", title: "Avsättningar till reserver", kinds: ["reserve_alloc"], add: "reserve_alloc" },
   { key: "cash", title: "Betalningar ur reserv och kortfakturor", kinds: ["reserve_payment", "card_invoice"], add: "reserve_payment",
     note: "Räknas i kassaflödet men belastar inte disponibelt (kostnaden är redan budgeterad)." },
 ];
+const BILL_KINDS = SECTIONS.filter(s => !["allocs", "cash"].includes(s.key)).flatMap(s => s.kinds);
 const KINDS = {
   net_salary: "Utbetald lön", other_income: "Övrig nettoinkomst", benefit: "Bidrag", bill: "Fast räkning", debt_payment: "Lånebetalning",
   card_sub: "Kortabonnemang", autogiro: "Autogiro", savings_transfer: "Sparöverföring", reserve_alloc: "Avsättning till reserv",
@@ -87,9 +90,12 @@ async function route() {
 }
 
 /* ---------- månadsvy ---------- */
-VIEWS.manad = async (args, tok) => {
+function incomeView() { return location.hash.split("/")[1] === "inkomster"; }
+function gotoPeriod(y, m) { location.hash = `#/${incomeView() ? "inkomster" : "manad"}/${y}/${m}`; }
+
+VIEWS.inkomster = VIEWS.manad = async (args, tok) => {
   if (args[0] && args[1]) { ST.year = Number(args[0]); ST.month = Number(args[1]); }
-  $("#tabs a[data-v=manad]").setAttribute("href", `#/manad/${ST.year}/${ST.month}`);
+  for (const v of ["manad", "inkomster"]) $(`#tabs a[data-v=${v}]`).href = `#/${v}/${ST.year}/${ST.month}`;
   const d = await api("GET", `/api/month/${ST.year}/${ST.month}`);
   if (stale(tok)) return;
   renderMonth(d);
@@ -97,29 +103,35 @@ VIEWS.manad = async (args, tok) => {
 
 function gotoMonth(y, m) { location.hash = `#/manad/${y}/${m}`; }
 
+function currentPeriod(d) {
+  return ["inkomster", "manad"].includes(location.hash.split("/")[1]) && d.year === ST.year && d.month === ST.month;
+}
+
 function renderMonth(d) {
+  if (!currentPeriod(d)) return;
+  const incomes = incomeView();
   ST.data = d;
   const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
   const main = $("#main");
   const title = `${cap(monthName(d.month))} ${d.year}`;
-  const tb = h("div", { class: "toolbar" },
+  const tb = h("div", { class: "toolbar period-tools" },
     h("div", { class: "monthpick" },
-      h("button", { class: "btn icon", "aria-label": "Föregående månad", onclick: () => gotoMonth(d.prev.year, d.prev.month) }, "◀"),
+      h("button", { class: "btn icon", "aria-label": "Föregående månad", disabled: d.prev.year < 1900, onclick: () => gotoPeriod(d.prev.year, d.prev.month) }, "◀"),
       h("h1", { class: "label", style: null }, title),
-      h("button", { class: "btn icon", "aria-label": "Nästa månad", onclick: () => gotoMonth(d.next.year, d.next.month) }, "▶")),
-    h("button", { class: "btn", onclick: () => { const n = new Date(); gotoMonth(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
+      h("button", { class: "btn icon", "aria-label": "Nästa månad", disabled: d.next.year > 2200, onclick: () => gotoPeriod(d.next.year, d.next.month) }, "▶")),
+    h("button", { class: "btn", onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
     h("div", { class: "spacer" }),
-    d.exists ? h("div", { class: "seg", role: "group", "aria-label": "Visa" },
+    d.exists && !incomes ? h("div", { class: "seg", role: "group", "aria-label": "Visa" },
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
       h("button", { "aria-pressed": String(ST.mode === "cash"), onclick: () => { ST.mode = "cash"; renderMonth(ST.data); } }, "Kassaflöde")) : null,
-    d.exists && d.available.length>1 ? h("button",{class:"btn",onclick:()=>createMonth(d.year,d.month,d.prev)},"Komplettera") : null,
+    !incomes && d.exists && d.available.length>1 ? h("button",{class:"btn",onclick:()=>createMonth(d.year,d.month,d.prev)},"Komplettera") : null,
     d.can_undo ? h("button",{class:"btn",onclick:async()=>{
       if(await confirmDialog("Ångra senaste kopieringen","Oförändrade kopior tas bort. Ändrade och senare tillagda rader behålls. Avstämda månader är skyddade.","Ångra"))
         try { renderMonth(await api("POST","/api/month/"+d.year+"/"+d.month+"/undo",{})); }
         catch { /* API-anropet visar felmeddelandet. */ }
     }},"Ångra kopiering") : null,
-    d.exists && !d.next.exists ? h("button", { class: "btn", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Skapa ${monthName(d.next.month)} →`) : null,
-    d.exists ? h("button", { class: "btn", title: "Lägg in månadens abonnemangsdebiteringar", onclick: async () => { const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {}); toast(`${r.result.added} abonnemangsdebiteringar tillagda`); renderMonth(r); } }, "Synka abonnemang") : null);
+    d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)} →`) : null,
+    !incomes && d.exists ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: async () => { const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {}); toast(`${r.result.added} abonnemangsdebiteringar tillagda`); renderMonth(r); } }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"avtal")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
     main.replaceChildren(calendarBar(d),tb, h("div", { class: "card" },
@@ -131,52 +143,61 @@ function renderMonth(d) {
         h("a", { class: "btn", href: "#/import" }, "Importera Excel"))));
     return;
   }
-  const sm = d.summary;
   const parts = [calendarBar(d),tb, h("div", { id: "m-sum" }), h("div", { id: "m-body" })];
   main.replaceChildren(...parts);
   renderSummary(d);
   const body = $("#m-body");
-  if (ST.mode === "cash") body.replaceChildren(renderCashflow(d));
-  else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)), renderMonthNote(d));
+  if (incomes) body.replaceChildren(...incomeSections(d));
+  else if (ST.mode === "cash") body.replaceChildren(renderCashflow(d));
+  else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)).filter(Boolean), renderMonthNote(d));
   if (focusKey) { const el = $(`[data-fk="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
-  void sm;
 }
 
 function renderSummary(d) {
+  const active = document.activeElement;
+  const key = $("#m-sum").contains(active) && active.dataset.fk;
+  const text = key && active.value;
+  const position = key && active.selectionStart;
+  updateSummary(d);
+  // Ett svar på föregående inmatning kan komma efter att man börjat i nästa fält.
+  if (key) {
+    const next = $("#m-sum [data-fk='" + CSS.escape(key) + "']");
+    if (next && !active.readOnly) {
+      next.value = text;
+      next.focus({preventScroll:true});
+      if (position != null) next.setSelectionRange(position, active.selectionEnd);
+    }
+  }
+}
+
+function updateSummary(d) {
   const sm = d.summary, f = sm.formulas;
+  const incomes = incomeSummary(d);
+  if (incomeView()) {
+    $("#m-sum").replaceChildren(incomes);
+    return;
+  }
   const hero = h("div", { class: "hero" },
     tile("Kvar att betala", sm.remaining, `${sm.unpaid_count} obetalda poster · betalt ${fmt(sm.paid_total)}`, f.remaining),
     tile("Kvar att leva för", sm.disposable, `Disponibelt efter reserver · ${fmt(sm.disposable_per_week)}/vecka (${sm.weeks} v)`, f.disposable),
     tile("Kan sparas extra", sm.extra, `Efter levnadsbudget ${fmt(sm.living_budget)} (${fmt(sm.per_week)}/vecka)`, f.extra));
   const warns = sm.warnings.filter((w) => !w.acked).map((w) => renderWarning(d, w));
-  const gross = amountInput(d.data.gross, { "aria-label": "Bruttolön", "data-fk": "gross" });
-  const living = amountInput(d.data.living_budget, { "aria-label": "Levnadsbudget", "data-fk": "living" });
-  const saveMonthField = (input, key) => async () => {
-    let v;
-    try { v = readAmount(input) ?? 0; } catch (e) { toast(e.message, true); input.value = fmtIn(d.data[key]); return; }
-    if (v === d.data[key]) { input.value = fmtIn(v); return; }
-    const r = await api("PATCH", `/api/month/${d.year}/${d.month}`, { [key]: v }).catch(() => null);
-    if (r) { ST.data = r; renderSummary(r); updateSectionTotals(r); toast("Sparat"); } else input.value = fmtIn(d.data[key]);
-  };
-  gross.addEventListener("change", saveMonthField(gross, "gross"));
-  living.addEventListener("change", saveMonthField(living, "living_budget"));
-  for (const el of [gross, living]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") el.blur(); });
   const cell = (k, v, fx, extra) => h("div", null, h("div", { class: "k" }, k, fx ? fxBtn(fx, "ƒ") : null), extra || h("div", { class: "v" }, amtSpan(v)));
   const grid = h("div", { class: "sumgrid", "aria-label": "Månadens summor" },
-    cell("Bruttolön (ingår ej)", 0, null, gross),
-    cell("Nettoinkomster", sm.income_total, f.income),
+    incomes,
     cell("Räkningar", sm.bills_total, f.bills),
-    cell("varav sparande", sm.savings_part, null),
+    cell("Varav lån", sm.loans, null),
+    cell("Varav sparande", sm.savings_part, null),
     cell("Kvar efter räkningar", sm.left, f.left),
     cell("Transport", sm.allocs.transport, null, allocationControl(d,"transport","Transport")),
     cell("Skattereserv · linser", sm.allocs.tax, null, allocationControl(d,"tax","Skattereserv")),
-    cell("Levnadsbudget", 0, f.per_week, living),
+    cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")),
     cell("Utfall räkningar", sm.actual_bills, null, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
   const expanded=$("#m-sum .overview-grid")?.open;
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
   $("#m-sum").replaceChildren(hero, ...warns, ST.mode==="budget"?payments(d):"",
     matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
-      h("summary",null,"Belopp · Transport, skattereserv och budget"),grid):grid,reservePanel(d));
+      h("summary",null,"Belopp · Lön, transport och budget"),grid):grid,reservePanel(d));
   $$("#m-sum .reserve-card").forEach((el,i)=>{el.open=!!opened[i];});
 }
 
@@ -217,7 +238,7 @@ function openingDialog(acc, d) {
 
 function sectionItems(d, sec) {
   return d.items.filter(i => {
-    if (!sec.kinds.includes(i.kind)) return false;
+    if (!sec.kinds.includes(i.display_kind)) return false;
     if (ST.filter) return !["income","allocs"].includes(sec.key) &&
       !i.credit_purchase && Boolean(i.paid) === (ST.filter === 2);
     // En enkel transportbudget redigeras redan i beloppsöversikten.
@@ -233,28 +254,44 @@ function updateSectionTotals(d) {
 
 function renderSection(d, sec) {
   const items = sectionItems(d, sec);
-  if (ST.filter && !items.length) return h("div");
-  const head = h("div", { class: "card-head" },
-    h("div", { class: "section-title", style: null }, h("h2", null, sec.title), h("span", { class: "muted small" }, `${items.length} st`)),
-    h("div", { class: "row" }, h("span", { class: "tot", id: `tot-${sec.key}` }, amtSpan(sectionTotal(d, sec))),
-      h("button", { class: "btn", onclick: () => itemDialog(d, null, sec.add) }, "+ Lägg till")));
+  if (ST.filter && !items.length) return null;
+  const key = "kronsynq-group-" + sec.key;
+  let saved;
+  try { saved = localStorage.getItem(key); } catch { /* Privat surfning */ }
+  const group = h("details", { open: saved ? saved === "open" : !!items.length },
+    h("summary", { class: "section-title" }, h("h2", null, sec.title),
+      h("span", { class: "muted small" }, `${items.length} st`),
+      h("span", { class: "tot", id: `tot-${sec.key}` }, amtSpan(sectionTotal(d, sec)))),
+    sec.note ? h("p", { class: "muted small" }, sec.note) : null,
+    itemList(d, sec, items));
+  // Spara direkt, även om användaren byter månad innan toggle-händelsen utlöses.
+  $("summary", group).addEventListener("click", event => {
+    event.preventDefault();
+    group.open = !group.open;
+    try { localStorage.setItem(key, group.open ? "open" : "closed"); } catch { /* Valfritt */ }
+  });
+  const add = h("button", {class:"btn group-add", "aria-label":"Lägg till i " + sec.title,
+    onclick: () => itemDialog(ST.data, null, sec.add)}, "+", h("span", null, " Lägg till"));
+  return h("section", { class: "card bill-group", "aria-label": sec.title }, group, add);
+}
+
+function itemList(d, sec, items) {
+  if (!items.length) return h("p", {class:"muted"}, "Inga poster.");
   const table = h("table", { class: "items" },
     h("thead", null, h("tr", null,
-      h("th", { class: "c-paid" }, h("span", { class: "sr-only" }, "Betald"), "✓"), h("th", null, "Benämning"),
+      h("th", { class: "c-paid" }, h("span", { class: "sr-only" }, sec.key === "income" ? "Mottagen" : "Betald"), "✓"), h("th", null, "Benämning"),
       h("th", { class: "r" }, "Budget"), h("th", { class: "r" }, "Utfall"), h("th", null, sec.key === "income" ? "Utbetalning" : "Förfaller"),
       h("th", null, "Betalningssätt"), h("th", null, "Anteckning"), h("th", { class: "r" }, h("span", { class: "sr-only" }, "Åtgärder")))),
     h("tbody", null, items.map((it) => itemRow(d, it, sec))));
   const mlist = h("ul", { class: "mlist" }, items.map((it) => itemCard(d, it, sec)));
-  return h("section", { class: "card", "aria-label": sec.title }, head,
-    sec.note ? h("p", { class: "muted small", style: null }, sec.note) : null,
-    items.length ? [table, mlist] : h("p", { class: "muted" }, "Inga poster."));
+  return [table, mlist];
 }
 
 const COLS = ["label", "budget", "actual", "due", "method", "note"];
 function itemRow(d, it, sec) {
   const tr = h("tr", { class: it.paid ? "paid" : null, "data-id": it.id });
   const fk = (c) => `${it.id}:${c}`;
-  const paid = h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `Betald: ${it.label}`, "data-fk": fk("paid"),
+  const paid = h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `${sec.key === "income" ? "Mottagen" : "Betald"}: ${it.label}`, "data-fk": fk("paid"),
     onchange: async () => { tr.classList.toggle("paid", paid.checked); await saveItem(it, { paid: paid.checked }); } });
   const label = h("input", { value: it.label, "aria-label": "Benämning", "data-col": "label", "data-fk": fk("label") });
   const derived = it.kind === "debt_payment" && (it.amort !== null || it.interest !== null);
@@ -290,7 +327,7 @@ function itemRow(d, it, sec) {
   const src = it.source_ref ? h("div", { class: "src", title: "Källcell vid import" }, it.source_ref) : null;
   const badges = [];
   if (it.marker) badges.push(h("span", { class: "badge", title: "Symbol från Excel (tolkas inte)" }, it.marker));
-  if (it.kind !== sec.add && SECTIONS.find((x) => x.key === sec.key).kinds.length > 1) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
+  if (it.kind !== it.display_kind || (it.kind !== sec.add && sec.kinds.length > 1)) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
   if (it.orig_currency && it.orig_currency !== "SEK") badges.push(h("span", { class: "badge", title: it.note }, it.orig_currency));
   if (!it.recurring) badges.push(h("span", { class: "badge", title: "Kopieras inte till nästa månad" }, "engång"));
   tr.append(
@@ -307,7 +344,7 @@ function itemRow(d, it, sec) {
 function rowKeys(e, el) {
   const col = el.dataset.col;
   const move = (dir) => {
-    const inputs = $$(`table.items [data-col="${col}"]`);
+    const inputs = $$(`table.items [data-col="${col}"]`).filter(input => !input.closest("details:not([open])") && input.getClientRects().length);
     const i = inputs.indexOf(el);
     const next = inputs[i + dir];
     if (next) { next.focus(); if (next.select) next.select(); }
@@ -322,7 +359,7 @@ function rowKeys(e, el) {
 function itemCard(d, it, sec) {
   const li = h("li", { class: it.paid ? "paid" : null });
   const outflow = sec.key !== "income" && sec.key !== "allocs";
-  const chk = h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `Betald: ${it.label}`,
+  const chk = h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `${sec.key === "income" ? "Mottagen" : "Betald"}: ${it.label}`,
     onchange: async () => { li.classList.toggle("paid", chk.checked); await saveItem(it, { paid: chk.checked }); } });
   const meta = [it.due_date ? `förfaller ${it.due_date}` : (it.pay_day ? `den ${it.pay_day}:e` : null), METHOD_LABEL[it.method || ""] !== "—" ? METHOD_LABEL[it.method] : null,
     it.actual !== null ? `utfall ${fmt(it.actual)}` : null].filter(Boolean).join(" · ");
@@ -337,9 +374,16 @@ function itemCard(d, it, sec) {
 async function saveItem(it, patch) {
   try {
     const r = await api("PATCH", `/api/items/${it.id}`, patch);
+    if (!currentPeriod(r)) return true;
+    const wasInactive = inactiveIncome(it), group = it.display_kind;
     Object.assign(it, r.items.find((x) => x.id === it.id) || {});
     ST.data = r;
-    if (ST.filter && ("paid" in patch || "method" in patch)) renderMonth(r); else {renderSummary(r); updateSectionTotals(r);}
+    if (group !== it.display_kind || (incomeView() ? wasInactive !== inactiveIncome(it) : ST.filter && ("paid" in patch || "method" in patch))) {
+      renderMonth(r);
+    } else {
+      renderSummary(r);
+      updateSectionTotals(r);
+    }
     return true;
   } catch { return false; }
 }
@@ -349,12 +393,12 @@ async function deleteItem(it) {
   renderMonth(r); toast("Posten togs bort");
 }
 
-function itemDialog(d, it, kind, presetAccount=null) {
+function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const isNew = !it;
-  it = it || { kind, label: "", category: "", budget: 0, actual: null, paid: 0, due_date: null, pay_day: null, method: "", note: "", recurring: kind === "reserve_payment" || kind === "card_invoice" ? 0 : 1, marker: "", account_id: presetAccount, debt_id: null, amort: null, interest: null };
+  it = it || { kind, label: presetLabel, category: "", budget: 0, actual: null, paid: 0, due_date: null, pay_day: null, method: "", note: "", recurring: kind === "reserve_payment" || kind === "card_invoice" ? 0 : 1, marker: "", account_id: presetAccount, debt_id: null, amort: null, interest: null };
   const f = {
     label: h("input", { value: it.label, maxlength: 120 }),
-    kind: select(Object.entries(d.kinds), it.kind),
+    kind: select(Object.entries(d.kinds).filter(([k]) => !incomeView() || INCOME_KINDS.includes(k)), it.kind),
     category: h("input", { value: it.category || "", maxlength: 60 }),
     budget: amountInput(it.budget),
     actual: amountInput(it.actual, { placeholder: "inte angivet" }),
@@ -416,7 +460,7 @@ function itemDialog(d, it, kind, presetAccount=null) {
       wrapDue, wrapPayDay, field("Betalningssätt", f.method), field("Kategori", f.category), wrapAcc,wrapClass),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     hint, wrapDebt,
-    h("div", { class: "row", style: null }, h("label", { class: "check" }, f.paid, "Betald"), h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
+    h("div", { class: "row", style: null }, h("label", { class: "check" }, f.paid, incomeView() ? "Mottagen" : "Betald"), h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
     it.source_ref ? h("p", { class: "muted small" }, `Importerad från ${it.source_ref}`) : null);
   const collect = (bq,aq) => {
@@ -435,6 +479,13 @@ function itemDialog(d, it, kind, presetAccount=null) {
     return p;
   };
   const buttons = [];
+  if (!isNew && canDeactivateIncome(it)) {
+    buttons.push({label:"Inaktivera", onClick: async (close) => {
+      close();
+      await deactivateIncome(it);
+      return false;
+    }});
+  }
   if (!isNew) buttons.push({ label: "Ta bort", cls: "danger", onClick: async (close) => { close(); await deleteItem(it); return false; } });
   buttons.push({ label: "Avbryt" }, {
     label: isNew ? "Lägg till" : "Spara", cls: "primary", onClick: async () => {
@@ -444,7 +495,7 @@ function itemDialog(d, it, kind, presetAccount=null) {
       const aq=await f.actual.quote();
       if(aq===false || !body.isConnected || rawBudget!==f.budget.value) return false;
       const p = collect(bq,aq);
-      const r = isNew ? await api("POST", "/api/items", { year: ST.year, month: ST.month, ...p }) : await api("PATCH", `/api/items/${it.id}`, p);
+      const r = isNew ? await api("POST", "/api/items", { year: d.year, month: d.month, ...p }) : await api("PATCH", `/api/items/${it.id}`, p);
       renderMonth(r); toast(isNew ? "Posten lades till" : "Sparat");
     },
   });

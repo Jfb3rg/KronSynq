@@ -237,6 +237,7 @@ def month_payload(conn, y, m):
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     for i in items:
         i["eff"] = calc.eff(i)
+        i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
         for key in ("budget_fx","actual_fx"):
             if i[key]:
@@ -408,6 +409,28 @@ def check_balance(req,aid):
             req.conn.execute("UPDATE accounts SET budget_only=0 WHERE id=?", (aid,))
             req.conn.execute("INSERT OR REPLACE INTO reserve_checks VALUES(?,?,?,?)",(aid,y,m,balance))
     return month_payload(req.conn,y,m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/salary")
+def set_salary(req, y, m):
+    """Snabbfältet får bara ändra den enda lönerad användaren såg."""
+    y, m = v_ym(y, m)
+    data = req.json()
+    value = v_int(data.get("amount"), "Lön")
+    with db.tx(req.conn):
+        mo, items = calc.load_month(req.conn, y, m)
+        rows = [i for i in items if i["kind"] == "net_salary"]
+        row = rows[0] if rows else {}
+        if not mo or len(rows) > 1 or any(row.get(k) != data.get(k) for k in ("id", "budget", "actual")):
+            raise ApiError(409, "Löneunderlaget har ändrats. Kontrollera fliken Inkomster.")
+        if not row:
+            req.conn.execute("INSERT INTO items(month_id,kind,label,budget,recurring,series_key) "
+                             "VALUES(?,'net_salary','Lön',?,1,?)", (mo["id"], value, db.new_series()))
+        elif row["actual"] is not None:
+            req.conn.execute("UPDATE items SET actual=?,actual_fx=NULL WHERE id=?", (value, row["id"]))
+        else:
+            req.conn.execute("UPDATE items SET budget=?,budget_fx=NULL WHERE id=?", (value, row["id"]))
+    return month_payload(req.conn, y, m)
 
 
 @route("POST", r"/api/month/(\d{4})/(\d{1,2})/allocation")

@@ -3,8 +3,9 @@
 
 /* ---------- år ---------- */
 const YEAR_ROWS = [
-  ["income_total", "Nettoinkomster", true], ["fixed", "Fasta räkningar och lån", true], ["subs", "Abonnemang", true],
-  ["autogiro", "Autogiro och sparande", true], ["bills_total", "Summa räkningar", true], ["savings_part", "varav sparande", true],
+  ["income_total", "Nettoinkomster", true], ["fixed_only", "Fasta räkningar", true], ["loans", "Lån", true],
+  ["subs", "Kortabonnemang", true],
+  ["autogiro_only", "Autogiro", true], ["savings_part", "Sparande", true], ["bills_total", "Summa räkningar", true],
   ["left", "Kvar efter räkningar", true], ["allocs_total", "Transport och reserver", true], ["disposable", "Disponibelt", true],
   ["living_budget", "Levnadsbudget", true], ["extra", "Möjligt extra sparande", true],
   ["reserve_payments", "Betalt ur reserv (kassaflöde)", true], ["card_invoices", "Kreditkortsfakturor (kassaflöde)", true],

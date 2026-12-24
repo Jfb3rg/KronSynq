@@ -1,4 +1,7 @@
-# KronSynq 0.2.1-dev
+# KronSynq 0.3.0-dev
+
+## Utveckling 2026-12-24
+Månad är kvar som startsida. Inkomster följer samma period. Lön med utfall, flera löner, nollrader och snabbändring av lön har egna prov. Äldre räkningar och autogiron med lånebenämning grupperas vid visning utan att skapa amorteringar. Excel-kontrollsummorna behåller bladets tidigare uppdelning. Claude Code utvecklade kopieringsdialogen och webbläsarprov för nya och befintliga målmånader, årsskifte, mobil och samtidiga ändringar. Databasschema 2 är oförändrat. Alla 210 prov godkända lokalt i två delar, 198 och 12. Extra kontroll av tangentbordsnavigering över en stängd grupp ledde till rättning och nytt prov. Uppgradering från 0.2.1-dev testad med en fiktiv databas.
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [Actions 51518664076](https://github.com/Jfb3rg/KronSynq/actions/runs/51518664076) körde 200 godkända prov och byggde 7da9861495f409f0f782325ab84795d49d6f63b0. Den första Actions-körningen stoppade bygget när en andra import påbörjades för tidigt i ett webbläsarprov. Formuläret låses nu under sparandet och provet väntar på historikraden. Verifierat även med fördröjda svar. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:3fa293fc2a2884c2ef682af6e3a08e481694ff67e0ad0455f4b560c8798221b6`. Anonym hämtning och alla 27 programfiler kontrollerade. Unraid kör den verifierade avbilden. Säkerhetskopia validerad före byte. Hälsokontroll, beständig databas, filrättigheter, inloggningsvy och nekad obehörig åtkomst verifierade.

@@ -314,3 +314,48 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 .reserve-card summary{min-width:0}
 .reserve-card .tablewrap{max-width:100%}
 .reserve-card th:first-child,.reserve-card td:first-child{position:sticky;left:0;background:var(--surface)}
+
+/* Månadsöversikten och inkomstfliken använder samma fyra belopp. */
+.income-grid.sumgrid {grid-template-columns:repeat(2,minmax(0,1fr)); max-width:620px}
+.sumgrid > .income-grid {grid-column:span 2;grid-row:span 2;padding:0;border-radius:0;border-width:0 1px 1px 0}
+.income-grid .k {min-height:26px}
+.income-grid .v {overflow-wrap:anywhere}
+.income-grid .k a {color:var(--accent)}
+.inactive-income summary {display:flex;gap:8px;font-weight:600}
+.bill-group {position:relative;padding-block:8px}
+.bill-group summary {display:flex;padding-right:116px;align-items:center;min-height:44px}
+.bill-group h2 {margin:0;overflow-wrap:anywhere}
+.bill-group summary::before,.inactive-income summary::before {content:"";width:8px;height:8px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(-45deg);margin:0 5px 0 2px;flex-shrink:0}
+.bill-group details[open]>summary::before,.inactive-income[open]>summary::before,.inactive-income details[open]>summary::before {transform:rotate(45deg);margin-bottom:4px}
+.bill-group .group-add {position:absolute;top:10px;right:14px}
+.bill-group .tot {text-align:right}
+.sync-subs .short {display:none}
+.btn.copy-next {border-color:var(--accent);color:var(--accent);font-weight:600}
+@media(min-width:1001px){
+ #m-sum > .sumgrid:not(.income-grid) {grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:1000px){
+ .bill-group summary {padding-right:44px;gap:4px;display:grid;grid-template-columns:16px 1fr auto}
+ .bill-group summary h2 {font-size:15px}
+ .bill-group .tot {font-size:14px}
+ .bill-group summary .muted {display:none}
+ .period-tools .btn,.period-tools .seg button {padding-inline:9px;font-size:14px}
+ .group-add span {display:none}
+ .bill-group .group-add {font-size:20px;right:8px;padding:0;width:40px}
+ .income-grid input {font-size:16px}
+}
+@media(max-width:389px){
+ .sync-subs span {display:none}
+ .sync-subs .short {display:inline}
+}
+@media(max-width:365px){
+ .bill-group summary {grid-template-columns:16px 1fr}
+ .bill-group .tot {grid-column:2;margin-left:0;text-align:left}
+ .period-tools .btn,.period-tools .seg button {padding-inline:7px;font-size:13px}
+}
+@media(max-width:365px){
+ .mlist li {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;row-gap:2px}
+ .mlist .chk {grid-area:1/1/3/2}
+ .mlist .amtcol {grid-area:2/2;text-align:left;overflow-wrap:anywhere}
+ .mlist button.open {grid-area:1/3/3/4}
+}

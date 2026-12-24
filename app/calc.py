@@ -33,6 +33,17 @@ KIND_LABEL = {
 METHODS = ("autogiro", "e-faktura", "kort", "kreditkort", "swish", "manuell", "övrigt", "")
 
 
+# Äldre månadsblad skiljer inte lån från andra räkningar. Etiketten
+# styr bara placeringen i översikten, aldrig amortering eller skuldsaldo.
+LOAN_LABEL = re.compile(r"\b(?:bil|bo|privat|studie|bank|bostads)?lån\s*$", re.I)
+
+
+def display_kind(item):
+    if item["kind"] in ("bill", "autogiro") and LOAN_LABEL.search(item.get("label") or ""):
+        return "debt_payment"
+    return item["kind"]
+
+
 def payment_class(item):
     if item.get("payment_class"):
         return item["payment_class"]
@@ -114,6 +125,11 @@ def summarize(month, items, accounts, weeks=4):
     bills_total = sum(groups.values())
     savings_part = total(("savings_transfer",))
     debt_part = total(("debt_payment",))
+    display = dict.fromkeys(BILL_KINDS, 0)
+    for k in BILL_KINDS:
+        for i in by.get(k, []):
+            display[display_kind(i)] += eff(i)
+    other_income_total = inc["other_income"] + inc["benefit"]
     left = income_total - bills_total
 
     allocs = {"transport": 0, "tax": 0, "other": 0}
@@ -139,9 +155,12 @@ def summarize(month, items, accounts, weeks=4):
     fx["income"] = _formula("Nettoinkomster", [
         ("Utbetald lön", inc["net_salary"], "+"), ("Övrigt netto", inc["other_income"], "+"),
         ("Bidrag", inc["benefit"], "+")], income_total)
+    fx["other_income"] = _formula("Övriga inkomster", [
+        ("Övrigt netto", inc["other_income"], "+"), ("Bidrag", inc["benefit"], "+")], other_income_total)
     fx["bills"] = _formula("Räkningar", [
-        ("Fasta räkningar", groups["fixed"], "+"), ("Abonnemang", groups["subs"], "+"),
-        ("Autogiro", groups["autogiro"], "+")], bills_total)
+        ("Fasta räkningar", display["bill"], "+"), ("Lån", display["debt_payment"], "+"),
+        ("Kortabonnemang", groups["subs"], "+"), ("Autogiro", display["autogiro"], "+"),
+        ("Sparande", savings_part, "+")], bills_total)
     fx["left"] = _formula("Kvar efter räkningar", [
         ("Nettoinkomster", income_total, "+"), ("Räkningar", bills_total, "-")], left)
     fx["disposable"] = _formula("Disponibelt efter reserver", [
@@ -193,6 +212,9 @@ def summarize(month, items, accounts, weeks=4):
     return {
         "gross": month.get("gross") or 0,
         "income": inc, "income_total": income_total,
+        "other_income_total": other_income_total,
+        # Behåll de ursprungliga grupperna för kontrollsummor vid Excel-import.
+        "fixed_only": display["bill"], "autogiro_only": display["autogiro"], "loans": display["debt_payment"],
         "bills": groups, "bills_total": bills_total,
         "savings_part": savings_part, "debt_part": debt_part,
         "consumption_part": bills_total - savings_part,
@@ -380,7 +402,7 @@ def sync_subscriptions(conn, year, month):
 # ---------- År ----------
 
 METRICS = ("income_total", "bills_total", "left", "allocs_total", "disposable", "living_budget", "extra",
-           "savings_part", "reserve_payments", "card_invoices", "gross")
+           "fixed_only", "loans", "autogiro_only", "savings_part", "reserve_payments", "card_invoices", "gross")
 
 
 def year_summary(conn, year):
@@ -439,9 +461,11 @@ def year_summary(conn, year):
             "balances": balances}
 
 
+DISPLAY_DRILL = {"fixed_only": "bill", "loans": "debt_payment", "autogiro_only": "autogiro"}
 DRILL = {
     "income_total": INCOME_KINDS, "bills_total": BILL_KINDS, "savings_part": ("savings_transfer",),
     "allocs_total": (ALLOC_KIND,), "reserve_payments": ("reserve_payment",), "card_invoices": ("card_invoice",),
+    **dict.fromkeys(DISPLAY_DRILL, ("bill", "debt_payment", "autogiro")),
     "fixed": BILL_GROUPS["fixed"], "subs": BILL_GROUPS["subs"], "autogiro": BILL_GROUPS["autogiro"],
 }
 
@@ -473,7 +497,10 @@ def drill(conn, year, metric, month=None):
         q += " AND mo.month=?"
         args.append(month)
     q += " ORDER BY mo.month, i.sort, i.id"
-    return [dict(r) for r in conn.execute(q, args)]
+    rows = [dict(r) for r in conn.execute(q, args)]
+    if metric in DISPLAY_DRILL:
+        return [r for r in rows if display_kind(r) == DISPLAY_DRILL[metric]]
+    return rows
 
 
 # ---------- Kalkyler (egna parametrar, inga förinställda regler) ----------
