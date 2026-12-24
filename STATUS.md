@@ -1,5 +1,10 @@
 # KronSynq 0.3.5-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[GitHub Actions 51660167590](https://github.com/Jfb3rg/KronSynq/actions/runs/51660167590) godkände 391 prov för `8925409b7ee603ea79c05fb50caec4e87662c681`. Utvecklingsversionen installerades med `ghcr.io/jfb3rg/kronsynq@sha256:09e53cc7162f02de24de85b8b44b26fbc76cfecff7a6f8bd4fe42d86b22e1cb3`. Båda etiketterna kontrollerade. Anonym hämtning och alla 29 programfiler verifierade. Isolerad nyinstallation och byte från 0.3.4-dev godkända. Kontrollerad säkerhetskopia före installation. Oförändrade ekonomitabeller bekräftade efter installationen.
+
+Unraid klarade kontroll av hälsa, rättigheter, databas, åtkomst utan inloggning, levererade filer och versionsnummer i Chromium vid 320, 390, 768 och 1 440 pixlar. Inloggade prov utfördes på Debian med enbart fiktiva uppgifter. Invänta användarens godkännande före stabil version.
+
 ## Abonnemang och sparande
 391 godkända prov lokalt i fyra grupper (17, 143, 82 och 149). Nyinstallation och uppgradering från 0.3.4-dev godkända med fiktiva uppgifter i isolerad Docker. Claude Code granskade bland annat betalsätt vid återstart, snabb inmatning, årsbelopp och egna syften vid återimport. Dessa områden har fått rättningar och utökade prov.
 
