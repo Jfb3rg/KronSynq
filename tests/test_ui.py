@@ -57,9 +57,11 @@ class UiTest(ServerMixin, unittest.TestCase):
         shot(p, f"import-forhandsgranskning-{p.viewport_size['width']}.png")
         ov = p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
         self.assertLessEqual(ov, 0, "import")
-        p.get_by_role("button", name="Importera", exact=True).click()
-        p.wait_for_selector("text=Importhistorik")
-        p.wait_for_selector("text=ångrad", state="detached")
+        with p.expect_response("**/api/import/commit") as response:
+            p.get_by_role("button", name="Importera", exact=True).click()
+        self.assertTrue(response.value.ok)
+        # Rubriken finns redan före importen. Knappen visas först med den nya historikraden.
+        expect(p.get_by_role("button", name="Ångra", exact=True)).to_be_visible()
 
     def test_desktop_1440(self):
         p = self.page(1440, 900)

@@ -136,7 +136,7 @@ VIEWS.import = async (args, tok) => {
   };
   $("#main").replaceChildren(
     h("h1", null, "Import och export"),
-    h("section", { class: "card" }, h("h2", null, "Importera Excel (lokalt)"),
+    h("section", { id: "imp-form", class: "card" }, h("h2", null, "Importera Excel (lokalt)"),
       h("p", { class: "muted small" }, "Filen läses bara i minnet och ändras aldrig. Makron körs inte och externa länkar följs inte. Du ser allt innan något sparas; importen sker i en transaktion och kan ångras."),
       h("div", { class: "row" }, field("Välj Excel-fil (.xlsx)", file), field("År för månadsbladen 1–12", year), h("button", { class: "btn primary", onclick: doPreview }, "Förhandsgranska")),
       h("details", null, h("summary", null, "Kolumnmappning (valfritt)"),
@@ -220,16 +220,26 @@ async function refreshCompare() {
   h("p", { class: "muted small" }, "Visar disponibelt för varje månad samt alla avvikelser. C26 och C27 är delsummor och läses aldrig som utgifter."));
 }
 
-async function commitImport() {
-  const p = IMP.preview;
+async function commitImport(event) {
+  const p = IMP.preview, box = $("#imp-result");
+  if (!p || !box || box.inert) return;
+  const form = $("#imp-form");
+  const button = event.currentTarget, label = button.textContent;
+  button.textContent = "Importerar…";
+  form.inert = box.inert = true;
   try {
     const r = await api("POST", "/api/import/commit", { token: p.token, decisions: IMP.decisions, strategies: IMP.strategies, allow_duplicate: p.duplicate_file }, { quiet: true });
-    toast(`Import klar: ${r.summary.items} poster`);
+    if (!box.isConnected) return;
     IMP.preview = null;
     ST.year = p.year;
-    route();
+    await route();
+    toast(`Import klar med ${r.summary.items} poster`);
     if ((r.summary.skipped_items || []).length) skippedDialog(r.summary);
   } catch (e) { toast(e.message, true); }
+  finally {
+    button.textContent = label;
+    form.inert = box.inert = false;
+  }
 }
 
 function skippedDialog(summary) {
