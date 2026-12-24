@@ -1,4 +1,13 @@
-# KronSynq 0.3.2-dev
+# KronSynq 0.3.3-dev
+
+## Uppföljning av KRAV.md 2026-12-24
+Alla 348 tester godkända lokalt i två delar, 304 och 44. Docker-prov och uppgradering från 0.3.2-dev med fiktiva uppgifter godkända.
+
+Samtliga sex granskningsområden har fått rättningar. Claude Code utvecklade aviseringarna och hanteringen av kompletterande Excel-blad samt granskade integrationen. Extra omprov omfattar bankkonton, manuella radval även på mallens rad, gles export och borttagning av en kopia efter återställning. Bokförda saldon och plan redovisas separat. Befintliga API-fält för plan behålls för kompatibilitet. Databasschema 2 är oförändrat.
+
+Kompakt vy och fällbara grupper sparas i webbläsaren. Kontrollera på fysisk mobil att månadsvyn passar betalningsrutinen. Äldre importer kompletteras inte automatiskt. Ingen omimport krävs för uppdateringen.
+
+## 0.3.2-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [Actions 51637548776](https://github.com/Jfb3rg/KronSynq/actions/runs/51637548776) godkände samtliga 320 tester och byggde `c5fda414b008582ecaf2160662626db037bd5d51`. Både dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:3feee27f82886c29dbae785a16f33c71d958aeb3ef3e960c6fc20cacda5ba782`. Avbilden hämtades anonymt. Alla 28 programfiler stämde med källkoden både lokalt och på Unraid. Den publicerade avbilden klarade isolerade prov med fiktiva uppgifter, inklusive uppgradering från 0.3.1-dev.

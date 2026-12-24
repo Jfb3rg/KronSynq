@@ -3,6 +3,7 @@
 Filen läses enbart i minnet. Makron körs aldrig, externa länkar följs aldrig och formler utvärderas
 bara med den egna säkra utvärderaren (app.formula).
 """
+import datetime
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import re
 import zipfile
 
 import openpyxl
+from openpyxl.worksheet.formula import DataTableFormula
 
 from . import money
 from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, summarize
@@ -19,7 +21,7 @@ from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text
 
 MAX_FILE = 15 * 1024 * 1024
 MAX_UNZIPPED = 150 * 1024 * 1024
-MAX_SUPP_CELLS = 5000
+MAX_SUPP_CELLS = 500_000  # ifyllda celler i alla kompletterande blad. Fler avbryter importen, inget kapas.
 MONTH_SHEETS = [str(i) for i in range(1, 13)]
 SUPPLEMENTARY = ["ÄNDRA!!", "Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd", "Unerhåll uträkning avdrag", "Blad1"]
 YEAR_SHEET = "ÅRS Ekonomi"
@@ -155,25 +157,40 @@ def load_workbook(data):
         wb_v = openpyxl.load_workbook(io.BytesIO(data), data_only=True, keep_links=False, keep_vba=False)
     except Exception as e:  # openpyxl kastar många olika fel för trasiga filer
         raise ImportFailure(f"Filen kunde inte läsas som Excel-arbetsbok ({type(e).__name__}).")
-    sheets = {}
+    sheets, titles, extra = {}, {ws.title for ws in wb_f.worksheets}, 0
     for ws in wb_f.worksheets:
-        wv = wb_v[ws.title]
+        # Namn som bara skiljer sig i blanksteg får inte skriva över varandra.
+        name = ws.title.strip()
+        if name != ws.title and (name in titles or name in sheets):
+            name = ws.title
+        month = name in MONTH_SHEETS
+        # Läs bara celler som finns i filen. iter_rows går igenom hela ytan fram till den yttersta cellen
+        # och ws.cell skapar nya celler, vilket låser minnet för ett glest blad.
+        saved = wb_v[ws.title]._cells
         cells = {}
-        for row in ws.iter_rows():
-            for c in row:
-                v = c.value
-                if v is None:
-                    continue
-                if hasattr(v, "text"):  # ArrayFormula o.d.
-                    v = "=" + str(v.text).lstrip("=")
-                cached = wv.cell(row=c.row, column=c.column).value
-                if isinstance(v, str) and v.startswith("="):
-                    cells[(c.column, c.row)] = {"f": v, "v": cached}
-                else:
-                    if hasattr(v, "isoformat"):
-                        v = v.isoformat()[:10]
-                    cells[(c.column, c.row)] = {"f": None, "v": v}
-        sheets[ws.title.strip()] = {"title": ws.title, "cells": cells}
+        for (r, col), c in sorted(ws._cells.items()):
+            v = c.value
+            if v is None:
+                continue
+            cached = saved[(r, col)].value if (r, col) in saved else None
+            if isinstance(v, DataTableFormula):
+                v = cached if cached is not None else "Datatabell utan sparat resultat"
+            elif hasattr(v, "text"):  # ArrayFormula o.d.
+                v = "=" + str(v.text).lstrip("=")
+            if isinstance(v, str) and v.startswith("="):
+                cells[(col, r)] = {"f": v, "v": cached}
+            else:
+                if hasattr(v, "isoformat"):
+                    # Klockslag behålls i kompletterande blad. Månadsbladen använder bara datumet.
+                    midnight = isinstance(v, datetime.datetime) and v.time() == datetime.time()
+                    v = v.isoformat()[:10] if month or midnight else v.isoformat()
+                cells[(col, r)] = {"f": None, "v": v}
+        if not month:
+            extra += len(cells)
+            if extra > MAX_SUPP_CELLS:
+                raise ImportFailure(f"De kompletterande bladen har fler än {MAX_SUPP_CELLS} ifyllda celler och kan inte "
+                                    "sparas i sin helhet. Importen avbröts och inget har sparats.")
+        sheets[name] = {"title": ws.title, "cells": cells}
     return sheets
 
 
@@ -856,11 +873,11 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 if isinstance(ci["value"], (int, float)) and c != col_to_num(mp["income"]["info"]):
                     pass
                 else:
-                    unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"])[:60], "kind": "symbol"})
+                    unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"]), "kind": "symbol"})
                     continue
             val = ci["value"]
             is_num = isinstance(val, (int, float)) and not isinstance(val, bool)
-            unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"])[:60],
+            unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"]),
                              "kind": "amount" if is_num else "text"})
             if is_num and val != 0:
                 lv = book.cell(sname, c - 1, r)["value"] if c > 1 else None
@@ -887,14 +904,17 @@ def analyze(data, year, mapping=None, filename="", conn=None):
     # ÅRS Ekonomi: formler som bara refererar en månad
     if YEAR_SHEET in sheets:
         ys = sheets[YEAR_SHEET]["cells"]
+        texts = {}
+        for (c, r), cell in ys.items():
+            if isinstance(cell["v"], str):
+                texts.setdefault(r, []).append((c, cell["v"]))
         for (c, r), cell in sorted(ys.items(), key=lambda x: (x[0][1], x[0][0])):
             if not cell["f"]:
                 continue
             msheets = {x[0] for x in references(cell["f"], YEAR_SHEET) if x[0] in MONTH_SHEETS}
             if len(msheets) != 1:
                 continue
-            row_label = " ".join(str(v["v"]) for (cc, rr), v in ys.items()
-                                 if rr == r and cc < c and isinstance(v["v"], str))
+            row_label = " ".join(v for cc, v in texts.get(r, []) if cc < c)
             if any(re.search(rf"\b{n}\b", row_label, re.I) for n in MONTH_NAMES) or re.fullmatch(r"\s*\d{1,2}\s*", row_label):
                 continue
             only = next(iter(msheets))
@@ -1632,11 +1652,11 @@ def commit(conn, preview, decisions=None, strategies=None):
         if name in MONTH_SHEETS:
             continue
         cells = []
-        for (c, r), cell in sorted(sh["cells"].items(), key=lambda x: (x[0][1], x[0][0]))[:MAX_SUPP_CELLS]:
+        for (c, r), cell in sorted(sh["cells"].items(), key=lambda x: (x[0][1], x[0][0])):
             v = cell["v"]
             cells.append({"ref": ref(c, r), "c": c, "r": r, "v": v if isinstance(v, (int, float, str)) or v is None else str(v),
                           "f": cell["f"]})
-        meta = {"cells": cells, "notes": [f["text"] for f in keep_notes if f["sheet"] == name]}
+        meta = {"cells": cells, "total": len(cells), "notes": [f["text"] for f in keep_notes if f["sheet"] == name]}
         conn.execute("INSERT INTO supplementary_sheets(import_batch, name, cells) VALUES(?,?,?)",
                      (batch, name, json.dumps(meta, ensure_ascii=False)))
     summary["transport_zero_preserved"] = True

@@ -42,16 +42,18 @@ def evaluate_workbook(wb, skip=()):
     out = {}
     for ws in wb.worksheets:
         vals = {}
-        for row in ws.iter_rows():
-            for c in row:
-                if isinstance(c.value, str) and c.value.startswith("=") and (ws.title, c.coordinate) not in skip:
-                    try:
-                        v = ev.cell_value(ws.title, c.column, c.row)
-                    except (FormulaError, TypeError):
-                        continue
-                    if isinstance(v, float) and v.is_integer():
-                        v = int(v)
-                    vals[c.coordinate] = v
+        # Bara egna formler. En gles arbetsbok kan ha sista cellen långt utanför tabellen.
+        # Utvärderingen kan skapa tomma referensceller, så ta en ögonblicksbild först.
+        for c in list(ws._cells.values()):
+            if c.data_type != "f" or (ws.title, c.coordinate) in skip:
+                continue
+            try:
+                v = ev.cell_value(ws.title, c.column, c.row)
+            except (FormulaError, TypeError):
+                continue
+            if isinstance(v, float) and v.is_integer():
+                v = int(v)
+            vals[c.coordinate] = v
         out[ws.title] = vals
     return out
 

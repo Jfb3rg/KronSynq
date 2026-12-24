@@ -210,6 +210,17 @@ def summarize(month, items, accounts, weeks=4):
     fx["real"] = _formula("Faktiskt kassaflöde", [("In", received, "+"), ("Ut", spent, "-")], real["net"])
     budget_bills = sum(i["budget"] for k in BILL_KINDS for i in by.get(k, []))
     actual_items = [i for k in BILL_KINDS for i in by.get(k, []) if i["actual"] is not None]
+    for key, name, rows in (
+        ("loans", "Varav lån", [i for i in items if display_kind(i) == "debt_payment"]),
+        ("savings", "Varav sparande", by.get("savings_transfer", [])),
+        ("actual_bills", "Utfall räkningar", actual_items),
+        ("paid_total", "Betalda poster", [i for i in outflows if i["paid"]]),
+    ):
+        fx[key] = _formula(name, [(i["label"], eff(i), "+") for i in rows], sum(map(eff, rows)))
+    for purpose, title in (("transport", "Transport"), ("tax", "Skattereserv och linser")):
+        terms = [(i["label"], eff(i), "+") for i in by.get(ALLOC_KIND, [])
+                 if (accounts.get(i.get("account_id")) or {}).get("purpose") == purpose]
+        fx[purpose] = _formula(title, terms, allocs[purpose])
     return {
         "gross": month.get("gross") or 0,
         "income": inc, "income_total": income_total,
@@ -256,8 +267,8 @@ def account_ledger(conn, account_id, until=None):
         key = (r["year"], r["month"])
         d = per.setdefault(key, {"year": r["year"], "month": r["month"], "added": 0, "paid": 0, "items": []})
         amt = eff(r)
-        if r["kind"] in ("reserve_alloc","reserve_payment") and (r["paid"] or r["actual"] is not None):
-            key2 = "actual_in" if r["kind"]=="reserve_alloc" else "actual_out"
+        if r["kind"] in ("reserve_alloc", "savings_transfer", "reserve_payment") and (r["paid"] or r["actual"] is not None):
+            key2 = "actual_out" if r["kind"] == "reserve_payment" else "actual_in"
             d[key2] = d.get(key2,0)+amt
         if r["kind"] in ("reserve_alloc", "savings_transfer"):
             d["added"] += amt
@@ -283,6 +294,7 @@ def account_ledger(conn, account_id, until=None):
     primary = conn.execute("SELECT MIN(id) FROM accounts WHERE kind='bank' AND archived=0").fetchone()[0]
     accounts = accounts_by_id(conn) if account_id == primary else {}
     actual = bal
+    as_of = start
     for k in keys:
         d = per[k]
         if account_id == primary:
@@ -292,18 +304,25 @@ def account_ledger(conn, account_id, until=None):
         d["opening"] = bal
         moved += d["added"] - d["paid"]
         bal = None if bal is None else bal + d["added"] - d["paid"]
-        if acc["kind"]=="reserve":
+        if account_id == primary:
+            actual = bal
+            if d["added"] or d["paid"]:
+                as_of = k
+        else:
+            if "actual_in" in d or "actual_out" in d or k in checks:
+                as_of = k
             d["actual_opening"] = actual
             actual = None if actual is None else actual + d.get("actual_in",0) - d.get("actual_out",0)
             d["before_check"] = actual
             d["check"] = checks.get(k)
             if k in checks:
                 actual = bal = checks[k]
-            d["actual_closing"] = actual
+        d["actual_closing"] = actual
         d["closing"] = bal
         d["movement_since_start"] = moved
         out.append(d)
-    return {"account": acc, "rows": out, "balance": bal, "movement": moved}
+    return {"account": acc, "rows": out, "balance": bal, "movement": moved, "actual_balance": actual,
+            "actual_as_of": "%04d-%02d" % as_of if as_of else None}
 
 
 def reserve_warnings(conn, year, month, items):
@@ -350,7 +369,7 @@ def debt_split(item):
     return amort or 0, interest or 0, known
 
 
-def debt_ledger(conn, debt_id):
+def debt_ledger(conn, debt_id, until=None):
     """Skuldens historik. Saldo None = okänt, till exempel efter ett utfall utan känd fördelning.
 
     Rader med split_mismatch har amort och interest None. Ett avläst saldo gäller alltid.
@@ -366,6 +385,10 @@ def debt_ledger(conn, debt_id):
                           "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,)):
         p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
         amort, interest, known = debt_split(r)
+        if r["paid"] or r["actual"] is not None:
+            p["actual_amort"] = p.get("actual_amort", 0) + amort
+            p["actual_paid"] = p.get("actual_paid", 0) + eff(r)
+            p["actual_mismatch"] = p.get("actual_mismatch", False) or not known
         p["amort"] += amort
         p["interest"] += interest
         p["paid"] += eff(r)
@@ -374,22 +397,31 @@ def debt_ledger(conn, debt_id):
     start = (d["opening_year"], d["opening_month"]) if d["opening_year"] and d["opening_month"] else None
     if start:
         keys = [k for k in keys if _ym(*k) >= _ym(*start)]
-    bal = d["opening"]
+    if until:
+        keys = [k for k in keys if k <= until]
+    bal = actual = d["opening"] if not (until and start and start > until) else None
+    as_of = start
     rows = []
     for k in keys:
         p = pays.get(k, {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
         mismatch = p["mismatch"]
         opening = bal
         if k in snaps:
-            bal = snaps[k]
+            actual = bal = snaps[k]
+            as_of = k
             src = "avläst"
         else:
             bal = None if bal is None or mismatch else bal - p["amort"]
+            if "actual_amort" in p:
+                as_of = k
+                actual = None if actual is None or p["actual_mismatch"] else actual - p["actual_amort"]
             src = "beräknat"
         rows.append({"year": k[0], "month": k[1], "opening": opening,
                      "amort": None if mismatch else p["amort"], "interest": None if mismatch else p["interest"],
+                     "actual_closing": actual, "actual_paid": p.get("actual_paid", 0),
                      "paid": p["paid"], "closing": bal, "source": src, "split_mismatch": mismatch})
-    return {"debt": d, "rows": rows, "balance": bal}
+    return {"debt": d, "rows": rows, "balance": bal, "actual_balance": actual,
+            "actual_as_of": "%04d-%02d" % as_of if as_of else None}
 
 
 def debt_payment_amount(amort, interest):
@@ -457,42 +489,30 @@ def year_summary(conn, year):
         row["bills"] = s["bills"]
         row["allocs"] = s["allocs"]
         months.append(row)
-    # faktisk skattekostnad = betalningar ur skattereserv (avsättningar är interna överföringar)
-    tax_ids = [a["id"] for a in accs.values() if a["kind"] == "reserve" and a["purpose"] == "tax"]
-    lenses_actual = 0
-    tax_actual = 0
-    tax_paid = 0
-    tax_alloc = 0
-    if tax_ids:
-        ph = ",".join("?" * len(tax_ids))
-        for r in conn.execute(f"SELECT i.kind, i.budget, i.actual, i.paid,i.label,i.payment_class FROM items i JOIN months mo ON mo.id=i.month_id "
-                              f"WHERE mo.year=? AND i.account_id IN ({ph})", [year] + tax_ids):
-            if r["kind"] == "reserve_payment":
-                if payment_class(dict(r))=="lenses":
-                    if r["paid"] or r["actual"] is not None:
-                        lenses_actual += eff(r)
-                    continue
-                tax_paid += eff(r)
-                if r["paid"] or r["actual"] is not None:
-                    tax_actual += eff(r)
-            elif r["kind"] == "reserve_alloc":
-                tax_alloc += eff(r)
+    # Äldre API-fältet tax_paid avser planen inklusive utfall.
+    tax_rows = drill(conn, year, "reserve_payments")
+    tax_ids = {a["id"] for a in accs.values() if a["kind"] == "reserve" and a["purpose"] == "tax"}
+    tax_paid = sum(eff(i) for i in tax_rows if i["account_id"] in tax_ids and payment_class(i) == "tax")
+    tax_totals = {key: sum(map(eff, drill(conn, year, key))) for key in
+                  ("tax_actual", "lenses_actual", "tax_alloc", "tax_alloc_actual")}
     balances = {"debts": [], "accounts": []}
     for d in conn.execute("SELECT id FROM debts WHERE archived=0"):
-        led = debt_ledger(conn, d["id"])
+        led = debt_ledger(conn, d["id"], (year, 12))
         if starts_after(led["debt"], year):
             continue
-        rows_y = [r for r in led["rows"] if r["year"] <= year]
+        rows_y = led["rows"]
         balances["debts"].append({"id": d["id"], "name": led["debt"]["name"], "kind": led["debt"]["kind"],
-                                  "balance": rows_y[-1]["closing"] if rows_y else led["debt"]["opening"],
+                                  "balance": led["balance"], "actual_balance": led["actual_balance"],
+                                  "actual_as_of": led["actual_as_of"],
                                   "as_of": f"{rows_y[-1]['year']}-{rows_y[-1]['month']:02d}" if rows_y else None})
     for a in accs.values():
         if a["kind"] == "bank" or a["archived"] or starts_after(a, year) or simple_transport(conn, a):
             continue
         led = account_ledger(conn, a["id"], (year, 12))
         balances["accounts"].append({"id": a["id"], "name": a["name"], "kind": a["kind"], "purpose": a["purpose"],
+                                     "actual_balance": led["actual_balance"], "actual_as_of": led["actual_as_of"],
                                      "balance": led["balance"], "movement": led["movement"]})
-    return {"year": year, "months": months, "totals": totals, "lenses_actual":lenses_actual, "tax_actual": tax_actual, "tax_paid": tax_paid, "tax_alloc": tax_alloc,
+    return {"year": year, "months": months, "totals": totals, "tax_paid": tax_paid, **tax_totals,
             "balances": balances}
 
 
@@ -506,11 +526,21 @@ DRILL = {
 
 
 def drill(conn, year, metric, month=None):
-    if metric in ("living_budget", "extra", "left", "disposable"):
+    if metric in ("tax_actual", "lenses_actual", "tax_alloc", "tax_alloc_actual"):
+        kind = "reserve_alloc" if metric.startswith("tax_alloc") else "reserve_payment"
+        rows = drill(conn, year, "allocs_total" if kind == "reserve_alloc" else "reserve_payments", month)
+        tax = {a["id"] for a in accounts_by_id(conn).values() if a["kind"] == "reserve" and a["purpose"] == "tax"}
+        return [r for r in rows if r["account_id"] in tax
+                and (metric == "tax_alloc" or r["paid"] or r["actual"] is not None)
+                and (kind == "reserve_alloc" or payment_class(r) == metric.split("_")[0])]
+    if metric in ("gross", "living_budget", "extra", "left", "disposable"):
         result = []
         for m in ([month] if month else range(1, 13)):
             mo, items = load_month(conn, year, m)
             if not mo:
+                continue
+            if metric == "gross":
+                result.append(dict(year=year, month=m, label="Bruttolön", kind="gross", actual=None, budget=mo["gross"] or 0))
                 continue
             if metric != "living_budget":
                 for i in items:

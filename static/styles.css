@@ -386,3 +386,76 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
  .mlist .amtcol {grid-area:2/2;text-align:left;overflow-wrap:anywhere}
  .mlist button.open {grid-area:1/3/3/4}
 }
+
+/* Dokument och säkerhetskopior */
+#version {display:inline-block;vertical-align:middle;font-size:12px;line-height:1.55;font-weight:500;
+  color:var(--text-2);background:var(--surface-2);border:1px solid var(--border);padding:0 6px;border-radius:6px;letter-spacing:0}
+.amount-link {color:var(--accent);font:inherit;background:transparent;border:0;text-decoration:underline;
+  text-decoration-style:dotted;text-underline-offset:4px;cursor:pointer;min-height:36px}
+.payment-tools .amount-link {font-size:13px;padding:0}
+.amount-link:hover {text-decoration-style:solid}
+.backup-list {margin:12px 0}
+.backup-item {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.backup-name {overflow-wrap:anywhere}
+.backup-item:last-child {border-bottom:1px solid var(--border)}
+.backup-item .row {gap:4px}
+.mapping-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:end;gap:10px;margin-top:12px}
+.mapping-fields>* {min-width:0}
+#imp-form details {margin-top:8px}
+#imp-form details>label {max-width:320px}
+@media(max-width:600px) {
+  .backup-item .btn {padding:6px 8px;font-size:14px}
+  .backup-item .row {width:100%;justify-content:space-between}
+  .backup-item .btn.danger {border-color:var(--border)}
+}
+@media(max-width:365px) {
+  #version {display:block;width:fit-content;font-size:11px;line-height:1.4}
+  .backup-item .btn {padding-inline:5px;font-size:13px}
+}
+
+/* Läsvy för den löpande månadsrutinen */
+.payment-tools {margin-block:12px}
+.credit-info {flex-basis:100%}
+.compact-button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+#m-sum .overview-grid>summary {color:var(--accent);cursor:pointer}
+.bill-group:has(>details:not([open])) {padding-block:6px;margin-bottom:6px}
+.bill-group:has(>details:not([open])) .group-add {top:8px}
+.bill-group .items tbody tr:focus-within {background:var(--accent-soft)}
+.compact .bill-group .items :is(th,td):nth-child(6),
+.compact .bill-group .items :is(th,td):nth-child(7),
+.compact .bill-group .items .src,.compact .bill-group .items td.lbl .row:nth-child(2),
+.compact .bill-group details>p.muted {display:none}
+.compact .bill-group .items td {padding-block:2px}
+.compact .bill-group .items td.c-amt {width:16%}
+.compact .bill-group .items td.c-date {width:20%}
+.compact .bill-group .items td.c-act {width:9%}
+.compact .bill-group {margin-bottom:6px}
+.compact .hero .tile {padding-block:8px}
+@media(min-width:1001px) {
+  .compact .hero .tile .t-value {font-size:25px}
+  .compact #m-sum .hero {margin-bottom:2px}
+  .compact .overview-grid .sumgrid {grid-template-columns:repeat(6,minmax(0,1fr))}
+  .compact #m-sum .reserves {margin-bottom:0}
+}
+@media(max-width:1000px) {
+  .compact #m-sum .hero .tile {display:grid;grid-template-columns:1fr auto;align-items:center;padding-right:72px}
+  .compact #m-sum .hero .t-label {padding:0}
+  .compact #m-sum .hero .t-sub {display:none}
+  .compact #m-sum .hero .t-value {font-size:18px}
+  .compact .bill-group .mlist .meta {display:none}
+  .payment-tools .btn {padding-inline:9px;font-size:14px}
+}
+@media(max-width:600px) {
+  .payment-tools {display:grid;grid-template-columns:auto minmax(0,1fr);justify-items:start}
+  .payment-tools .seg {justify-self:end}
+  .payment-tools .spacer {display:none}
+  .payment-tools .compact-button {justify-self:end}
+  .credit-info {grid-column:1/-1}
+  .payment-tools progress {width:100%}
+  .payment-tools .btn,.payment-tools .seg button {padding-inline:7px}
+}
+@media(max-width:365px) {
+  .payment-tools .btn,.payment-tools .seg button {font-size:13px;padding-inline:5px}
+  .compact #m-sum .hero .tile {grid-template-columns:1fr}
+}

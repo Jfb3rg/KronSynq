@@ -3,6 +3,7 @@ import datetime as dt
 import os
 import re
 import sqlite3
+import stat
 import tempfile
 
 from . import db
@@ -18,44 +19,78 @@ def backup_dir():
 
 
 def create_backup(tag="", path=None):
-    source = path
+    with db.WRITE_LOCK:
+        return _create_backup(tag, path)
+
+
+def _create_backup(tag, source):
     ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     name = f"kronsynq-{ts}{('-' + tag) if tag else ''}.sqlite"
     path = os.path.join(backup_dir(), name)
     i = 1
-    while os.path.exists(path):
+    while any(os.path.lexists(path + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
         name = f"kronsynq-{ts}-{tag or 'k'}{i}.sqlite"
         path = os.path.join(backup_dir(), name)
         i += 1
-    with db.WRITE_LOCK:
-        src = db.connect(source)
-        dst = sqlite3.connect(path)
-        os.chmod(path, 0o600)
+    src = db.connect(source)
+    try:
+        # Reservera namnet exklusivt innan SQLite skriver till filen.
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
+            dst = sqlite3.connect(path)
+            try:
+                src.backup(dst)
+                dst.execute("PRAGMA journal_mode=DELETE")
+            finally:
+                dst.close()
+        except Exception:
+            os.unlink(path)
+            raise
+    finally:
+        src.close()
     return name
+
+
+def _entry(name):
+    if not NAME_RE.fullmatch(name or ""):
+        raise ValueError("Ogiltigt namn på säkerhetskopia")
+    path = os.path.join(backup_dir(), name)
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        raise FileNotFoundError(name)
+    return path, {"name": name, "size": st.st_size,
+                  "revision": f"{st.st_ino}-{st.st_ctime_ns}-{st.st_size}",
+                  "created": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")}
 
 
 def list_backups():
     out = []
-    for n in sorted(os.listdir(backup_dir()), reverse=True):
-        if NAME_RE.match(n):
-            st = os.stat(os.path.join(backup_dir(), n))
-            out.append({"name": n, "size": st.st_size,
-                        "created": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")})
+    with db.WRITE_LOCK:
+        for name in sorted(os.listdir(backup_dir()), reverse=True):
+            try:
+                out.append(_entry(name)[1])
+            except (FileNotFoundError, ValueError):
+                continue
     return out
 
 
 def backup_path(name):
-    if not NAME_RE.match(name or ""):
-        raise ValueError("Ogiltigt namn på säkerhetskopia")
-    p = os.path.join(backup_dir(), name)
-    if not os.path.isfile(p):
-        raise FileNotFoundError(name)
-    return p
+    return _entry(name)[0]
+
+
+def delete_backup(name, revision):
+    with db.WRITE_LOCK:
+        path, entry = _entry(name)
+        if entry["revision"] != revision:
+            raise ValueError("Kopian har ändrats. Ladda om listan och kontrollera filen.")
+        os.unlink(path)
+        # Äldre kopior kan ha fått egna SQLite-sidofiler när de lästes.
+        for suffix in ("-wal", "-shm", "-journal"):
+            try:
+                if stat.S_ISREG(os.lstat(path + suffix).st_mode):
+                    os.unlink(path + suffix)
+            except FileNotFoundError:
+                pass
 
 
 def validate_file(path):

@@ -1,6 +1,8 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.2-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.3-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+
+Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
 ## Kom igång
 
@@ -15,6 +17,10 @@ Om en post har ändrats i en annan flik stoppas en äldre sparning. Ladda om må
 Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. I **Månad** kan du också redigera en ensam lön direkt. Om raden har utfall ändrar snabbfältet utfallet och visar det i rubriken. Flera löner redigeras var för sig under Inkomster.
 
 **Inaktiva inkomster** samlar övriga inkomster med noll i budget som saknar utfall och inte är avbockade. Välj ett namn och ange belopp. För att inaktivera en planerad inkomst öppnar du radens detaljer och bekräftar att just den månadens budget sätts till noll. Andra månader behålls. De två stavningarna av underhållsstöd visas som ett val. Sparade nollrader kan granskas separat.
+
+I månadens budget kan du välja **Kompakt vy** för att få plats med fler rader. Öppna **Belopp** för att redigera lön, transport, skattereserv och levnadsbudget. Välj **Visa alla detaljer** för att få tillbaka den vanliga vyn. **Fäll ihop alla** och **Visa alla grupper** gäller de grupper som syns. Webbläsaren minns dina val.
+
+Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
 Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
 
@@ -75,9 +81,13 @@ Actions testar innan avbilden byggs. Utvecklingsbyggen får dev och hela Git-rev
 2. Säkerhetskopiera alltid före migrering. Hämta vald revision och återskapa enbart utvecklingscontainern med samma /data. Kontrollera /api/health och logga in.
 3. Vid återgång stoppar du utvecklingscontainern, bevarar datakatalogen och startar föregående digest med en separat katalog och kompatibel kopia. Återställ i Inställningar efter inloggning. Återställning ersätter databasen, tar en automatisk kopia och loggar ut alla sessioner. Använd bara egna betrodda säkerhetskopior.
 
+I **Inställningar → Säkerhetskopior** väljer du **Ta bort** vid en kopia. Kontrollera filnamnet, ange ditt lösenord och välj **Ta bort permanent**. Bekräftelsen gäller bara den valda serverkopian. Åtgärden går inte att ångra. Den sista kopian ger en extra varning. Ladda gärna ned en kopia först.
+
 ## Excel och begränsningar
 
 Import sker lokalt med förhandsgranskning. Kontrollera flaggor, år och kolumnmappning. Sammanfoga behåller befintliga poster. Vid namnbyte eller annan oklar träff får du välja om raden ska läggas till. Kontrollera förhandsgranskningen för överhoppade rader. Tomma månadsblad hoppas normalt över. Ett inskrivet nollbelopp räknas som ett värde. Kontrollera flaggor för flyttade rader och ändra mappning om förslaget inte stämmer. Ersätt används bara när du vill byta ut en månad. Ångra kan stoppas om underlaget ändrats. Makron och externa länkar körs inte. Komplexa formler och avvikande layout kan behöva manuell hantering.
+
+Öppna **Kolumnmappning** och välj grupp för att ändra kolumner och rader. Tomma radfält använder automatisk sökning. Ange exempelvis 2–13, 16–32 för två radintervall. Efter en ändring behöver du förhandsgranska igen. Omappade celler och kompletterande blad visas med 100 celler per sida. **Mappa** öppnar en enskild post för granskning. Vid fler än 500 000 ifyllda celler i kompletterande blad avbryts hela importen före sparning. Äldre importer kan sakna uppgifter efter de första 5 000 cellerna per blad. Jämför i så fall med originalet.
 
 Exporten är en beloppsöversikt med 19 blad. Synliga belopp läses tillbaka. C25 används för övriga avsättningar och Q–U för sparande och låneuppgifter. Rader utöver mallens utrymme summeras. C22 gäller transport, C23 gemensam avsättning, H14 fordonsskatt och H15 linser när etiketten bekräftar det. W–Z används för andra reservbetalningar och kortfakturor. AA–AC bevarar betalningssätt för fasta utgifter, abonnemang och autogiro i nya exporter. I äldre exporter kan du behöva ange kreditkort manuellt. Vid många rader summeras kreditköp och direktbetalningar var för sig. För äldre H15-rader som importerats som räkning erbjuds flytt i månadsvyn. Nya exporter använder även AD–AO för utbetalningsdag, konton, lån och uppdelning av reserver. Om flera lån har samma namn väljer du vilket lån varje saldo hör till. Om frågan gäller två olika lån ska de kopplas till var sitt lån. Vid Ersätt visas en varning om kopplingar riskerar att försvinna. Läs varningen innan du väljer att fortsätta. Om osynliga tecken tas bort vid export listas berörda celler i bladet ÄNDRA!!. Behåll originalfilen. Fullständig återställning av historik, kontokopplingar, avtal och betalstatus kräver SQLite-kopia. Importerade abonnemang blir månadsposter. Registrera avtal separat om intervall behövs. Aviseringar är lokala förhandsvisningar. Manuell uppdatering av kursregistret kräver en egen aktiverad HTTPS-källa. Använd SEK som bas eller lämna basen tom när svaret innehåller kronor per valutaenhet.
 

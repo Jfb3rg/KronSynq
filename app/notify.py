@@ -26,7 +26,9 @@ def upcoming(conn, today=None, days=None):
             out.append({"date": dl.isoformat(), "text": f"Sista dag att säga upp {s['name']}: {dl.isoformat()}"})
         n = subs.next_charge(s, today)
         if n and today <= n <= until:
-            out.append({"date": n.isoformat(), "text": f"{s['name']} förnyas {n.isoformat()}"})
+            # Engång och livstid har bara en debitering och förnyas aldrig.
+            verb = "debiteras en gång" if s["cycle"] in ("once", "lifetime") else "förnyas"
+            out.append({"date": n.isoformat(), "text": f"{s['name']} {verb} {n.isoformat()}"})
     out.sort(key=lambda x: x["date"])
     return out
 

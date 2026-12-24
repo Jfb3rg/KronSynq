@@ -125,20 +125,93 @@ function fileField(label, input) {
 
 const IMP = { preview: null, decisions: {}, strategies: {} };
 
+function mappingEditor(defaults, invalidate) {
+  const names={gross:"Bruttolön",income:"Inkomster",fixed:"Fasta räkningar",review:"Skatt och linser",
+    subs:"Abonnemang",debts:"Skuldsaldon",autogiro:"Autogiro",living:"Levnadsbudget",transport:"Transport",tax:"Skattereserv"};
+  const labels={label:"Namn",value:"Belopp",marker:"Symbol",info:"Betalningsinfo"};
+  const letters=Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+  const columns=letters.concat(letters.flatMap(a=>letters.map(b=>a+b)));
+  const edits={}, selector=select(Object.entries(names),"gross"), editor=h("div",{class:"mapping-fields"});
+  const status=h("p",{class:"small muted",role:"status"});
+  function update() {
+    const changed=Object.keys(edits).map(k=>names[k]);
+    status.textContent=changed.length ? "Egen placering för "+changed.join(", ") : "Standardplacering används.";
+    invalidate();
+  }
+  function draw() {
+    const key=selector.value, base=defaults[key];
+    const set=(fieldName,value)=>{
+      const current=edits[key] ||= {};
+      if(value==null || (fieldName!=="row" && value===base[fieldName])) delete current[fieldName];
+      else current[fieldName]=value;
+      if(!Object.keys(current).length) delete edits[key];
+      update();
+    };
+    const fields=Object.keys(base).filter(k=>labels[k]).map(k=>{
+      const el=select(columns.map(v=>[v,v]),edits[key]?.[k]||base[k]);
+      el.onchange=()=>set(k,el.value);
+      return field(labels[k]+" · kolumn",el);
+    });
+    const multiple=!!base.rows;
+    const ranges=value=>value.map(([a,b])=>a===b ? a : a+"–"+b).join(", ");
+    const hint=multiple ? ranges(base.rows) : base.row;
+    const rows=h("input",{type:"text",placeholder:"Automatiskt ("+hint+")",
+      value:edits[key]?.invalid ?? (multiple ? ranges(edits[key]?.rows||[]) : edits[key]?.row||"")});
+    rows.oninput=()=>{
+      const text=rows.value.trim(), pairs=text.split(",").map(r=>r.trim().split(/\s*[-–:]\s*/).map(Number));
+      const valid=pairs.every(pair=>pair.length<=(multiple?2:1) && pair.every(n=>Number.isInteger(n)&&n>=1&&n<=500)
+        && pair[0]<=(pair[1]??pair[0])) && (multiple || pairs.length===1);
+      const intervals=pairs.map(([a,b])=>[a,b??a]);
+      const error=text && (!valid || intervals.some(([a],i)=>i && a<=intervals[i-1][1]));
+      if(error) {
+        edits[key] ||= {};
+        edits[key].invalid=rows.value;
+        edits[key].error=multiple ? "Ange rader i stigande ordning, exempelvis 2–13, 16–32." : "Ange en rad mellan 1 och 500.";
+        rows.setCustomValidity(edits[key].error); update(); return;
+      }
+      rows.setCustomValidity("");
+      if(edits[key]) {delete edits[key].error;delete edits[key].invalid;}
+      set(multiple?"rows":"row",text ? (multiple?intervals:pairs[0][0]) : null);
+    };
+    editor.replaceChildren(...fields,field(multiple?"Rader":"Rad",rows),
+      h("button",{class:"btn",onclick:()=>{delete edits[key];draw();update();}},"Återställ grupp"));
+  }
+  selector.onchange=draw;
+  const panel=h("details",null,h("summary",null,"Kolumnmappning (valfritt)"),
+    h("p",{class:"small muted"},"Välj grupp och kolumner. Lämna radfältet tomt för automatisk sökning. Ange flera intervall med kommatecken, exempelvis 2–13, 16–32."),
+    field("Grupp i Excel",selector),editor,status);
+  panel.ontoggle=()=>{if(panel.open && !editor.childElementCount) draw();};
+  return {panel, read:()=>{
+    const bad=Object.keys(edits).find(k=>edits[k].error);
+    if(bad){panel.open=true;selector.value=bad;draw();toast(names[bad]+". "+edits[bad].error,true);return null;}
+    return JSON.stringify(edits);
+  }};
+}
+
 VIEWS.import = async (args, tok) => {
   const [hist, ys] = await Promise.all([api("GET", "/api/imports"), api("GET", "/api/years")]);
   if (stale(tok)) return;
   const file = h("input", { type: "file", accept: ".xlsx", "aria-label": "Välj Excel-fil" });
   const year = h("input", { type: "number", min: 1900, max: 2200, value: ST.year || new Date().getFullYear() });
-  const mapping = h("textarea", { class: "code", placeholder: '{"fixed": {"rows": [[2,13],[16,32]]}}', rows: 3 });
+  let serial=0;
+  const invalidate=()=>{serial++;IMP.preview=null;result.replaceChildren();};
+  const mapping=mappingEditor(hist.mapping,invalidate);
+  file.addEventListener("change",invalidate);
+  year.addEventListener("input",invalidate);
   const exYear = select(Array.from(new Set([...ys.years, ST.year])).sort().map((x) => [x, x]), ST.year);
   const result = h("div", { id: "imp-result" });
   const doPreview = async () => {
     if (!file.files[0]) { toast("Välj en fil först", true); return; }
-    const buf = await readFile(file.files[0]);
+    invalidate();
+    const settings=mapping.read();
+    if(!settings) return;
+    const current=serial;
     const q = new URLSearchParams({ year: year.value, filename: file.files[0].name });
-    if (mapping.value.trim()) q.set("mapping", mapping.value.trim());
-    const p = await api("POST", `/api/import/preview?${q}`, undefined, { raw: buf });
+    if (settings!=="{}") q.set("mapping", settings);
+    const buf = await readFile(file.files[0]);
+    if (current!==serial || stale(tok)) return;
+    const p = await api("POST", "/api/import/preview?"+q, undefined, { raw: buf });
+    if (current!==serial || stale(tok)) return;
     IMP.preview = p; IMP.decisions = {}; IMP.strategies = {};
     for (const f of p.flags) if (f.options.length) IMP.decisions[f.id] = f.default;
     for (const em of p.existing_months) IMP.strategies[em.month] = "skip";
@@ -149,9 +222,7 @@ VIEWS.import = async (args, tok) => {
     h("section", { id: "imp-form", class: "card" }, h("h2", null, "Importera Excel (lokalt)"),
       h("p", { class: "muted small" }, "Filen läses bara i minnet och ändras aldrig. Makron körs inte och externa länkar följs inte. Du ser allt innan något sparas; importen sker i en transaktion och kan ångras."),
       h("div", { class: "row" }, fileField("Välj Excel-fil (.xlsx)", file), field("År för månadsbladen 1–12", year), h("button", { class: "btn primary", onclick: doPreview }, "Förhandsgranska")),
-      h("details", null, h("summary", null, "Kolumnmappning (valfritt)"),
-        h("p", { class: "muted small" }, "Standard: brutto C2, inkomster B/C/D 4–14, fasta G/H 2–13 och 16–32, granskning H14:H15, abonnemang K/L 2–30, skuldsaldon N/O 2–15, autogiro N/O 20–30, levnad C20, transport C22, skattereserv C23. Flyttade rader hittas via summarader och etiketter. Ange avvikelser som JSON om placeringen är osäker. Rader du anger själv används alltid."),
-        field("Mappning i JSON-format", mapping))),
+      mapping.panel),
     result,
     h("section", { class: "card" }, h("h2", null, "Exportera"),
       h("p", { class: "muted small" }, "Riktig XLSX i samma struktur (19 blad, månader 1–12) med formler och sparade resultat. Filen visar beloppen. Överskjutande poster slås ihop. Använd SQLite-kopian för full återställning."),
@@ -213,7 +284,7 @@ function renderImportPreview(box) {
       h("table", { class: "small" }, h("tbody", null, m.items.map((i) => h("tr", null, h("td", { class: "muted" }, i.ref), h("td", null, i.label), h("td", null, KINDS[i.kind] || i.kind), h("td", null, i.marker), h("td", { class: "r" }, amtSpan(i.amount)))),
         m.debts.map((x) => h("tr", null, h("td", { class: "muted" }, x.ref), h("td", null, x.label), h("td", null, "Skuldsaldo"), h("td"), h("td", { class: "r" }, amtSpan(x.balance))))))))),
     h("section", { class: "card" }, h("h2", null, `Omappade celler (${p.unmapped.length})`),
-      p.unmapped.length ? h("table", { class: "small" }, h("tbody", null, p.unmapped.slice(0, 300).map((u) => h("tr", null, h("td", null, `${u.sheet}!${u.ref}`), h("td", null, u.value), h("td", { class: "muted" }, u.kind))))) : h("p", { class: "muted" }, "Inga."),
+      excelUnmapped(p.unmapped),
       h("p", { class: "muted small" }, `Kompletterande blad som sparas som underlag (importeras aldrig som transaktioner): ${p.supplementary.map((x) => x.name).join(", ") || "inga"}.`)),
     h("div", { class: "toolbar" },
       h("button", { class: "btn", onclick: () => { IMP.preview = null; box.replaceChildren(); } }, "Avbryt"),
@@ -266,25 +337,7 @@ function skippedDialog(summary) {
 
 async function sheetDialog(batch, name, year) {
   const d = await api("GET", `/api/imports/${batch}/sheets/${encodeURIComponent(name)}`);
-  const maxR = Math.min(80, Math.max(1, ...d.cells.map((c) => c.r))), maxC = Math.min(20, Math.max(1, ...d.cells.map((c) => c.c)));
-  const map = {};
-  for (const c of d.cells) map[`${c.c},${c.r}`] = c;
-  const colName = (n) => { let t = ""; while (n) { const r = (n - 1) % 26; t = String.fromCharCode(65 + r) + t; n = Math.floor((n - 1) / 26); } return t; };
-  const rows = [];
-  for (let r = 1; r <= maxR; r++) {
-    const tds = [h("th", null, r)];
-    for (let c = 1; c <= maxC; c++) {
-      const cell = map[`${c},${r}`];
-      const isNum = cell && typeof cell.v === "number";
-      tds.push(h("td", { class: isNum ? "num-cell" : null, title: cell && cell.f ? cell.f : null,
-        onclick: isNum ? () => manualMap(cell, name, year) : null }, cell ? (isNum ? fmt(Math.round(cell.v * 100)) : (cell.v ?? cell.f ?? "")) : ""));
-    }
-    rows.push(h("tr", null, tds));
-  }
-  dialog(`Underlag: ${name}`, h("div", null, h("p", { class: "muted small" }, "Kompletterande blad bevarade från importen. Klicka på ett belopp för att mappa det manuellt till en månad."),
-    d.notes && d.notes.length ? h("div", { class: "info" }, d.notes.map((n) => h("div", null, n))) : null,
-    h("div", { class: "tablewrap" }, h("table", { class: "sheetgrid" }, h("thead", null, h("tr", null, h("th"), Array.from({ length: maxC }, (_, i) => h("th", null, colName(i + 1))))), h("tbody", null, rows)))),
-  [{ label: "Stäng", cls: "primary" }], { noFocus: true });
+  excelSheet(d, name, year);
 }
 
 function manualMap(cell, sheet, year) {
@@ -300,6 +353,22 @@ function manualMap(cell, sheet, year) {
 }
 
 /* ---------- inställningar ---------- */
+function deleteBackupDialog(copy,count) {
+  const pw=h("input",{type:"password",autocomplete:"current-password",required:true});
+  dialog("Ta bort säkerhetskopia?",h("div",null,
+    h("strong",{class:"backup-name"},copy.name),
+    h("p",null,"Kopian tas bort permanent från servern. Dina aktuella uppgifter finns kvar."),
+    count===1 ? h("p",{class:"warn"},"Det här är den sista kopian på servern. Ladda gärna ned den först.") : null,
+    field("Bekräfta med lösenord",pw)),[
+    {label:"Avbryt"},
+    {label:"Ta bort permanent",cls:"danger",onClick:async()=>{
+      if(!pw.value){pw.reportValidity();return false;}
+      await api("DELETE","/api/backups/"+copy.name,{password:pw.value,revision:copy.revision},{quiet:true});
+      toast("Säkerhetskopian togs bort.");
+      if(location.hash.startsWith("#/installningar")) route();
+    }}]);
+}
+
 VIEWS.installningar = async (args, tok) => {
   const [st, bk, np] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/backups"), api("GET", "/api/notify/preview")]);
   if (stale(tok)) return;
@@ -330,12 +399,22 @@ VIEWS.installningar = async (args, tok) => {
         h("div", { class: "grid2" }, field("Nuvarande lösenord", cur), field("Nytt lösenord (minst 10 tecken)", nw)),
         h("button", { class: "btn", onclick: async () => { await api("POST", "/api/password", { current: cur.value, new: nw.value }); cur.value = nw.value = ""; toast("Lösenordet är bytt. Andra sessioner loggades ut."); } }, "Byt lösenord"))),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Säkerhetskopior"),
-      h("button", { class: "btn primary", onclick: async () => { const r = await api("POST", "/api/backups", {}); toast(`Säkerhetskopia skapad: ${r.name}`); route(); } }, "Skapa säkerhetskopia nu")),
+      h("button", { class: "btn primary", onclick: async () => { await api("POST", "/api/backups", {}); await route();
+        const list=$(".backup-list");
+        if(list) list.prepend(h("p",{class:"pos small",role:"status"},"Säkerhetskopian sparades.")); } }, "Skapa säkerhetskopia nu")),
       h("p", { class: "muted small" }, "Kopiorna sparas som separata SQLite-filer i datakatalogen (backups/). Ladda ned och förvara även utanför servern."),
-      bk.backups.length ? h("div", { class: "tablewrap" }, h("table", null, h("tbody", null, bk.backups.map((b) => h("tr", null, h("td", null, b.name), h("td", { class: "muted small" }, b.created), h("td", { class: "r small" }, `${Math.round(b.size / 1024)} kB`),
-        h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: async () => download(await api("GET", `/api/backups/${b.name}`), b.name) }, "Ladda ned"),
-          h("button", { class: "btn ghost danger", onclick: async () => { const pw = await askPw(`Återställ ${b.name}`); if (pw === null) return; afterRestore(await api("POST", `/api/backups/${b.name}/restore`, { password: pw })); } }, "Återställ")))))))
-        : h("p", { class: "muted" }, "Inga säkerhetskopior ännu."),
+      h("div",{class:"backup-list"},bk.backups.length ? bk.backups.map((b) =>
+        h("div",{class:"backup-item"},
+          h("div",null,h("strong",null,b.created.replace("T"," · ")," · ",Math.round(b.size/1024)," kB"),
+            h("div",{class:"muted small"},b.name)),
+          h("div",{class:"row"},
+            h("button",{class:"btn",onclick:async()=>download(await api("GET","/api/backups/"+b.name),b.name)},"Ladda ned"),
+            h("button",{class:"btn ghost",onclick:async()=>{
+              const pw=await askPw("Återställ "+b.name);
+              if(pw!==null) afterRestore(await api("POST","/api/backups/"+b.name+"/restore",{password:pw}));
+            }},"Återställ"),
+            h("button",{class:"btn ghost danger",onclick:()=>deleteBackupDialog(b,bk.backups.length)},"Ta bort"))))
+        : h("p", { class: "muted" }, "Inga säkerhetskopior ännu.")),
       h("div", { class: "row" }, fileField("Välj SQLite-säkerhetskopia", restoreFile), h("button", { class: "btn", onclick: async () => {
         if (!restoreFile.files[0]) { toast("Välj en fil", true); return; }
         const pw = await askPw("Återställ från fil"); if (pw === null) return;

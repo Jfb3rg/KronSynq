@@ -17,6 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
+VERSION = "0.3.3-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -139,7 +140,7 @@ def health(req):
 def state(req):
     n = req.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
     s = req.session
-    return {"needs_setup": n == 0, "logged_in": bool(s), "username": s["username"] if s else None,
+    return {"version": VERSION, "needs_setup": n == 0, "logged_in": bool(s), "username": s["username"] if s else None,
             "csrf": s["csrf"] if s else None}
 
 
@@ -646,11 +647,13 @@ def accounts(req):
     out = []
     for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
         led = calc.account_ledger(req.conn, a["id"])
-        out.append({**dict(a), "simple_transport": calc.simple_transport(req.conn, a), "balance": led["balance"], "movement": led["movement"], "ledger": led["rows"]})
+        out.append({**dict(a), "simple_transport": calc.simple_transport(req.conn, a), "balance": led["balance"], "actual_balance": led["actual_balance"],
+                    "actual_as_of": led["actual_as_of"], "movement": led["movement"], "ledger": led["rows"]})
     debts = []
     for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
         led = calc.debt_ledger(req.conn, d["id"])
-        debts.append({**dict(d), "balance": led["balance"], "ledger": led["rows"]})
+        debts.append({**dict(d), "balance": led["balance"], "actual_balance": led["actual_balance"],
+                      "actual_as_of": led["actual_as_of"], "ledger": led["rows"]})
     return {"accounts": out, "debts": debts}
 
 
@@ -783,6 +786,14 @@ def list_subs(req):
             s["monthly_comparable"] = subs.comparable_monthly(s["cycle"], s["current_sek"] or 0) if s["current_sek"] is not None else None
         nxt = subs.next_charge(s, today)
         s["next_charge"] = nxt.isoformat() if nxt else None
+        s["next_sek"] = None
+        if nxt and prices:
+            price = subs.price_at(prices, nxt)
+            try:
+                rate, _, _ = subs.rate_for(req.conn, price["currency"], nxt)
+                s["next_sek"] = subs.convert(price["amount"], rate)
+            except ValueError:
+                pass  # Samma hantering som i kalendern vid saknad kurs.
         dl = subs.cancel_deadline(s, today)
         s["cancel_deadline"] = dl.isoformat() if dl else None
         if nxt and not s["cancelled_on"] and s["cycle"] not in ("once", "lifetime"):
@@ -1203,7 +1214,7 @@ def list_imports(req):
         r["summary"] = json.loads(r["summary"] or "{}")
         r["sheets"] = [x[0] for x in req.conn.execute("SELECT name FROM supplementary_sheets WHERE import_batch=?", (r["id"],))]
         out.append(r)
-    return {"imports": out}
+    return {"imports": out, "mapping": xlsx_import.DEFAULT_MAPPING}
 
 
 @route("POST", r"/api/imports/(\d+)/undo")
@@ -1251,19 +1262,35 @@ def make_backup(req):
 @route("GET", r"/api/backups/([\w.-]+)")
 def download_backup(req, name):
     try:
-        p = backup.backup_path(name)
+        with db.WRITE_LOCK, open(backup.backup_path(name), "rb") as f:
+            return Raw(f.read(), "application/vnd.sqlite3", name)
     except (ValueError, FileNotFoundError):
         raise ApiError(404, "Säkerhetskopian finns inte")
-    with open(p, "rb") as f:
-        return Raw(f.read(), "application/vnd.sqlite3", name)
+
+
+@route("DELETE", r"/api/backups/([\w.-]+)")
+def remove_backup(req, name):
+    data = req.json()
+    require_password(req, data.get("password"))
+    try:
+        with db.tx(req.conn):
+            db.audit(req.conn, "delete_backup", name)
+            backup.delete_backup(name, data.get("revision"))
+    except FileNotFoundError:
+        raise ApiError(404, "Säkerhetskopian finns inte")
+    except ValueError as e:
+        raise ApiError(409, str(e))
+    except OSError:
+        raise ApiError(500, "Kunde inte ta bort säkerhetskopian. Kontrollera filrättigheterna.")
+    return {"backups": backup.list_backups()}
 
 
 @route("POST", r"/api/backups/([\w.-]+)/restore")
 def restore_backup(req, name):
     require_password(req, req.json().get("password"))
     try:
-        p = backup.backup_path(name)
-        pre = backup.restore_from_path(p)
+        with db.WRITE_LOCK:
+            pre = backup.restore_from_path(backup.backup_path(name))
     except FileNotFoundError:
         raise ApiError(404, "Säkerhetskopian finns inte")
     except ValueError as e:
@@ -1350,9 +1377,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", c)
         for k, v in (extra or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # Webbläsaren kan lämna vyn medan svaret skickas. Skicka inte ett nytt felsvar.
+            self.close_connection = True
 
     def _json_out(self, status, obj):
         self._send(status, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"),

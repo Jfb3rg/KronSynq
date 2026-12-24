@@ -142,13 +142,23 @@ async function createMonth(y,m,src) {
 function payments(d) {
   const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase);
   const paid=rows.filter(i=>i.paid).length;
-  return h("div",{class:"toolbar"},
+  return h("div",{class:"toolbar payment-tools"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
     h("div",{class:"seg"},["Alla","Obetalda","Betalda"].map((name,i)=>h("button",{
       "aria-pressed":String((ST.filter||0)===i),onclick:()=>{ ST.filter=i; renderMonth(ST.data); }},name))),
-    h("span",{class:"small"},paid+" av "+rows.length+" betalda"),
+    h("button",{class:"amount-link small",title:"Visa betalda poster",onclick:()=>showFormula(d.summary.formulas.paid_total)},
+      paid+" av "+rows.length+" betalda"),
     h("progress",{value:paid,max:rows.length||1,"aria-label":"Betalningar"}),
-    d.summary.cashflow.on_credit_card ? h("span",{class:"small muted"},
+    h("div",{class:"spacer"}),
+    h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
+    h("button",{class:"btn compact-button","aria-pressed":String(compactMode()),
+      title:"Visa färre kolumner och fäll ihop månadens belopp",onclick:()=>{
+        try {localStorage.setItem("kronsynq-compact",compactMode()?"no":"yes");}
+        catch {toast("Webbläsaren kan inte spara visningsvalet.",true);return;}
+        updateSummary(ST.data);
+        $(".compact-button").focus({preventScroll:true});
+      }}, compactMode()?"Visa alla detaljer":"Kompakt vy"),
+    d.summary.cashflow.on_credit_card ? h("span",{class:"small muted credit-info"},
       "Kreditköp "+fmt(d.summary.cashflow.on_credit_card)+" ingår i budgeten. Fakturan räknas i Kvar att betala.") : null);
 }
 

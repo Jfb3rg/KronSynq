@@ -246,14 +246,17 @@ def build_with_warnings(conn, year):
     ys.column_dimensions["B"].width = 14
 
     sp = wb["Spar1"]
-    sp["B1"], sp["C1"], sp["D1"] = "Konto", "Typ", "Saldo"
+    sp["B1"], sp["C1"], sp["D1"] = "Konto", "Typ", "Saldo enligt plan"
+    sp["E1"] = "Bokfört saldo"
     r = 2
     for a in accounts.values():
         if a["kind"] == "bank" or calc.simple_transport(conn, a):
             continue
         led = calc.account_ledger(conn, a["id"], (year, 12))
         _text(sp, f"B{r}", a["name"], bad)
-        sp.cell(row=r, column=3, value=a["kind"])
+        kinds = {"savings": "Sparkonto", "child_savings": "Barnsparande", "reserve": "Reserv"}
+        sp.cell(row=r, column=3, value=kinds.get(a["kind"], a["kind"]))
+        sp.cell(row=r, column=5, value=kr(led["actual_balance"]) if led["actual_balance"] is not None else "okänt")
         sp.cell(row=r, column=4, value=kr(led["balance"]) if led["balance"] is not None else "okänt")
         r += 1
 

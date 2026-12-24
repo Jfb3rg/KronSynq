@@ -1,4 +1,12 @@
 # Ändringslogg
+## 0.3.3-dev
+- Skattejämförelsen följer betald skatt. Saldon för lån, sparande och reserver skiljer bokförda belopp från planen. Spar1 har båda kolumnerna.
+- Nästa debitering använder pris och kurs för betalningsdagen. Engångs- och livstidsköp beskrivs som engångsdebiteringar.
+- Fler månadsbelopp kan förklaras. Öppna brutto, skatt, linser, avsättningar och jämförelsens årssummor för att se underlaget.
+- Kolumnmappning görs med vanliga fält. Alla omappade och sparade kompletterande celler kan bläddras fram. Stora underlag får en tydlig gräns före import. Glesa blad kan exporteras.
+- Månad har kompakt vy och en knapp för att fälla ihop eller visa alla grupper. Versionsnumret syns vid logotypen och vid inloggning.
+- En säkerhetskopia i taget kan tas bort efter lösenordsbekräftelse. Den sista kopian ger en särskild varning.
+
 ## 0.3.2-dev
 - Lånesaldon tar hänsyn till nollutfall och saknad fördelning av betalningen. Årsvyn döljer framtida ingångssaldon. Kalkyler med ogiltigt antal månader eller dagar stoppas.
 - Återkommande kortfakturor ingår i kopiering och prognos. Förfallodag i angränsande månad och underlag för kopierade valutabelopp följer med.

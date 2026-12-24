@@ -33,6 +33,7 @@ async function boot() {
   $("#logout-btn").addEventListener("click", async () => { await api("POST", "/api/logout", {}).catch(() => {}); S.csrf = null; showAuth(); });
   window.addEventListener("hashchange", route);
   const st = await api("GET", "/api/state");
+  $("#version").textContent = st.version;
   if (st.logged_in) { S.csrf = st.csrf; S.user = st.username; startApp(); }
   else showAuth(st.needs_setup);
 }
@@ -63,7 +64,7 @@ async function showAuth(needsSetup) {
   main.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" },
     h("h1", null, needsSetup ? "Välkommen till KronSynq" : "Logga in"),
     needsSetup ? h("p", { class: "muted" }, "Första start: skapa ditt lokala konto. Det finns inget standardlösenord. Lösenordet lagras som scrypt-hash.") : null,
-    form)));
+    form, h("p", {class:"muted small"}, "KronSynq " + $("#version").textContent))));
   user.focus();
 }
 
@@ -81,6 +82,7 @@ let ROUTE_TOK = 0;
 const stale = (tok) => tok !== ROUTE_TOK;
 async function route() {
   if (!S.csrf) return;
+  $("#main").classList.remove("compact");
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   const v = parts[0] || "manad";
   $$("#tabs a").forEach((a) => { if (a.dataset.v === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
@@ -126,6 +128,7 @@ function renderMonth(d) {
   if (subscriptionsView() && d.year === ST.year && d.month === ST.month) return route();
   if (!currentPeriod(d)) return;
   const incomes = incomeView();
+  $("#main").classList.remove("compact");
   ST.data = d;
   const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
   const main = $("#main");
@@ -167,6 +170,7 @@ function renderMonth(d) {
   if (incomes) body.replaceChildren(...incomeSections(d));
   else if (ST.mode === "cash") body.replaceChildren(renderCashflow(d));
   else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)).filter(Boolean), renderMonthNote(d));
+  syncGroupButton();
   if (focusKey) { const el = $(`[data-fk="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
 }
 
@@ -204,18 +208,21 @@ function updateSummary(d) {
   const grid = h("div", { class: "sumgrid", "aria-label": "Månadens summor" },
     incomes,
     cell("Räkningar", sm.bills_total, f.bills),
-    cell("Varav lån", sm.loans, null),
-    cell("Varav sparande", sm.savings_part, null),
+    cell("Varav lån", sm.loans, f.loans),
+    cell("Varav sparande", sm.savings_part, f.savings),
     cell("Kvar efter räkningar", sm.left, f.left),
-    cell("Transport", sm.allocs.transport, null, allocationControl(d,"transport","Transport")),
-    cell("Skattereserv · linser", sm.allocs.tax, null, allocationControl(d,"tax","Skattereserv")),
+    cell("Transport", sm.allocs.transport, f.transport, allocationControl(d,"transport","Transport")),
+    cell("Skattereserv · linser", sm.allocs.tax, f.tax, allocationControl(d,"tax","Skattereserv")),
     cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")),
-    cell("Utfall räkningar", sm.actual_bills, null, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
+    cell("Utfall räkningar", sm.actual_bills, f.actual_bills, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
   const expanded=$("#m-sum .overview-grid")?.open;
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
-  $("#m-sum").replaceChildren(hero, ...warns, ST.mode==="budget"?payments(d):"",
-    matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
-      h("summary",null,"Belopp · Lön, transport och budget"),grid):grid,reservePanel(d));
+  const compact = ST.mode==="budget" && compactMode();
+  $("#main").classList.toggle("compact",compact);
+  $("#m-sum").replaceChildren(hero, ...warns,
+    compact || matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
+      h("summary",null,"Belopp · Lön, transport och budget"),grid):grid,reservePanel(d), ST.mode==="budget"?payments(d):"");
+  syncGroupButton();
   $$("#m-sum .reserve-card").forEach((el,i)=>{el.open=!!opened[i];});
 }
 
@@ -280,13 +287,36 @@ function updateSectionTotals(d) {
   for (const sec of SECTIONS) { const el = $(`#tot-${sec.key}`); if (el) el.replaceChildren(amtSpan(sectionTotal(d, sec))); }
 }
 
+function compactMode() {
+  try { return localStorage.getItem("kronsynq-compact")==="yes"; } catch { return false; }
+}
+
+function syncGroupButton() {
+  const button=$("#toggle-groups"), groups=$$(".bill-group details");
+  if(!button) return;
+  button.disabled=!groups.length;
+  button.textContent=groups.some(g=>g.open) ? "Fäll ihop alla" : "Visa alla grupper";
+}
+
+function setGroup(group,open) {
+  group.open=open;
+  try { localStorage.setItem(group.dataset.groupKey, open ? "open" : "closed"); } catch { /* Valfritt */ }
+}
+
+function toggleGroups() {
+  const groups=$$(".bill-group details");
+  const open=!groups.some(g=>g.open);
+  groups.forEach(g=>setGroup(g,open));
+  syncGroupButton();
+}
+
 function renderSection(d, sec) {
   const items = sectionItems(d, sec);
   if (ST.filter && !items.length) return null;
   const key = "kronsynq-group-" + sec.key;
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Privat surfning */ }
-  const group = h("details", { open: saved ? saved === "open" : !!items.length },
+  const group = h("details", { "data-group-key":key, open: saved ? saved === "open" : !!items.length },
     h("summary", { class: "section-title" }, h("h2", null, sec.title),
       h("span", { class: "muted small" }, `${items.length} st`),
       h("span", { class: "tot", id: `tot-${sec.key}` }, amtSpan(sectionTotal(d, sec)))),
@@ -297,8 +327,8 @@ function renderSection(d, sec) {
   // Spara direkt, även om användaren byter månad innan toggle-händelsen utlöses.
   $("summary", group).addEventListener("click", event => {
     event.preventDefault();
-    group.open = !group.open;
-    try { localStorage.setItem(key, group.open ? "open" : "closed"); } catch { /* Valfritt */ }
+    setGroup(group,!group.open);
+    syncGroupButton();
   });
   const add = h("button", {class:"btn group-add", "aria-label":"Lägg till i " + sec.title,
     onclick: () => itemDialog(ST.data, null, sec.add)}, "+", h("span", null, " Lägg till"));

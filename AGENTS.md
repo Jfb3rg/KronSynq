@@ -23,3 +23,8 @@ Spara månadsrader med den revision som klienten fick när raden visades. Kontro
 
 Vid ändring av Excel-formatet ska både äldre arbetsböcker och nya exporter provas. Prova namnkrockar för lån, arkivering, flera egna reserver, sparande och utbetalningsdag med siffror i anteckningen. Kontrollera kontokopplingar efter Ersätt och hela utgångsläget efter Ångra. Visa alla nya importval på svenska. Förvara lokala granskningsrapporter och driftskript utanför repot.
 Testa återkommande kreditkortsfaktura skilt från engångsfaktura, reservuttag och kreditköp. Testa förfallodag på andra sidan ett månadsskifte och bibehållet kursunderlag utan nätanrop. Kontrollera uttryckligt nollutfall, avvikande betalning och avläst saldo på lån samt årsvisning före kontots start. Kör hela sviten inklusive webbläsarprov före leverans.
+
+## Kontroller från 0.3.3-dev
+Skilj actual_balance och actual_as_of från planens balance på lån, sparkonton, extra bankkonton och reserver. Använd tax_actual för bokförd skatt. Det äldre tax_paid innehåller även plan. Jämför pris och kurs för nästa debitering mot kalendern. Prova fram- och tillbakabytet mellan kompakt och full vy. Versionsnumret i server.VERSION och Dockerfile ska stämma.
+
+Testa kopieradering bara med fiktiva kopior i isolerad katalog. Kontrollera lösenord, CSRF, filrevision, sista kopian och avbruten bekräftelse. Prova glesa Excel-blad även i export, fler än 5 000 underlagsceller och sista sidan i båda cellistorna. Tomt radfält betyder automatiskt val. En ifylld rad är ett uttryckligt val även om den råkar ha samma nummer som i mallen.
