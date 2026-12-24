@@ -333,7 +333,11 @@ class Browser(unittest.TestCase):
 
     def test_compact_mode_and_amounts(self):
         p = self.p
+        p.set_viewport_size({"width": 1440, "height": 900})
         self.go("manad/2025/1")
+        test_ui.expect(p.locator("td.c-meth").first).to_be_hidden()
+        self.button("Visa alla detaljer").click()
+        test_ui.expect(p.locator("td.c-meth").first).to_be_visible()
         self.button("Kompakt vy").click()
         self.button("Fäll ihop alla").click()
         p.reload()
@@ -351,8 +355,6 @@ class Browser(unittest.TestCase):
         test_ui.expect(p.locator("td.c-meth").first).to_be_visible()
         for name in (
             "Varav lån",
-            "Planerade sparöverföringar",
-            "Bokförda sparöverföringar",
             "Utfall räkningar",
             "Skattereserv och linser",
         ):

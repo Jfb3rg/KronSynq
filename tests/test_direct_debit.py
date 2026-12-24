@@ -83,6 +83,27 @@ class NewSavings(ServerMixin, unittest.TestCase):
         super().setUp()
         self.c.setup()
 
+    def test_timing_after_copy(self):
+        c = self.conn
+        add(c, 2031, 1, "autogiro", "Prov", kr(51), recurring=1, due_date="2031-01-31")
+        add(c, 2031, 1, "autogiro", "Annan", kr(6), recurring=1)
+        for m, last in [(2, 28), (3, 31)]:
+            planning.apply(c, planning.preview(c, (2031, m-1), (2031, m)))
+            rows = {r["label"]: r for r in server.month_payload(c, 2031, m)["items"]}
+            row = rows["Prov"]
+            date = f"2031-{m:02d}-{last}"
+            self.assertEqual(row["due_date"], date)
+            self.assertIsNone(rows["Annan"]["due_date"])
+            period = dict(year=2031, month=m)
+            self.assertEqual(calc.debit_status(row, period, date[:-2]+"08"), "pending")
+            self.assertEqual(calc.debit_status(row, period, date), "automatic")
+        status, *_ = self.c.req("PATCH", "/api/items/"+str(row["id"]), {"due_date": None},
+                               headers={"If-Match": '"'+row["revision"]+'"'})
+        self.assertEqual(status, 200)
+        planning.apply(c, planning.preview(c, (2031, 3), (2031, 4)))
+        rows = server.month_payload(c, 2031, 4)["items"]
+        self.assertTrue(all(i["due_date"] is None and i["anchor_day"] is None for i in rows))
+
     def test_create_and_link_atomically(self):
         req = self.c.req
         body = dict(kind="savings_transfer", year=2020, month=3, budget=kr(44), method="autogiro", label="Fond")

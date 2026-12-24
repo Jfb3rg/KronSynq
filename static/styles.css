@@ -146,7 +146,6 @@ tr.paid .lbl input { text-decoration: line-through; }
 .items td.c-date { width: 142px; }
 .items td.c-meth { width: 118px; }
 .items td.c-act { width: 76px; white-space: nowrap; text-align: right; }
-.items .src { font-size: 11px; color: var(--text-3); }
 .items input.saved { animation: saved 1s ease; }
 @keyframes saved { from { background: var(--good-soft); } to { background: transparent; } }
 .clickable { cursor: pointer; }
@@ -346,7 +345,6 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 
 /* Månadsöversikten och inkomstfliken använder samma fyra belopp. */
 .income-grid.sumgrid {grid-template-columns:repeat(2,minmax(0,1fr)); max-width:620px}
-.sumgrid > .income-grid {grid-column:span 2;grid-row:span 2;padding:0;border-radius:0;border-width:0 1px 1px 0}
 .income-grid .k {min-height:26px}
 .income-grid .v {overflow-wrap:anywhere}
 .income-grid .k a {color:var(--accent)}
@@ -361,7 +359,7 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 .sync-subs .short {display:none}
 .btn.copy-next {border-color:var(--accent);color:var(--accent);font-weight:600}
 @media(min-width:1001px){
- #m-sum > .sumgrid:not(.income-grid) {grid-template-columns:repeat(6,minmax(0,1fr))}
+ #m-sum > .sumgrid:not(.income-grid) {grid-template-columns:repeat(5,minmax(0,1fr))}
 }
 @media(max-width:1000px){
  .bill-group summary {padding-right:44px;gap:4px;display:grid;grid-template-columns:16px 1fr auto}
@@ -426,20 +424,20 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 .bill-group:has(>details:not([open])) {padding-block:6px;margin-bottom:6px}
 .bill-group:has(>details:not([open])) .group-add {top:8px}
 .bill-group .items tbody tr:focus-within {background:var(--accent-soft)}
+.compact .bill-group .items:not(:has(.dated)) :is(th,td):nth-child(5),
 .compact .bill-group .items :is(th,td):nth-child(6),
 .compact .bill-group .items :is(th,td):nth-child(7),
-.compact .bill-group .items .src,.compact .bill-group .items td.lbl .row:nth-child(2),
+.compact .bill-group .items td.lbl .badge,
+.compact .bill-group .items td.c-act .danger,
 .compact .bill-group details>p.muted {display:none}
 .compact .bill-group .items td {padding-block:2px}
 .compact .bill-group .items td.c-amt {width:16%}
-.compact .bill-group .items td.c-date {width:20%}
 .compact .bill-group .items td.c-act {width:9%}
 .compact .bill-group {margin-bottom:6px}
 .compact .hero .tile {padding-block:8px}
 @media(min-width:1001px) {
   .compact .hero .tile .t-value {font-size:25px}
   .compact #m-sum .hero {margin-bottom:2px}
-  .compact .overview-grid .sumgrid {grid-template-columns:repeat(6,minmax(0,1fr))}
   .compact #m-sum .reserves {margin-bottom:0}
 }
 @media(max-width:1000px) {
@@ -447,7 +445,6 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
   .compact #m-sum .hero .t-label {padding:0}
   .compact #m-sum .hero .t-sub {display:none}
   .compact #m-sum .hero .t-value {font-size:18px}
-  .compact .bill-group .mlist .meta {display:none}
   .payment-tools .btn {padding-inline:9px;font-size:14px}
 }
 @media(max-width:600px) {
@@ -490,7 +487,10 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
 .savings-target{overflow-wrap:anywhere;white-space:normal;text-align:left}
 .month-subs li .restart-sub{margin-left:auto}
 
-.auto-debit{font-size:11px;font-weight:600;color:var(--text-2);overflow-wrap:anywhere}
+.auto-debit{font-size:11px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.items tr[data-kind=savings_transfer] input.amt {border-color:var(--border-strong);background:var(--surface)}
+.items tr[data-kind=savings_transfer] input.amt:focus {border-color:var(--accent)}
+.items tr[data-kind=savings_transfer] .lbl input {text-decoration:none}
 .saving-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px;align-items:center;border-top:1px solid var(--border);padding:10px 0}
 .saving-row>*{min-width:0;overflow-wrap:anywhere}
 .saving-row small{display:block}

@@ -216,21 +216,21 @@ function savingsOverview(d) {
       const dated=row.investment && account?.ledger.find(r=>r.month===row.month);
       const status=debitLabel(row) || (row.booked==null?"Planerat":row.actual!=null?"Utfall":"Betalt");
       return h("div",{class:"saving-row"},
-        h("div",null,h("strong",null,row.label),h("small",{class:"muted"},status),
+        h("div",null,h("strong",null,row.label),h("small",{class:"muted"},status),h("small",null,target),
           row.investment?h("small", {class:"fund-value"},"ISK / fonder · Marknadsvärde ",
             dated?.value_date?fmt(dated.actual_closing)+" ("+dated.value_date+")":"okänt"):null,
           row.investment && account && !account.archived && d.year<=Number(todayISO().slice(0,4))
             ?h("button",{class:"amount-link small",onclick:()=>valuationDialog(account)},"Ange marknadsvärde"):null),
         h("div",null,h("small",{class:"muted"},"Planerat"),amtSpan(row.budget)),
-        h("div",null,h("small",{class:"muted"},"Insatt"),row.booked==null?"—":amtSpan(row.booked)),
+        h("div",null,h("small",{class:"muted"},"Medräknat"),row.booked==null?"—":amtSpan(row.booked)),
         h("button",{type:"button",class:"btn",onclick:()=>edit(row),
-          "aria-label":"Ändra sparande för "+row.label},target));
+          "aria-label":"Ändra sparande för "+row.label},"Ändra"));
     });
     panel.replaceChildren(
       h("div",{class:"card-head"},h("h2",null,"Sparande · "+d.year),month),
-      h("p",null,"Insatt i "+monthName(+month.value)+" ",h("strong",null,fmt(sum(rows,"booked"))),
-        " · Insatt under året ",h("strong",null,fmt(sum(d.savings,"booked")))),
-      ...(rows.some(r=>r.investment)?[h("p",{class:"muted small"},"Insättningar visar vad du fört över. Fondvärdet beror också på kursutveckling, avgifter och uttag.")]:[]),
+      h("p",null,"Medräknat i "+monthName(+month.value)+" ",h("strong",null,fmt(sum(rows,"booked"))),
+        " · Medräknat under året ",h("strong",null,fmt(sum(d.savings,"booked")))),
+      ...(rows.some(r=>r.investment)?[h("p",{class:"muted small"},"Insättningar och fondvärde kan skilja sig åt.")]:[]),
       ...(rows.length?list:[h("p",{class:"muted"},"Inga sparöverföringar i "+monthName(+month.value)+".")]),
       h("p",{class:"small muted"},"Här visas även sparande utan valt konto. Endast kopplade rader påverkar kontosaldon. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Ingen bankkontroll görs."),
       h("a",{href:"#/manad/"+d.year+"/"+month.value},"Öppna "+monthName(+month.value)+" i Månad"));
@@ -368,7 +368,7 @@ function accountDialog(a) {
   const own=a.purpose?.startsWith("other:");
   const purposeText=h("input",{value:own?a.purpose.slice(6):"",maxlength:60});
   const ownField=field("Beskriv syftet",purposeText);
-  const savingsInfo=h("p",{class:"muted small"},"Varje sparkonto har eget saldo. Välj kontot på sparraden i Månad → Sparande. Autogiro räknas automatiskt. Vid manuell överföring markerar du Betald eller fyller i Utfall.");
+  const savingsInfo=h("p",{class:"muted small"},"Varje sparkonto har eget saldo. Välj kontot på sparraden i Månad → Sparande. För autogiro väljer du när beloppet ska räknas med. Vid manuell överföring markerar du Betald eller fyller i Utfall.");
   const f = {
     name: h("input", { value: a.name }), kind: select(Object.entries(ACC_KIND).filter(([k])=>isNew || k!=="isk" || a.purpose==="isk"), a.purpose==="isk"?"isk":a.kind), purpose: select(Object.entries(PURPOSE), own?"custom":a.purpose || ""),
     owner: h("input", { value: a.owner || "", placeholder: "t.ex. barnets namn" }), opening: amountInput(a.opening, { placeholder: "okänt" }),

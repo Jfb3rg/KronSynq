@@ -14,7 +14,7 @@ import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
 from . import money
-from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, payment_class, summarize
+from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, payment_class, summarize
 from .db import new_series, reserve_id, audit
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, references, tokenize
 from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text
@@ -1440,9 +1440,11 @@ def _lost_links(conn, m, month_id, resolved, targets):
             kept.add((kind, f"account:{it['account_id']}"))
     lost = {}
     for r in conn.execute(
-            "SELECT i.kind, i.label, i.account_id, i.debt_id, a.name account, d.name debt, s.name sub FROM items i "
+            "SELECT i.kind, i.label, i.method, i.due_date, i.account_id, i.debt_id, a.name account, d.name debt, s.name sub FROM items i "
             "LEFT JOIN accounts a ON a.id=i.account_id LEFT JOIN debts d ON d.id=i.debt_id "
             "LEFT JOIN subscriptions s ON s.id=i.subscription_id WHERE i.month_id=? ORDER BY i.id", (month_id,)):
+        if r["due_date"] and direct_debit(dict(r)):
+            lost[f"dragningsdatum {r['due_date']} för '{r['label']}'"] = 1
         if r["account"] and (r["kind"], f"account:{r['account_id']}") not in kept:
             lost[f"'{r['label']}' till kontot {r['account']}"] = 1
         if r["debt"] and (r["kind"], f"debt:{r['debt_id']}") not in kept:
@@ -1461,7 +1463,7 @@ def _preview_replace(conn, preview, flag, links):
             continue
         lost = _lost_links(conn, m, ex["id"], _resolve_items(m, defaults), {k: v["target"] for k, v in links.items()})
         if lost:
-            flag("replace_links", m["sheet"], "A1", f"Blad {m['sheet']}: om du väljer Ersätt följer dessa kopplingar inte "
+            flag("replace_links", m["sheet"], "A1", f"Blad {m['sheet']}: om du väljer Ersätt följer dessa uppgifter inte "
                  f"med automatiskt: {'; '.join(lost)}. Hoppa över och Sammanfoga påverkas inte.",
                  [{"value": STOP, "label": "Välj… (stoppar Ersätt)"},
                   {"value": "accept", "label": "Jag har kontrollerat, ersätt ändå"}], STOP,

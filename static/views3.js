@@ -107,7 +107,7 @@ function bookCalc(c) {
 
 /* ---------- import / export ---------- */
 const FLAG_TITLE = {
-  loan_link: "Välj lån för skuldraderna", account_link: "Välj konto", replace_links: "Kopplingar som kan försvinna vid Ersätt",
+  loan_link: "Välj lån för skuldraderna", account_link: "Välj konto", replace_links: "Kopplingar och datum som kan försvinna vid Ersätt",
   pay_day: "Kontrollera utbetalningsdag", reserve_sum: "Kontrollera reservbelopp", loan_split:"Lånebetalningens fördelning",
   review: "Granska H14:H15 (skatt/reserv)", outside_sum: "Belopp utanför summor", year_single_month: "Årsformler som bara refererar en månad",
   formula_no_cache: "Formler utan sparat resultat", empty_value: "Tomma värden", autogiro_savings: "Sparande i autogiro", moved_row: "Flyttade rader",

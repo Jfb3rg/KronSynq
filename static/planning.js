@@ -155,7 +155,7 @@ function payments(d) {
     h("div",{class:"spacer"}),
     h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
     h("button",{class:"btn compact-button","aria-pressed":String(compactMode()),
-      title:"Visa färre kolumner och fäll ihop månadens belopp",onclick:()=>{
+      title:"Växla mellan färre och fler belopp och kolumner",onclick:()=>{
         try {localStorage.setItem("kronsynq-compact",compactMode()?"no":"yes");}
         catch {toast("Webbläsaren kan inte spara visningsvalet.",true);return;}
         updateSummary(ST.data);

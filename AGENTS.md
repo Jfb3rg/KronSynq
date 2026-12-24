@@ -50,3 +50,7 @@ Prova Nytt sparkonto direkt på en sparrad, även när inga aktiva sparkonton fi
 Ett ISK lagras som savings med purpose isk. investment_values innehåller daterade avläsningar. Håll marknadsvärde och insättningar åtskilda i månadsflöde, årsvy, bokfört saldo, sparmål och Excel. Prova okänt värde, noll, två avläsningar i samma månad, en senare insättning, rättning, arkivering och ångra import. Kontrollera att en januarivärdering inte påverkar december.
 
 Lokala namnregler i isk-namn.txt får bara ge förval på okopplade sparrader. Använd enbart fiktiva namn i tester. Verkliga namnregler ska aldrig finnas i Git eller i avbilden.
+
+## Kontroller från 0.3.8-dev
+Låt Inkomster sköta lönerna. Prova snabba ändringar av bruttolön och lönerad samt att länken Nettoinkomster behåller vald månad. Kontrollera kompakt vy, detaljer och en hopfälld spargrupp med flera rader. Redigera samma sparrad i Månad och i Skulder & sparande. Stäm av mot budgeten efter omladdning. Skilj gruppens filtrerade summa från insättningar och fondvärde.
+Prova båda datumsätten för autogiro, nollutfall, byte av betalsätt, kopiering över februari och varning vid Excel-ersättning. Läsning får aldrig sätta betald eller utfall.

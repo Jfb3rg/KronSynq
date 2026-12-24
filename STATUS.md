@@ -1,4 +1,11 @@
-# KronSynq 0.3.7-dev
+# KronSynq 0.3.8-dev
+
+## Förenklad månadsvy och autogiro
+407 lokalt godkända prov i fyra grupper (21, 144, 83 och 159). Provad nyinstallation och uppgradering från 0.3.7-dev i isolerade containrar med fiktiva uppgifter. Kontrollerat beloppsändring i en hopfälld spargrupp efter öppning, sparande från två vyer, snabba löneändringar, datumval på mobil och dator samt kopiering över februari. Claude Code granskade bland annat snabba ändringar, mobilvisning, förfallodatum och betalningssätt.
+
+Kompakt vy är förval när inget sparat val finns. Inkomster sköter lönerna. Sparande visar ett gruppbelopp. I Skulder & sparande redigerar Ändra samma post. Autogiro använder befintligt datum eller månadens början. Ett betalningsschema styr kommande schemarader. Ingen datamigrering krävs. Stabil version väntar på godkännande.
+
+## Historik för 0.3.7-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [GitHub Actions 51665219929](https://github.com/Jfb3rg/KronSynq/actions/runs/51665219929) godkände samtliga 404 prov för `9f3829f785d6e623a952ae25bd61b1d247362e2f`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:62f82a1876c09b2f356fedb88752fd522b63773426b2c95f838586464888c2f7`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Direkt uppgradering från 0.3.5-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Nio befintliga ekonomitabeller var oförändrade vid kontrollen efter installationen.

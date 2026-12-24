@@ -22,8 +22,8 @@ function allocationControl(d,purpose,title) {
       if(amount===row?.budget) return;
       if(amount<0) throw new Error("Avsättningen får inte vara negativ.");
       input.disabled=true;
-      const r=await api("POST","/api/month/"+d.year+"/"+d.month+"/allocation",
-        {amount,account_id:a.id,item_id:row?.id,before:row?.budget,actual:row?.actual,revision:row?.revision});
+      const r=await queueEdit(()=>api("POST","/api/month/"+d.year+"/"+d.month+"/allocation",
+        {amount,account_id:a.id,item_id:row?.id,before:row?.budget,actual:row?.actual,revision:row?.revision}));
       if(d.year===ST.year && d.month===ST.month && location.hash.startsWith("#/manad")){
         const open=$("#m-sum details")?.open;
         const focus=document.activeElement?.dataset.fk;

@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.7-dev"
+VERSION = "0.3.8-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -287,6 +287,7 @@ def month_payload(conn, y, m):
         if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
+            "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
             "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
             "available": sorted(exists), "month_states": states, "status_revision": revision,

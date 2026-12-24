@@ -310,6 +310,17 @@ class AccountTest(Base):
         self.commit(p, {f["id"]: "add" if f is flag else "skip" for f in self.flags(p, "merge_conflict")}, "merge")
         self.assertIn(("reserve_alloc", "Hem", kr(600), self.home), self.links())
 
+    def test_ersatt_varnar_for_dragningsdatum(self):
+        self.add("autogiro", "Larm", kr(65), due_date="2025-01-19")
+        before = self.state()
+        p = self.preview(self.loans())
+        flag, = self.flags(p, "replace_links")
+        self.assertIn("dragningsdatum 2025-01-19", flag["text"])
+        self.stopped(p, "Ersätt", strategy="replace")
+        batch, _ = self.commit(p, {flag["id"]: "accept"}, "replace")
+        self.undo(batch)
+        self.assertEqual(self.state(), before)
+
     def test_14_ersatt_visar_forlorade_kopplingar(self):
         self.fill()
         before = self.state()

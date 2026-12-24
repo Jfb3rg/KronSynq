@@ -1,4 +1,10 @@
 # Ändringslogg
+## 0.3.8-dev
+- Månad öppnas i kompakt vy om inget annat val har sparats. Nettoinkomster länkar till Inkomster. Löner och de två separata sparrutorna har tagits bort från månadens översikt.
+- Sparande har tydliga beloppsfält. Ändra i Skulder & sparande öppnar samma månadsrad. Excel-cell och symbol visas i radens detaljer. Synka abonnemang visas i Månad när betalningsscheman finns.
+- Välj när ett autogiro räknas med i radens detaljer. Ett tomt datumfält betyder månadens början. Ett valt datum följer med vid månadskopiering. Ersätt vid import varnar om dragningsdatum kan gå förlorade.
+- Snabba ändringar sparas i ordning. Ett eget utfall har fortsatt företräde. Inga lagrade belopp, datum eller betalmarkeringar ändras vid uppgradering.
+
 ## 0.3.7-dev
 - Skulder & sparande skiljer på överföringar och marknadsvärde. ISK och fonder visar senast registrerade värde med datum. Tidigare månader påverkas inte av senare värderingar.
 - Ett ISK kan skapas från en sparrad eller kontolistan. Avläsningar kan rättas och tas bort. Ett saknat värde visas som okänt.

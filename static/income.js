@@ -1,4 +1,4 @@
-/* Samma löneposter och bruttobelopp används i båda månadsflikarna. */
+/* Löneuppgifter redigeras under Inkomster. */
 "use strict";
 
 function monthInput(d, key, label) {
@@ -20,7 +20,7 @@ function bindAmount(input, original, save) {
     if (v === original) return;
     input.readOnly = true;
     try {
-      const result = await save(v);
+      const result = await queueEdit(()=>save(v));
       if (!currentPeriod(result)) return;
       ST.data = result;
       renderSummary(result);
@@ -37,23 +37,13 @@ function incomeSummary(d) {
   const salaries = d.items.filter(i => i.kind === "net_salary");
   const salary = salaries[0];
   const key = salary?.actual != null ? "actual" : "budget";
-  const link = `#/inkomster/${d.year}/${d.month}`;
-  let value = amtSpan(sm.income.net_salary);
-  if (!incomeView() && salaries.length <= 1) {
-    value = amountInput(sm.income.net_salary, {"aria-label":"Lön efter skatt", "data-fk":"salary"});
-    bindAmount(value, sm.income.net_salary, amount =>
-      api("POST", `/api/month/${d.year}/${d.month}/salary`,
-        {amount, id:salary?.id, revision:salary?.revision, budget:salary?.budget, actual:salary?.actual}));
-  } else if (!incomeView()) {
-    value = h("a", {href:link, title:"Ändra lönerna under Inkomster"}, value, " ↗");
-  }
   const cell = (label, content, formula) => h("div", null,
     h("div", {class:"k"}, label, formula ? fxBtn(formula,"ƒ") : null), h("div", {class:"v"}, content));
   return h("div", {class:"income-grid sumgrid"},
     cell("Bruttolön (ingår ej)", monthInput(d, "gross", "Bruttolön")),
     cell("Nettoinkomster", amtSpan(sm.income_total), sm.formulas.income),
-    cell(salaries.length > 1 ? "Löner efter skatt" : "Lön efter skatt" + (key === "actual" ? " · utfall" : ""), value),
-    cell(incomeView() ? "Övriga inkomster" : h("a",{href:link},"Övriga inkomster ↗"),
+    cell(salaries.length > 1 ? "Löner efter skatt" : "Lön efter skatt" + (key === "actual" ? " · utfall" : ""), amtSpan(sm.income.net_salary)),
+    cell("Övriga inkomster",
       amtSpan(sm.other_income_total), sm.formulas.other_income));
 }
 

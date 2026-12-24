@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.7-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.8-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -14,11 +14,11 @@ Välj själv **Klar** i menyn **Status** bredvid år och månad. Du kan också s
 
 Om en post har ändrats i en annan flik stoppas en äldre sparning. Ladda om månaden och kontrollera den nya raden innan du försöker igen. En ändrad klassificering mellan fordonsskatt och linser öppnar en klar månad för ny granskning.
 
-Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. I **Månad** kan du också redigera en ensam lön direkt. Om raden har utfall ändrar snabbfältet utfallet och visar det i rubriken. Flera löner redigeras var för sig under Inkomster.
+Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. Under **Månad** går länken **Nettoinkomster** till samma period i **Inkomster**. Ändra varje lön på dess rad eller välj **+ Lön** om du inte har någon lönerad ännu.
 
 **Inaktiva inkomster** samlar övriga inkomster med noll i budget som saknar utfall och inte är avbockade. Välj ett namn och ange belopp. För att inaktivera en planerad inkomst öppnar du radens detaljer och bekräftar att just den månadens budget sätts till noll. Andra månader behålls. De två stavningarna av underhållsstöd visas som ett val. Sparade nollrader kan granskas separat.
 
-I månadens budget kan du välja **Kompakt vy** för att få plats med fler rader. Öppna **Belopp** för att redigera lön, transport, skattereserv och levnadsbudget. Välj **Visa alla detaljer** för att få tillbaka den vanliga vyn. **Fäll ihop alla** och **Visa alla grupper** gäller de grupper som syns. Webbläsaren minns dina val.
+**Månad** börjar i kompakt vy. På dator syns nettoinkomster, räkningar, transport, skattereserv och levnadsbudget direkt under huvudbeloppen. På mindre skärmar öppnar du **Månadens belopp**. Välj **Visa alla detaljer** för fler summor och kolumner. **Fäll ihop alla** och **Visa alla grupper** gäller de grupper som syns. Webbläsaren minns dina val.
 
 Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
@@ -36,15 +36,15 @@ Budgeten räknar med angivet utfall när det finns. För kassaflödet räknas an
 
 ## Autogiro
 
-Autogiro räknas automatiskt från förfallodagen. Saknas datum räknas beloppet från månadens början. Det gäller även befintliga importer, inklusive sparande med betalsättet Autogiro. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
+Öppna **⋯** på raden eller tryck på raden i mobilen. Under **Räkna autogiro** väljer du **Från månadens början** eller **På valt datum**. Välj ett dragningsdatum för det senare alternativet. Båda fungerar utan avbockning. Byter du till månadens början tas radens dragningsdatum bort när du sparar. Befintliga datum och tomma datum behåller sin tidigare betydelse. Vid kopiering följer datumets dag med så långt månaden tillåter. En ändring på en schemalagd månadsrad gäller bara den månaden. Excel sparar inte dragningsdatum. Förhandsvisningen varnar om datum kan förloras vid Ersätt. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
 
 **Kvar att betala** visar manuella poster. **Kommande autogiro** visar planerade dragningar separat. De ingår redan i budgeten. I en framtida månad utan utfall eller betalmarkering finns de bara i planen. Prognosen för en ännu oskapad månad bokför inga betalningar.
 
 ## Sparande
 
-**Planerat sparande** summerar sparradernas budget. **Bokfört sparande** tar med angivna utfall, avbockade överföringar och automatiskt medräknade autogiron. Utfall gäller före budget, även vid 0 kr. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
+Öppna **Månad → Sparande** och skriv beloppet på rätt rad under **Budget**. Tryck Enter för att spara. Om du anger **Utfall** används det beloppet i stället, även om det är noll. Lämna utfallet tomt för att använda budgeten. Gruppens summa följer de visade raderna och det valda filtret. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
 
-Under **Skulder & sparande** finns en månadsväljare med alla sparrader, även utan kontokoppling. Välj **Välj sparkonto → Nytt sparkonto** här eller i **Månad → Sparande**. Ange eventuellt saldo före månadens överföringar. Kontot och kopplingen skapas tillsammans när du sparar raden. Nästa månadskopiering tar med kopplingen. Redan skapade månader lämnas orörda. En okopplad rad ingår i månadens sparande utan att ändra något saldo. För kontotypen Reserv kan du välja **Eget syfte** och skriva vad pengarna ska användas till.
+Under **Skulder & sparande** finns en månadsväljare med alla sparrader, även utan kontokoppling. Välj **Ändra** för att redigera raden. **Medräknat** omfattar utfall, avbockade överföringar och autogiron som nått sin valda dag. Skapa ett konto med **+ Nytt sparkonto** här eller via **Välj sparkonto** i **Månad → Sparande**. Ange eventuellt saldo före månadens överföringar. Kontot och kopplingen skapas tillsammans när du sparar raden. Nästa månadskopiering tar med kopplingen. Redan skapade månader lämnas orörda. En okopplad rad ingår i månadens sparande utan att ändra något saldo. För kontotypen Reserv kan du välja **Eget syfte** och skriva vad pengarna ska användas till.
 
 ### ISK och fonder
 

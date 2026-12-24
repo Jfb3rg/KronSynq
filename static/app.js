@@ -155,7 +155,7 @@ function renderMonth(d) {
         catch { /* API-anropet visar felmeddelandet. */ }
     }},"Ångra kopiering") : null,
     d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)} →`) : null,
-    !incomes && d.exists ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
+    !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
     main.replaceChildren(calendarBar(d),tb, h("div", { class: "card" },
@@ -199,9 +199,8 @@ function renderSummary(d) {
 
 function updateSummary(d) {
   const sm = d.summary, f = sm.formulas;
-  const incomes = incomeSummary(d);
   if (incomeView()) {
-    $("#m-sum").replaceChildren(incomes);
+    $("#m-sum").replaceChildren(incomeSummary(d));
     return;
   }
   const hero = h("div", { class: "hero" },
@@ -211,26 +210,25 @@ function updateSummary(d) {
     tile("Kan sparas extra", sm.extra, `Efter levnadsbudget ${fmt(sm.living_budget)} (${fmt(sm.per_week)}/vecka)`, f.extra));
   const warns = sm.warnings.filter((w) => !w.acked).map((w) => renderWarning(d, w));
   const cell = (k, v, fx, extra) => h("div", null, h("div", { class: "k" }, k, fx ? fxBtn(fx, "ƒ") : null), extra || h("div", { class: "v" }, amtSpan(v)));
+  const compact = ST.mode==="budget" && compactMode();
   const grid = h("div", { class: "sumgrid", "aria-label": "Månadens summor" },
-    incomes,
+    cell(h("a",{href:"#/inkomster/"+d.year+"/"+d.month},"Nettoinkomster"), sm.income_total, f.income),
     cell("Räkningar", sm.bills_total, f.bills),
-    cell("Varav lån", sm.loans, f.loans),
-    cell("Planerat sparande", sm.savings_budget, f.savings_budget),
-    cell("Bokfört sparande", sm.savings_actual, f.savings_actual),
-    sm.auto_total ? cell("Autogiro medräknat automatiskt",sm.auto_total,f.auto_total) : null,
-    sm.auto_pending ? cell("Kommande autogiro",sm.auto_pending,f.auto_pending) : null,
-    cell("Kvar efter räkningar", sm.left, f.left),
     cell("Transport", sm.allocs.transport, f.transport, allocationControl(d,"transport","Transport")),
     cell("Skattereserv · linser", sm.allocs.tax, f.tax, allocationControl(d,"tax","Skattereserv")),
-    cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")),
+    cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")));
+  if (!compact) grid.append(
+    cell("Varav lån", sm.loans, f.loans),
+    cell("Kvar efter räkningar", sm.left, f.left),
     cell("Utfall räkningar", sm.actual_bills, f.actual_bills, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
+  if (!compact && sm.auto_total) grid.append(cell("Medräknade autogiron",sm.auto_total,f.auto_total));
+  if (!compact && sm.auto_pending) grid.append(cell("Kommande autogiro",sm.auto_pending,f.auto_pending));
   const expanded=$("#m-sum .overview-grid")?.open;
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
-  const compact = ST.mode==="budget" && compactMode();
   $("#main").classList.toggle("compact",compact);
   $("#m-sum").replaceChildren(hero, ...warns,
-    compact || matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
-      h("summary",null,"Belopp · Lön, transport och budget"),grid):grid,reservePanel(d), ST.mode==="budget"?payments(d):"");
+    matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
+      h("summary",null,"Månadens belopp"),grid):grid,reservePanel(d), ST.mode==="budget"?payments(d):"");
   syncGroupButton();
   $$("#m-sum .reserve-card").forEach((el,i)=>{el.open=!!opened[i];});
 }
@@ -292,7 +290,7 @@ function debitLabel(i) {
 
 function debitBadge(i) {
   return h("span",{class:"auto-debit",title:debitLabel(i),"aria-label":debitLabel(i)},
-    i.debit_status==="pending"?"Senare":i.debit_status==="empty"?"—":"Auto");
+    {pending:"Senare",empty:"—",automatic:"Auto",recorded:i.actual===null?"Betald":"Utfall"}[i.debit_status]);
 }
 
 function sectionItems(d, sec) {
@@ -313,7 +311,7 @@ function updateSectionTotals(d) {
 }
 
 function compactMode() {
-  try { return localStorage.getItem("kronsynq-compact")==="yes"; } catch { return false; }
+  try { return localStorage.getItem("kronsynq-compact")!=="no"; } catch { return true; }
 }
 
 function syncGroupButton() {
@@ -374,7 +372,7 @@ function itemList(d, sec, items) {
 
 const COLS = ["label", "budget", "actual", "due", "method", "note"];
 function itemRow(d, it, sec) {
-  const tr = h("tr", { class: countedPayment(it) ? "paid" : null, "data-id": it.id });
+  const tr = h("tr", { class: countedPayment(it) ? "paid" : null, "data-kind": it.kind, "data-id": it.id });
   const fk = (c) => `${it.id}:${c}`;
   const paid = it.debit_status ? debitBadge(it) : h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `${sec.key === "income" ? "Mottagen" : "Betald"}: ${it.label}`, "data-fk": fk("paid"),
     onchange: () => changePaid(it, paid) });
@@ -388,6 +386,7 @@ function itemRow(d, it, sec) {
   const isIncome = sec.key === "income";
   const due = isIncome ? h("input", { type: "number", min: 1, max: 31, value: it.pay_day ?? "", "aria-label": "Utbetalningsdag", "data-col": "due", "data-fk": fk("due"), placeholder: "dag" })
     : h("input", { type: "date", value: it.due_date || "", "aria-label": "Förfallodatum", "data-col": "due", "data-fk": fk("due") });
+  if (!isIncome) due.classList.toggle("dated",!!it.due_date);
   const method = select(Object.entries(METHOD_LABEL), it.method || "", { "aria-label": "Betalningssätt", "data-col": "method", "data-fk": fk("method") });
   const note = h("input", { value: it.note || "", "aria-label": "Anteckning", "data-col": "note", "data-fk": fk("note") });
   const bind = (el, getPatch) => {
@@ -397,6 +396,10 @@ function itemRow(d, it, sec) {
       try { patch = getPatch(); } catch (e) { toast(e.message, true); el.value = el.dataset.orig ?? ""; return; }
       if (!patch) return;
       const submitted = el.value;
+      if (it.debit_status && patch.due_date && !await confirmDebitDate(d,patch.due_date)) {
+        el.value=el.dataset.orig;
+        return;
+      }
       const ok = await saveItem(it, patch);
       if (!ok) {
         if (el.value === submitted) {
@@ -418,19 +421,16 @@ function itemRow(d, it, sec) {
   bind(due, () => isIncome ? { pay_day: due.value ? Number(due.value) : null } : { due_date: due.value || null });
   bind(method, () => ({ method: method.value }));
   bind(note, () => ({ note: note.value }));
-  const src = it.source_ref ? h("div", { class: "src", title: "Källcell vid import" }, it.source_ref) : null;
   const badges = [];
-  if(it.debit_status) badges.push(h("span",{class:"small muted debit-note"},debitLabel(it)));
   if (it.kind==="card_sub") badges.push(monthlyRestart(d,it));
   if (it.kind==="savings_transfer") badges.push(savingsTarget(d,it));
-  if (it.marker) badges.push(h("span", { class: "badge", title: "Symbol från Excel (tolkas inte)" }, it.marker));
   if (it.kind !== it.display_kind || (it.kind !== sec.add && sec.kinds.length > 1)) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
   if (it.orig_currency && it.orig_currency !== "SEK") badges.push(h("span", { class: "badge", title: it.note }, it.orig_currency));
   if (it.subscription_id) badges.push(h("span", {class:"badge"}, "Schemalagt"));
   else if (!it.recurring) badges.push(h("span", { class: "badge", title: "Kopieras inte till nästa månad" }, "engång"));
   tr.append(
     h("td", { class: "c-paid" }, paid),
-    h("td", { class: "lbl" }, h("div", { class: "row", style: null }, label), badges.length ? h("div", { class: "row" }, badges) : null, src),
+    h("td", { class: "lbl" }, h("div", { class: "row", style: null }, label), badges.length ? h("div", { class: "row" }, badges) : null),
     h("td", { class: "c-amt" }, budget,budgetInfo), h("td", { class: "c-amt" }, actual,actualInfo), h("td", { class: "c-date" }, due),
     h("td", { class: "c-meth" }, method), h("td", null, note),
     h("td", { class: "c-act" },
@@ -478,7 +478,7 @@ function itemCard(d, it, sec) {
   const outflow = sec.key !== "income" && sec.key !== "allocs";
   const chk = it.debit_status ? debitBadge(it) : h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `${sec.key === "income" ? "Mottagen" : "Betald"}: ${it.label}`,
     onchange: () => changePaid(it, chk) });
-  const meta = [it.due_date ? `förfaller ${it.due_date}` : (it.pay_day ? `den ${it.pay_day}:e` : null), it.debit_status?debitLabel(it):METHOD_LABEL[it.method || ""] !== "—" ? METHOD_LABEL[it.method] : null,
+  const meta = [it.due_date ? `förfaller ${it.due_date}` : (it.pay_day ? `den ${it.pay_day}:e` : null), it.debit_status?"Autogiro":METHOD_LABEL[it.method || ""] !== "—" ? METHOD_LABEL[it.method] : null,
     it.actual !== null ? `utfall ${fmt(it.actual)}` : null].filter(Boolean).join(" · ");
   li.append(
     h("label", { class: "chk" }, chk),
@@ -499,10 +499,16 @@ async function changePaid(it, box) {
   } finally { box.disabled = false; }
 }
 
-// Tabell och mobilkort delar rad. Spara snabba ändringar på samma rad i turordning.
+// Varje svar innehåller hela månaden. Spara i ordning så äldre svar inte ersätter nya summor.
+let pendingEdits = Promise.resolve();
+function queueEdit(save) {
+  const task=pendingEdits.then(save);
+  pendingEdits=task.catch(()=>{});
+  return task;
+}
 const itemSaves = new WeakMap();
 function saveItem(it, patch) {
-  const task = (itemSaves.get(it) || Promise.resolve()).then(() => saveRow(it, patch));
+  const task = queueEdit(() => saveRow(it, patch));
   itemSaves.set(it, task);
   return task;
 }
@@ -522,7 +528,8 @@ async function saveRow(it, patch) {
       if (row && card) {
         const sec = incomeView() ? {key:"income"} : SECTIONS.find(sec => sec.kinds.includes(it.display_kind));
         const checkbox = $('input[type="checkbox"]',row);
-        if (oldDebit!==it.debit_status) {
+        if ("due_date" in patch) $(".c-date input",row).classList.toggle("dated",!!it.due_date);
+        if (oldDebit!==it.debit_status || (it.debit_status && "actual" in patch)) {
           const fresh=itemRow(r,it,sec);
           $(".c-paid",row).replaceWith($(".c-paid",fresh));
           const badges=$(".lbl > .row:nth-child(2)",row);
@@ -556,6 +563,8 @@ async function saveRow(it, patch) {
       }
       renderSummary(r);
       updateSectionTotals(r);
+      if ("budget" in patch && it.actual!==null && it.actual!==it.budget)
+        toast("Budgeten är sparad. Utfallet styr summan.");
     }
     return true;
   } catch { return false; }
@@ -566,7 +575,18 @@ async function deleteItem(it) {
   renderMonth(r); toast("Posten togs bort");
 }
 
-function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
+function confirmDebitDate(d, date) {
+  if (date.startsWith(d.year+"-"+String(d.month).padStart(2,"0")+"-")) return true;
+  return confirmDialog("Datum utanför månaden","Datumet ligger utanför "+monthName(d.month)+" "+d.year+
+    ". Autogiro räknas tidigast från månadens början.","Använd datumet");
+}
+
+async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
+  if (it && itemSaves.has(it)) {
+    const hash=location.hash;
+    await itemSaves.get(it);
+    if (location.hash!==hash) return;
+  }
   const isNew = !it;
   it = it ? {...it} : { kind, label: presetLabel, category: "", budget: 0, actual: null, paid: 0, due_date: null, pay_day: null, method: "", note: "", recurring: kind === "reserve_payment" || kind === "card_invoice" ? 0 : 1, marker: "", account_id: presetAccount, debt_id: null, amort: null, interest: null };
   const f = {
@@ -592,7 +612,9 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const wrapAcc = field("Konto / reserv", f.account_id);
   const noTarget = h("p",{class:"small muted"},"Utan kontokoppling visas raden under Skulder & sparande. Inget kontosaldo ändras.");
   const paidField=h("label",{class:"check"},f.paid,incomeView()?"Mottagen":"Betald");
-  const autoNote=h("p",{class:"small muted"},"Autogiro räknas automatiskt från förfallodagen eller månadens början om datum saknas. Ingen bankkontroll görs. Utfall ersätter budgeten, även vid 0 kr.");
+  const timing=select([["start","Från månadens början"],["date","På valt datum"]],it.due_date?"date":"start");
+  const timingField=field("Räkna autogiro",timing);
+  const autoNote=h("p",{class:"small muted"});
   const newName=h("input",{maxlength:80});
   const owner=h("input",{maxlength:60});
   const newKind=select([["savings","Sparkonto"],["child_savings","Barnsparande"],["isk","ISK / fonder"]],it.investment?"isk":"savings");
@@ -621,6 +643,12 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     const saving=k==="savings_transfer";
     const auto=!INCOME_KINDS.includes(k) && k!=="reserve_alloc" &&
       (f.method.value==="autogiro" || (k==="autogiro" && !f.method.value));
+    timingField.hidden=!auto;
+    wrapDue.hidden=auto && timing.value==="start";
+    wrapDue.firstChild.textContent=auto?"Dragningsdatum":"Förfallodatum";
+    autoNote.textContent=f.paid.checked || f.actual.value.trim()
+      ? "Utfall eller betalmarkering har företräde framför datumet."
+      : "Ingen avbockning behövs. KronSynq har ingen kontakt med banken.";
     paidField.hidden=auto && !it.paid && !f.paid.checked;
     autoNote.hidden=!auto;
     create.hidden=!saving;
@@ -657,7 +685,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       reserve_alloc: "Avsättning minskar disponibelt och ökar reserven (intern överföring).",
       reserve_payment: "Betalningen dras från vald reserv och påverkar inte disponibelt igen.",
       card_invoice: "Kreditkortsfaktura: köpen är redan bokförda, fakturan syns bara i kassaflödet.",
-      savings_transfer: auto?"Sparandet ingår i autogiro och räknas en gång.":"För manuellt sparande anger du utfall eller markerar Betald när du har fört över pengarna.",
+      savings_transfer: auto?"Ange månadens sparande i Budget. Utfall ersätter budgeten, även vid 0 kr.":"För manuellt sparande anger du utfall eller markerar Betald när du har fört över pengarna.",
       debt_payment: "Betalning = amortering + ränta. Vid ändrat utfall behöver du kontrollera fördelningen för att se rätt skuldsaldo.",
     }[k] || "";
     if (k==="reserve_alloc" && d.accounts.some(a=>a.id===+f.account_id.value && a.simple_transport))
@@ -667,16 +695,22 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     }
   };
   f.account_id.addEventListener("change",sync);
+  timing.addEventListener("change",sync);
+  f.due_date.addEventListener("change",()=>{
+    if (timingField.hidden) timing.value=f.due_date.value?"date":"start";
+  });
+  f.actual.addEventListener("input",sync);
+  f.paid.addEventListener("change",sync);
   f.method.addEventListener("change",sync);
   newKind.addEventListener("change",sync);
   f.kind.addEventListener("change", ()=>{f.recurring.checked=!(["reserve_payment","card_invoice"].includes(f.kind.value));sync();}); f.amort.addEventListener("input", sync); f.interest.addEventListener("input", sync);
   sync();
   const body = h("div", null,
     h("div", { class: "grid2" }, field("Benämning", f.label), field("Typ", f.kind), h("div",null,field("Budget", f.budget),budgetInfo), h("div",null,field("Utfall", f.actual),actualInfo),
-      wrapDue, wrapPayDay, field("Betalningssätt", f.method), field("Kategori", f.category), wrapAcc,wrapClass),
+      field("Betalningssätt", f.method), timingField, wrapDue, wrapPayDay, field("Kategori", f.category), wrapAcc,wrapClass),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     create,newFields,hint,autoNote,noTarget,wrapDebt,
-    h("div", { class: "row", style: null }, paidField, it.subscription_id ? h("span",{class:"muted small"},"Debiteringen följer ett betalningsschema.") :
+    h("div", { class: "row", style: null }, paidField, it.subscription_id ? h("span",{class:"muted small"},"Ändringen gäller bara den här månaden. Kommande dragningar följer betalningsschemat.") :
       h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
     it.source_ref ? h("p", { class: "muted small" }, `Importerad från ${it.source_ref}`) : null);
@@ -685,7 +719,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     const p = {
       label: f.label.value.trim(), kind: k, category: f.category.value, actual: aq?.sek??readAmount(f.actual), actual_fx:aq, budget_fx:bq, payment_class:wrapClass.hidden?null:classification.value, paid: f.paid.checked,
       method: f.method.value, note: f.note.value, recurring: f.recurring.checked, marker: f.marker.value,
-      due_date: f.due_date.value || null, pay_day: f.pay_day.value ? Number(f.pay_day.value) : null,
+      due_date: wrapDue.hidden ? null : f.due_date.value || null, pay_day: f.pay_day.value ? Number(f.pay_day.value) : null,
       account_id: !wrapAcc.classList.contains("hidden") && f.account_id.value ? Number(f.account_id.value) : null,
     };
     if (k==="savings_transfer" && creating) {
@@ -711,12 +745,18 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   if (!isNew) buttons.push({ label: "Ta bort", cls: "danger", onClick: async (close) => { close(); await deleteItem(it); return false; } });
   buttons.push({ label: "Avbryt" }, {
     label: isNew ? "Lägg till" : "Spara", cls: "primary", onClick: async () => {
+      if (!timingField.hidden && timing.value==="date" && !f.due_date.value) {
+        f.due_date.focus();
+        throw new Error("Välj ett dragningsdatum.");
+      }
       const rawBudget=f.budget.value;
       const bq=await f.budget.quote();
       if(bq===false) return false;
       const aq=await f.actual.quote();
       if(aq===false || !body.isConnected || rawBudget!==f.budget.value) return false;
       const p = collect(bq,aq);
+      if (!timingField.hidden && p.due_date && p.due_date!==it.due_date &&
+          !await confirmDebitDate(d,p.due_date)) return false;
       if (["reserve_payment","reserve_alloc"].includes(p.kind) && !p.account_id)
         throw new Error("Välj en reserv under Konto / reserv.");
       if (isNew && ["card_sub","bill","autogiro"].includes(p.kind)) {
