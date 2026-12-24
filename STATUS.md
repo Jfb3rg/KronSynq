@@ -1,5 +1,8 @@
 # KronSynq 0.3.8-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[GitHub Actions 51669923657](https://github.com/Jfb3rg/KronSynq/actions/runs/51669923657) godkände alla 407 prov för `93f89fc3b15e31e7366038c0b1cdf4f855484684`. Installerad utvecklingsavbild `ghcr.io/jfb3rg/kronsynq@sha256:d157478df74e9739cd9cb98f10511728f1437e02dad12d533d3a24b832744ebf`. Båda etiketterna, anonym hämtning och alla 29 programfiler kontrollerade. Uppgradering från 0.3.7-dev på Unraid med verifierad säkerhetskopia. Hälsa, databas, behörigheter, inloggningsvy och levererade filer godkända. Alla tio jämförda ekonomitabeller var oförändrade. Sparandet stämde mellan Månad, Skulder & sparande och År på båda sidor om årsskiftet. Inloggad redigering provades med fiktiva uppgifter lokalt. Ingen stabil publicering.
+
 ## Förenklad månadsvy och autogiro
 407 lokalt godkända prov i fyra grupper (21, 144, 83 och 159). Provad nyinstallation och uppgradering från 0.3.7-dev i isolerade containrar med fiktiva uppgifter. Kontrollerat beloppsändring i en hopfälld spargrupp efter öppning, sparande från två vyer, snabba löneändringar, datumval på mobil och dator samt kopiering över februari. Claude Code granskade bland annat snabba ändringar, mobilvisning, förfallodatum och betalningssätt.
 
