@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.9-dev"
+VERSION = "0.3.10-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -272,6 +272,7 @@ def month_payload(conn, y, m):
         i["eff"] = calc.eff(i)
         i["idle_subscription"] = calc.idle_subscription(i)
         i["debit_status"] = calc.debit_status(i, mo)
+        i["payment_state"] = calc.payment_state(i, i["debit_status"])
         i["investment"] = is_investment(i, accounts, labels)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)

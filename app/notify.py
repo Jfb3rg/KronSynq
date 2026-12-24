@@ -17,9 +17,10 @@ def upcoming(conn, today=None, days=None):
     for r in conn.execute("SELECT i.label, i.budget, i.actual, i.due_date, i.kind, i.method FROM items i "
                           "WHERE i.paid=0 AND i.due_date IS NOT NULL AND i.due_date BETWEEN ? AND ? "
                           "ORDER BY i.due_date", (today.isoformat(), until.isoformat())):
-        if calc.direct_debit(dict(r)):
+        item = dict(r)
+        amt = calc.eff(item)
+        if not amt or calc.direct_debit(item) or calc.is_credit_purchase(item):
             continue
-        amt = r["actual"] if r["actual"] is not None else r["budget"]
         out.append({"date": r["due_date"], "text": f"{r['label']} {money.fmt(amt)} förfaller {r['due_date']}"})
     for s in conn.execute("SELECT * FROM subscriptions"):
         s = dict(s)

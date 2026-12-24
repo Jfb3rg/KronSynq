@@ -491,14 +491,14 @@ function monthlySubscriptions(month, hasContracts, restart) {
     return h("li", null, h("button", {type:"button", onclick:()=>itemDialog(month, i),
       "aria-label":"Ändra månadspost " + i.label},
       h("span", null, h("strong", null, i.label), h("small", {class:"muted"}, source + group +
-        (i.idle_subscription ? " · Ingen kostnad" : i.debit_status ? " · "+debitLabel(i) : i.credit_purchase ? " · Kreditköp" : i.paid ? " · Betald" : " · Obetald"))),
+        " · "+subscriptionStatus(i))),
       amtSpan(i.eff), h("span", {"aria-hidden":"true"}, "›")),
       available.has(i.id)?restartButton(month,available.get(i.id)):null);
   };
   return h("section", {class:"card month-subs", "aria-label":"Månadens abonnemang"}, heading,
     month.exists ? [
       rows.length?h("p",{class:"sub-count"},rows.length+" abonnemang · "+(rows.length-zero)+" med belopp · "+zero+" med 0 kr"):null,
-      h("p", {class:"muted"}, "Samma poster som under Abonnemang i Månad. Ändringar gäller bara " + monthName(month.month) + "."),
+      h("p", {class:"muted"}, "Tryck på ett abonnemang för att välja hur det betalas i " + monthName(month.month) + "."),
       rows.length ? h("ul", null, rows.map(entry)) : h("p", null, "Inga poster i gruppen Abonnemang ännu."),
       earlier.length?h("details",null,h("summary",null,"Tidigare abonnemang som saknas denna månad ("+earlier.length+")"),
         earlier.map(e=>h("div",{class:"row earlier-sub"},h("strong",null,e.label),restartButton(month,e)))):null,
@@ -623,7 +623,7 @@ function subDialog(x, previous=null) {
     h("p",{class:"small muted"},"Skriv 15 EUR för att spara ett fast pris i kronor. För ett pris i euro skriver du 15 och väljer EUR i valutalistan."),
     h("div", { class: "grid2" }, field("Namn", f.name), field("Kategori", f.category), field("Period", f.cycle), field("Start / första debitering", f.start_date),
       isNew ? h("div",null,field("Pris", f.amount),priceInfo) : null, isNew ? field("Valuta", f.currency) : null,
-      field("Uppsagd datum", f.cancelled_on), field("Sista giltighetsdag", f.end_date), field("Uppsägningstid (dagar)", f.notice_days), field("Betalningssätt", f.method), field("Bokförs som", f.kind)),
+      field("Uppsagd datum", f.cancelled_on), field("Sista giltighetsdag", f.end_date), field("Uppsägningstid (dagar)", f.notice_days), paymentField(f), field("Bokförs som", f.kind)),
     h("p", { class: "muted small" }, "Vid uppsägning anger du sista giltighetsdag. Befintliga månadsposter ligger kvar. Engång och livstid debiteras en gång och förnyas aldrig. Månadsdebiteringar på den 29–31:a flyttas till månadens sista dag i kortare månader."),
     field("Anteckning", f.note), priceHist), btns);
 }

@@ -1,4 +1,9 @@
 # Ändringslogg
+## 0.3.10-dev
+- Varje abonnemang har ett tydligt val mellan egen betalning, automatisk dragning och separat kortfaktura. Befintliga betalningssätt och betalmarkeringar är kvar.
+- Kvar att betala själv visar manuella betalningar. Kommande automatiska dragningar visas separat även på mobil i kompakt vy.
+- Betalningsfilter visar träffar även när grupperna var hopfällda. Nollbelopp räknas bort från betalningslistorna och ligger kvar under Alla. Förfallopåminnelser hoppar över nollbelopp och köp som betalas via en kortfaktura.
+
 ## 0.3.9-dev
 - Månad visar både Kompakt och Detaljerad. Tryck på Detaljerad för att öppna grupper med poster, även om alla tidigare var stängda. Kompakt minns sina egna grupper.
 - Knappen Ändra på varje rad ersätter de tidigare symbolerna. Inmatningsfälten för budget och utfall har synliga ramar.

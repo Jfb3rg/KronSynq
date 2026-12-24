@@ -446,6 +446,7 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
   .compact #m-sum .hero .tile {display:grid;grid-template-columns:1fr auto;align-items:center;padding-right:72px}
   .compact #m-sum .hero .t-label {padding:0}
   .compact #m-sum .hero .t-sub {display:none}
+  .compact #m-sum .hero.has-upcoming .tile:first-child .t-sub {display:block;grid-column:1/-1}
   .compact #m-sum .hero .t-value {font-size:18px}
   .payment-tools .btn {padding-inline:9px;font-size:14px}
 }

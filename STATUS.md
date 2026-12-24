@@ -1,4 +1,11 @@
-# KronSynq 0.3.9-dev
+# KronSynq 0.3.10-dev
+
+## Betalning per abonnemang
+411 godkända lokala prov i fyra grupper (22, 144, 85 och 160). Kontrollerat nyinstallation och byte från 0.3.9-dev med fiktiva uppgifter. Claude Code granskade bland annat betalningsfilter, förfallopåminnelser, kortfakturor och månadskopiering.
+
+Månad och Abonnemang ändrar samma betalningssätt. Ett manuellt abonnemang ingår i Kvar att betala själv tills det markerats som betalt. En automatisk betalning syns separat före dragningen. Kreditköp ligger kvar i budgeten och kortfakturan kräver en egen rad. Valet finns också på betalningsschemat för nya debiteringar. Ingen datamigrering eller automatisk omklassificering av importerade uppgifter. Prov med tre betalningssätt, ändring i båda vyer, nollutfall, aviseringar, datumgräns, årsskifte och separat faktura.
+
+## Historik för 0.3.9-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [GitHub Actions 51672190119](https://github.com/Jfb3rg/KronSynq/actions/runs/51672190119) godkände samtliga 409 prov för `043ba3248c9cad6128f655167fda2f3aade2366b`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:a48d86feb0df64cee89d27e2ffcc1ff02d2a7e15da300dee43fb7fe35eea68b4`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.8-dev med kontrollerad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Inloggad redigering provades lokalt med fiktiva uppgifter. Stabil version väntar på godkännande.

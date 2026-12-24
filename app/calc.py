@@ -140,6 +140,17 @@ def debit_status(item, period, today=None):
     return "automatic" if max(start, item.get("due_date") or start) <= today else "pending"
 
 
+def payment_state(item, debit):
+    """Gemensamt underlag för betalningslistor, antal och belopp."""
+    if item["kind"] not in OUTFLOW_KINDS or is_credit_purchase(item) or eff(item) == 0:
+        return None
+    if debit == "pending":
+        return "pending"
+    if item["paid"] or debit in ("automatic", "recorded"):
+        return "paid"
+    return "unpaid"
+
+
 def booked(item, period, today=None):
     return bool(item["paid"] or item["actual"] is not None or debit_status(item, period, today) == "automatic")
 
@@ -185,11 +196,16 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
     per_week = money.div_round(living, weeks) if weeks else 0
     disp_week = money.div_round(disposable, weeks) if weeks else 0
 
-    outflows = [i for i in items if i["kind"] in OUTFLOW_KINDS and not is_credit_purchase(i)]
-    unpaid = [i for i in outflows if not i["paid"] and not direct_debit(i) and not idle_subscription(i)]
-    automatic = [i for i in outflows if debit_status(i, period, today) == "automatic"]
-    upcoming = [i for i in outflows if debit_status(i, period, today) == "pending"]
-    paid = [i for i in outflows if i["paid"] or debit_status(i, period, today) in ("automatic", "recorded")]
+    payments = {"unpaid": [], "paid": [], "pending": []}
+    automatic = []
+    for item in items:
+        debit = debit_status(item, period, today)
+        state = payment_state(item, debit)
+        if state:
+            payments[state].append(item)
+        if debit == "automatic":
+            automatic.append(item)
+    unpaid, paid, upcoming = payments["unpaid"], payments["paid"], payments["pending"]
     remaining = sum(eff(i) for i in unpaid)
     paid_total = sum(map(eff, paid))
     reserve_payments = sum(eff(i) for i in by.get("reserve_payment", []))

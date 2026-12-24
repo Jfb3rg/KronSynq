@@ -140,16 +140,16 @@ async function createMonth(y,m,src) {
 }
 
 function payments(d) {
-  const rows=d.items.filter(i=>!INCOME_KINDS.includes(i.kind)&&i.kind!=="reserve_alloc"&&!i.credit_purchase&&!i.idle_subscription&&(!i.debit_status||countedPayment(i)));
-  const paid=rows.filter(countedPayment).length;
-  const pending=d.items.filter(i=>i.debit_status==="pending").length;
+  const paid=d.items.filter(i=>i.payment_state==="paid").length;
+  const total=paid+d.summary.unpaid_count;
+  const pending=d.items.filter(i=>i.payment_state==="pending").length;
   return h("div",{class:"toolbar payment-tools"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
     h("div",{class:"seg"},["Alla","Obetalda","Betalda"].map((name,i)=>h("button",{
       "aria-pressed":String((ST.filter||0)===i),onclick:()=>{ ST.filter=i; renderMonth(ST.data); }},name))),
     h("button",{class:"amount-link small",title:"Visa betalda poster",onclick:()=>showFormula(d.summary.formulas.paid_total)},
-      paid+" av "+rows.length+" betalda"),
-    h("progress",{value:paid,max:rows.length||1,"aria-label":"Betalningar"}),
+      paid+" av "+total+" betalda"),
+    h("progress",{value:paid,max:total||1,"aria-label":"Betalningar"}),
     pending || ST.filter===3 ? h("button",{class:"btn","aria-pressed":String(ST.filter===3),
       onclick:()=>{ST.filter=ST.filter===3?0:3;renderMonth(ST.data);}},"Kommande autogiro ("+pending+")"):null,
     h("div",{class:"spacer"}),
@@ -159,7 +159,7 @@ function payments(d) {
       h("button",{"aria-pressed":String(!compactMode()),onclick:()=>showLayout(false),
         title:"Öppna grupperna och visa alla kolumner"},"Detaljerad")),
     d.summary.cashflow.on_credit_card ? h("span",{class:"small muted credit-info"},
-      "Kreditköp "+fmt(d.summary.cashflow.on_credit_card)+" ingår i budgeten. Fakturan räknas i Kvar att betala.") : null);
+      "Kreditköp "+fmt(d.summary.cashflow.on_credit_card)+" ingår i budgeten. Kortfakturan behöver en egen rad.") : null);
 }
 
 function forecastCard(d) {

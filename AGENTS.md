@@ -57,3 +57,6 @@ Prova båda datumsätten för autogiro, nollutfall, byte av betalsätt, kopierin
 
 ## Kontroller från 0.3.9-dev
 Prova att fälla ihop alla grupper och välja Detaljerad, ändra en rad och ladda om. Kontrollera att Kompakt återställer sina egna grupper. Testa även Månadsvy under Inställningar och blockerad lokal lagring. Webbläsarens visningsval får aldrig blockera redigering eller ändra budgetuppgifter.
+
+## Kontroller från 0.3.10-dev
+Prova abonnemang med manuell betalning, automatisk dragning och separat kortfaktura i samma månad. Stäm av Kvar att betala själv mot Obetalda, formel, antal och påminnelser, även efter redigering och kopiering. Visa kommande dragningar separat. Rader på 0 kr ska kunna redigeras under Alla. Behåll betalmarkeringar och individuella val. Tolka aldrig betalningssätt från fri text eller symboler i en arbetsbok.

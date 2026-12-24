@@ -29,6 +29,42 @@ class DirectDebit(TempDataMixin, unittest.TestCase):
             xlsx_import.undo(c, batch)
         self.assertFalse(c.execute("SELECT 1 FROM items").fetchone())
 
+    @patch("app.calc.iso_today", return_value="2031-12-10")
+    def test_subscription_payment_choices_and_copy(self, _today):
+        c = self.conn
+        for label, method, amount in [("Film", "", 54), ("Tidning", "autogiro", 37),
+                                      ("Böcker", "kreditkort", 43), ("Musik", "manuell", 19)]:
+            add(c, 2031, 12, "card_sub", label, kr(amount), method=method, recurring=1,
+                due_date="2031-12-12", paid=int(label == "Musik"))
+        add(c, 2031, 12, "bill", "Tom rad", 0, due_date="2031-12-12")
+        add(c, 2031, 12, "card_sub", "Inget drogs", kr(71), actual=0, due_date="2031-12-12")
+        add(c, 2031, 12, "card_sub", "Paus", 0)
+        data = server.month_payload(c, 2031, 12)
+        s = data["summary"]
+        self.assertEqual((s["remaining"], s["unpaid_count"], s["auto_pending"]), (kr(54), 1, kr(37)))
+        self.assertEqual(s["bills_total"], kr(153))
+        self.assertEqual([r["label"] for r in s["formulas"]["remaining"]["terms"]], ["Film"])
+        self.assertEqual({i["label"]: i["payment_state"] for i in data["items"] if i["payment_state"]},
+                         {"Film":"unpaid", "Tidning":"pending", "Musik":"paid"})
+        messages = notify.upcoming(c, datetime.date(2031, 12, 10))
+        self.assertEqual(len(messages), 1)
+        self.assertIn("Film", messages[0]["text"])
+        add(c, 2031, 12, "card_invoice", "Kortfaktura", kr(43))
+        s = server.month_payload(c, 2031, 12)["summary"]
+        self.assertEqual((s["remaining"], s["unpaid_count"]), (kr(97), 2))
+        self.assertEqual((s["bills_total"], s["cashflow"]["out"]), (kr(153), kr(153)))
+        with patch("app.calc.iso_today", return_value="2031-12-12"):
+            after = server.month_payload(c, 2031, 12)["summary"]
+            self.assertEqual((after["remaining"], after["auto_pending"], after["paid_total"]),
+                             (kr(97), 0, kr(56)))
+        planning.apply(c, planning.preview(c, (2031, 12), (2032, 1)))
+        future = {i["label"]: i for i in server.month_payload(c, 2032, 1)["items"]}
+        self.assertEqual(future["Tidning"]["due_date"], "2032-01-12")
+        self.assertEqual(future["Tidning"]["payment_state"], "pending")
+        self.assertTrue(future["Böcker"]["credit_purchase"])
+        self.assertEqual(future["Musik"]["payment_state"], "unpaid")
+        self.assertEqual(server.month_payload(c, 2031, 12)["summary"]["remaining"], kr(97))
+
     def test_explicit_paid_and_later_due_date(self):
         item = dict(kind="autogiro", method="autogiro", actual=None, paid=1, due_date="2032-02-11", budget=kr(54))
         period = dict(year=2032, month=2)

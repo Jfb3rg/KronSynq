@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.9-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.10-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -40,7 +40,7 @@ Budgeten räknar med angivet utfall när det finns. För kassaflödet räknas an
 
 Välj **Ändra** på raden. Under **Räkna autogiro** väljer du **Från månadens början** eller **På valt datum**. Välj ett dragningsdatum för det senare alternativet. Båda fungerar utan avbockning. Byter du till månadens början tas radens dragningsdatum bort när du sparar. Befintliga datum och tomma datum behåller sin tidigare betydelse. Vid kopiering följer datumets dag med så långt månaden tillåter. En ändring på en schemalagd månadsrad gäller bara den månaden. Excel sparar inte dragningsdatum. Förhandsvisningen varnar om datum kan förloras vid Ersätt. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
 
-**Kvar att betala** visar manuella poster. **Kommande autogiro** visar planerade dragningar separat. De ingår redan i budgeten. I en framtida månad utan utfall eller betalmarkering finns de bara i planen. Prognosen för en ännu oskapad månad bokför inga betalningar.
+**Kvar att betala själv** och **Obetalda** visar samma manuella betalningar. Rader på 0 kr finns under **Alla** och räknas inte i betalningslistorna. Filtret visar även träffar i hopfällda grupper. **Kommande autogiro** visar planerade dragningar separat. De ingår redan i budgeten. I en framtida månad utan utfall eller betalmarkering finns de bara i planen. Prognosen för en ännu oskapad månad bokför inga betalningar.
 
 ## Sparande
 
@@ -57,6 +57,14 @@ Om en äldre arbetsbok saknar kontotyper kan servern läsa en valfri lokal textf
 ## Abonnemang och prenumerationer
 
 Gruppen **Abonnemang** i Månad hette tidigare Kortabonnemang. Fliken **Abonnemang** visar samma poster och summa för vald månad. Registrera varje kostnad en gång. Du kan ändra posten i båda vyerna. Excel-poster visas direkt. Debiteringar som hör till andra grupper visas separat.
+
+Välj ett abonnemang i **Abonnemang** eller tryck på **Ändra** vid raden i **Månad**. I fältet **Hur betalas abonnemanget?** väljer du vad som ska hända.
+
+- **Jag betalar själv** låter beloppet stå kvar tills du markerar Betald. Ett manuellt utfall ändrar beloppet. För en importerad post utan valt betalsätt gäller samma regel.
+- **Dras automatiskt** räknar beloppet från månadens början eller på valt datum. Kommande dragningar visas separat. KronSynq hämtar ingen betalstatus från banken.
+- **På kortfaktura** tar med köpet i budgeten. Registrera den samlade fakturan en gång som **Kreditkortsfaktura** när den ska betalas. Ingen fakturarad skapas automatiskt.
+
+Betalsättet följer med vid kopiering av en återkommande rad till en ny månad. Befintliga månader behåller sina uppgifter. För abonnemang med betalningsschema ändrar du själva schemat för att påverka framtida debiteringar.
 
 På en vanlig rad med 0 kr utan betalmarkering och utan utfall finns **Starta igen**. Välj pris och om raden ska följa med när du kopierar månaden. Om raden saknas helt kan du öppna **Tidigare abonnemang** under listan. Senaste tidigare belopp med samma namn föreslås när det finns. Starta igen påverkar bara budgeten i vald månad. Du sköter själva tjänsten hos leverantören.
 
