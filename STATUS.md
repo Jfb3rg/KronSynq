@@ -1,4 +1,9 @@
-# KronSynq 0.3.0-dev
+# KronSynq 0.3.1-dev
+
+## Utveckling 2026-12-24
+Användaren markerar själv en månad som klar. Valet sparas per månad i meta. Fem SQLite-utlösare tar bort markeringen när underlaget ändras eller månaden tas bort. Tabellerna ligger kvar på schemaversion 2. Ingen omimport behövs. En ändring i ett annat fönster kräver ny granskning innan status sparas.
+
+Fliken Abonnemang och gruppen i månaden visar samma poster. Avtal har egen översikt. Claude Code skrev åtta prov för överlappande poster och granskade sedan integrationen. Granskningen ledde bland annat till rättningar för årsavtal, sammanfogning från Excel, återställda betalmarkeringar och borttagna avtal. Befintliga möjliga dubbletter lämnas för manuell kontroll. Alla 229 tester godkända lokalt i två delar, 215 och 14. Webbläsarprov upptäckte ett visningsfel för avtal som rättades före omkörningen. Docker-uppgradering från 0.3.0-dev med fiktiva uppgifter godkänd.
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [Actions 51618527699](https://github.com/Jfb3rg/KronSynq/actions/runs/51618527699) godkände 210 tester och byggde 28b740b121e48b43033790b8074cb14192277008. Dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:d29abd23630f20dbc916c8bfd279644ae7330b13f3dec9e203c2352e3e6ee315`. Anonym hämtning och alla 28 programfiler verifierades. Den publicerade avbilden klarade ett separat prov av årsskifte med fiktiva uppgifter. Säkerhetskopian validerades före bytet. På Unraid verifierades revision, databas, filrättigheter, hälsa, nekad obehörig åtkomst och inloggningsvy. Ingen Excel-import behövs vid uppdatering.

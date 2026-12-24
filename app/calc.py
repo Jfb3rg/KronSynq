@@ -25,7 +25,7 @@ OUTFLOW_KINDS = BILL_KINDS + CASHFLOW_ONLY
 
 KIND_LABEL = {
     "net_salary": "Utbetald lön", "other_income": "Övrig nettoinkomst", "benefit": "Bidrag",
-    "bill": "Fast räkning", "debt_payment": "Lånebetalning", "card_sub": "Kortabonnemang",
+    "bill": "Fast räkning", "debt_payment": "Lånebetalning", "card_sub": "Abonnemang",
     "autogiro": "Autogiro", "savings_transfer": "Sparöverföring",
     "reserve_alloc": "Avsättning till reserv", "reserve_payment": "Betalning ur reserv",
     "card_invoice": "Kreditkortsfaktura",
@@ -159,7 +159,7 @@ def summarize(month, items, accounts, weeks=4):
         ("Övrigt netto", inc["other_income"], "+"), ("Bidrag", inc["benefit"], "+")], other_income_total)
     fx["bills"] = _formula("Räkningar", [
         ("Fasta räkningar", display["bill"], "+"), ("Lån", display["debt_payment"], "+"),
-        ("Kortabonnemang", groups["subs"], "+"), ("Autogiro", display["autogiro"], "+"),
+        ("Abonnemang", groups["subs"], "+"), ("Autogiro", display["autogiro"], "+"),
         ("Sparande", savings_part, "+")], bills_total)
     fx["left"] = _formula("Kvar efter räkningar", [
         ("Nettoinkomster", income_total, "+"), ("Räkningar", bills_total, "-")], left)

@@ -5,7 +5,7 @@ const INCOME_KINDS = ["net_salary", "other_income", "benefit"];
 const SECTIONS = [
   { key: "fixed", title: "Fasta räkningar", kinds: ["bill"], add: "bill" },
   { key: "loans", title: "Lån", kinds: ["debt_payment"], add: "debt_payment" },
-  { key: "subs", title: "Kortabonnemang", kinds: ["card_sub"], add: "card_sub" },
+  { key: "subs", title: "Abonnemang", kinds: ["card_sub"], add: "card_sub" },
   { key: "autogiro", title: "Autogiro", kinds: ["autogiro"], add: "autogiro" },
   { key: "savings", title: "Sparande", kinds: ["savings_transfer"], add: "savings_transfer" },
   { key: "allocs", title: "Avsättningar till reserver", kinds: ["reserve_alloc"], add: "reserve_alloc" },
@@ -15,7 +15,7 @@ const SECTIONS = [
 const BILL_KINDS = SECTIONS.filter(s => !["allocs", "cash"].includes(s.key)).flatMap(s => s.kinds);
 const KINDS = {
   net_salary: "Utbetald lön", other_income: "Övrig nettoinkomst", benefit: "Bidrag", bill: "Fast räkning", debt_payment: "Lånebetalning",
-  card_sub: "Kortabonnemang", autogiro: "Autogiro", savings_transfer: "Sparöverföring", reserve_alloc: "Avsättning till reserv",
+  card_sub: "Abonnemang", autogiro: "Autogiro", savings_transfer: "Sparöverföring", reserve_alloc: "Avsättning till reserv",
   reserve_payment: "Betalning ur reserv", card_invoice: "Kreditkortsfaktura",
 };
 const METHOD_LABEL = { "": "—", autogiro: "Autogiro", "e-faktura": "E-faktura", kort: "Kort", kreditkort: "Kreditkort", swish: "Swish", manuell: "Manuell", "övrigt": "Övrigt" };
@@ -91,11 +91,19 @@ async function route() {
 
 /* ---------- månadsvy ---------- */
 function incomeView() { return location.hash.split("/")[1] === "inkomster"; }
-function gotoPeriod(y, m) { location.hash = `#/${incomeView() ? "inkomster" : "manad"}/${y}/${m}`; }
+function subscriptionsView() { return location.hash.split("/")[1] === "abonnemang"; }
+function gotoPeriod(y, m) {
+  const view = subscriptionsView() ? "abonnemang" : incomeView() ? "inkomster" : "manad";
+  location.hash = `#/${view}/${y}/${m}`;
+}
+
+function selectPeriod(args) {
+  if (args[0] && args[1]) { ST.year = Number(args[0]); ST.month = Number(args[1]); }
+  for (const v of ["manad", "inkomster", "abonnemang"]) $(`#tabs a[data-v=${v}]`).href = `#/${v}/${ST.year}/${ST.month}`;
+}
 
 VIEWS.inkomster = VIEWS.manad = async (args, tok) => {
-  if (args[0] && args[1]) { ST.year = Number(args[0]); ST.month = Number(args[1]); }
-  for (const v of ["manad", "inkomster"]) $(`#tabs a[data-v=${v}]`).href = `#/${v}/${ST.year}/${ST.month}`;
+  selectPeriod(args);
   const d = await api("GET", `/api/month/${ST.year}/${ST.month}`);
   if (stale(tok)) return;
   renderMonth(d);
@@ -107,7 +115,15 @@ function currentPeriod(d) {
   return ["inkomster", "manad"].includes(location.hash.split("/")[1]) && d.year === ST.year && d.month === ST.month;
 }
 
+async function syncSubscriptions(d) {
+  const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {});
+  const n = r.result.added;
+  toast(n ? `${n} ${n === 1 ? "debitering tillagd" : "debiteringar tillagda"}` : "Inga nya debiteringar att lägga till.");
+  renderMonth(r);
+}
+
 function renderMonth(d) {
+  if (subscriptionsView() && d.year === ST.year && d.month === ST.month) return route();
   if (!currentPeriod(d)) return;
   const incomes = incomeView();
   ST.data = d;
@@ -131,7 +147,7 @@ function renderMonth(d) {
         catch { /* API-anropet visar felmeddelandet. */ }
     }},"Ångra kopiering") : null,
     d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)} →`) : null,
-    !incomes && d.exists ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: async () => { const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {}); toast(`${r.result.added} abonnemangsdebiteringar tillagda`); renderMonth(r); } }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"avtal")) : null);
+    !incomes && d.exists ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"avtal")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
     main.replaceChildren(calendarBar(d),tb, h("div", { class: "card" },
@@ -141,6 +157,7 @@ function renderMonth(d) {
         src ? h("button", { class: "btn primary", onclick: () => createMonth(d.year, d.month, src) }, `Kopiera budget…`) : null,
         h("button", { class: "btn" + (src ? "" : " primary"), onclick: () => createMonth(d.year, d.month, null) }, "Skapa tom månad"),
         h("a", { class: "btn", href: "#/import" }, "Importera Excel"))));
+    paintCalendar(d);
     return;
   }
   const parts = [calendarBar(d),tb, h("div", { id: "m-sum" }), h("div", { id: "m-body" })];
@@ -154,6 +171,7 @@ function renderMonth(d) {
 }
 
 function renderSummary(d) {
+  paintCalendar(d);
   const active = document.activeElement;
   const key = $("#m-sum").contains(active) && active.dataset.fk;
   const text = key && active.value;
@@ -263,6 +281,8 @@ function renderSection(d, sec) {
       h("span", { class: "muted small" }, `${items.length} st`),
       h("span", { class: "tot", id: `tot-${sec.key}` }, amtSpan(sectionTotal(d, sec)))),
     sec.note ? h("p", { class: "muted small" }, sec.note) : null,
+    sec.key === "subs" ? h("p",{class:"muted small"},"Varje kostnad behöver bara läggas in en gång. ",
+      h("a",{href:`#/abonnemang/${d.year}/${d.month}`},"Visa abonnemang och avtal")) : null,
     itemList(d, sec, items));
   // Spara direkt, även om användaren byter månad innan toggle-händelsen utlöses.
   $("summary", group).addEventListener("click", event => {
@@ -329,7 +349,8 @@ function itemRow(d, it, sec) {
   if (it.marker) badges.push(h("span", { class: "badge", title: "Symbol från Excel (tolkas inte)" }, it.marker));
   if (it.kind !== it.display_kind || (it.kind !== sec.add && sec.kinds.length > 1)) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
   if (it.orig_currency && it.orig_currency !== "SEK") badges.push(h("span", { class: "badge", title: it.note }, it.orig_currency));
-  if (!it.recurring) badges.push(h("span", { class: "badge", title: "Kopieras inte till nästa månad" }, "engång"));
+  if (it.subscription_id) badges.push(h("span", {class:"badge"}, "Avtal"));
+  else if (!it.recurring) badges.push(h("span", { class: "badge", title: "Kopieras inte till nästa månad" }, "engång"));
   tr.append(
     h("td", { class: "c-paid" }, paid),
     h("td", { class: "lbl" }, h("div", { class: "row", style: null }, label), badges.length ? h("div", { class: "row" }, badges) : null, src),
@@ -414,6 +435,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     amort: amountInput(it.amort),
     interest: amountInput(it.interest),
   };
+  if (isNew && subscriptionsView()) f.kind.disabled = true;
   const budgetInfo=currencyInput(f.budget,it.budget_fx), actualInfo=currencyInput(f.actual,it.actual_fx);
   const wrapAcc = field("Konto / reserv", f.account_id);
   const classification=select([["tax","Fordonsskatt"],["lenses","Linser"]],it.payment_class||"tax");
@@ -460,7 +482,8 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       wrapDue, wrapPayDay, field("Betalningssätt", f.method), field("Kategori", f.category), wrapAcc,wrapClass),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     hint, wrapDebt,
-    h("div", { class: "row", style: null }, h("label", { class: "check" }, f.paid, incomeView() ? "Mottagen" : "Betald"), h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
+    h("div", { class: "row", style: null }, h("label", { class: "check" }, f.paid, incomeView() ? "Mottagen" : "Betald"), it.subscription_id ? h("span",{class:"muted small"},"Debiteringen styrs av ett avtal.") :
+      h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
     it.source_ref ? h("p", { class: "muted small" }, `Importerad från ${it.source_ref}`) : null);
   const collect = (bq,aq) => {
@@ -495,6 +518,14 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       const aq=await f.actual.quote();
       if(aq===false || !body.isConnected || rawBudget!==f.budget.value) return false;
       const p = collect(bq,aq);
+      if (isNew && ["card_sub","bill","autogiro"].includes(p.kind)) {
+        const name = label => label.trim().toLocaleLowerCase("sv").replace(/\s+/g," ");
+        const twin = d.items.find(i => ["card_sub","bill","autogiro"].includes(i.kind) &&
+          (p.kind === "card_sub" || i.kind === "card_sub" || i.subscription_id) && name(i.label) === name(p.label));
+        if (twin && !await confirmDialog("Samma namn finns redan",
+          `${twin.label} finns i ${monthName(d.month)} med ${fmt(twin.eff)}. Lägg bara till en rad om det är en separat betalning.`,
+          "Lägg till ändå")) return false;
+      }
       const r = isNew ? await api("POST", "/api/items", { year: d.year, month: d.month, ...p }) : await api("PATCH", `/api/items/${it.id}`, p);
       renderMonth(r); toast(isNew ? "Posten lades till" : "Sparat");
     },
@@ -504,7 +535,7 @@ function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
 
 function renderMonthNote(d) {
   const ta = h("textarea", { "aria-label": "Anteckning för månaden", maxlength: 2000 }, d.data.note || "");
-  ta.addEventListener("change", async () => { const r = await api("PATCH", `/api/month/${d.year}/${d.month}`, { note: ta.value }); ST.data = r; toast("Anteckning sparad"); });
+  ta.addEventListener("change", async () => { const r = await api("PATCH", `/api/month/${d.year}/${d.month}`, { note: ta.value }); if (currentPeriod(r)) { ST.data = r; paintCalendar(r); } toast("Anteckning sparad"); });
   return h("section", { class: "card" }, h("h2", null, "Anteckning"), h("p", { class: "muted small" }, "Fri text för månaden."), ta);
 }
 

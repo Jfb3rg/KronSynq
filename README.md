@@ -1,10 +1,14 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.0-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.1-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 ## Kom igång
 
 Välj år och månad. Skapa en tom månad eller importera en XLSX-fil under Import/Export. Lägg in nettolön, räkningar, avsättningar och levnadsbudget. På mobil öppnar du beloppen under de tre nyckeltalen. Ange ingångssaldon under Skulder & sparande. Prova att öppna en summa med formelknappen eller via tabellen i årsvyn.
+
+Färgen under varje månad visar hur långt du har kommit. Röd med streckad linje betyder **Ej påbörjad**, gul betyder **Påbörjad** och grön med en bock betyder **Klar**. Blå bakgrund visar vilken månad du tittar på. En tom månad är röd. Budgetbelopp, utfall, avbockning eller månadsanteckning gör den gul. Även kopierade och importerade budgetar med belopp börjar gula.
+
+Välj själv **Klar** i menyn **Status** bredvid år och månad. Du kan också sätta en förberedd månad till **Ej påbörjad** eller öppna en klar månad genom att välja **Påbörjad**. Status ändrar inga belopp eller betalmarkeringar. När du ändrar månadens belopp eller betalningar behöver du markera den som klar igen.
 
 Under **Inkomster** väljer du månad och fyller i lön efter skatt och övriga inkomster. Ange bruttolönen separat som information. I **Månad** kan du också redigera en ensam lön direkt. Om raden har utfall ändrar snabbfältet utfallet och visar det i rubriken. Flera löner redigeras var för sig under Inkomster.
 
@@ -17,6 +21,14 @@ Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål,
 Budgeten räknar med angivet utfall när det finns. För faktiskt kassaflöde räknas angivet utfall eller avbockad post till budgetbeloppet. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
 
 Årsprognosen fyller luckor med senaste tidigare budgetens återkommande poster. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
+
+## Abonnemang och prenumerationer
+
+Gruppen **Abonnemang** i Månad hette tidigare Kortabonnemang. Fliken **Abonnemang** visar samma poster och summa för vald månad. Registrera varje kostnad en gång. Du kan ändra posten i båda vyerna. Excel-poster visas direkt. Debiteringar som hör till andra grupper visas separat.
+
+En vanlig månadspost räcker för exempelvis en strömningstjänst som du kopierar till nästa månad. Välj **Nytt avtal** om du vill följa prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Avtalsöversikten utgår från dagens datum.
+
+Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
 
 ## Transport och Fordonsskatt & linser
 

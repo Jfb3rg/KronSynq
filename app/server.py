@@ -227,6 +227,7 @@ def months_list(req):
 
 def month_payload(conn, y, m):
     mo, items, s = calc.month_summary(conn, y, m)
+    states, revision = planning.month_progress(conn, y, m, mo, items)
     accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts WHERE archived=0 ORDER BY kind, id")]
     debts = [dict(r) for r in conn.execute("SELECT id, name, kind FROM debts WHERE archived=0 ORDER BY id")]
     ym = y * 12 + m - 1
@@ -253,7 +254,7 @@ def month_payload(conn, y, m):
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s,
             "accounts": accounts, "debts": debts,
             "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
-            "available": sorted(exists),
+            "available": sorted(exists), "month_states": states, "status_revision": revision,
             "prev": {"year": prev_y, "month": prev_m + 1, "exists": (prev_y, prev_m + 1) in exists},
             "next": {"year": next_y, "month": next_m + 1, "exists": (next_y, next_m + 1) in exists},
             "copy_source": dict(latest_before) if latest_before else None,
@@ -263,6 +264,25 @@ def month_payload(conn, y, m):
 @route("GET", r"/api/month/(\d{4})/(\d{1,2})")
 def get_month(req, y, m):
     y, m = v_ym(y, m)
+    return month_payload(req.conn, y, m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/status")
+def set_month_status(req, y, m):
+    y, m = v_ym(y, m)
+    data = req.json()
+    status = data.get("status")
+    if status not in ("new", "started", "done"):
+        raise ApiError(400, "Välj en giltig månadsstatus.")
+    with db.tx(req.conn):
+        mo, items = calc.load_month(req.conn, y, m)
+        if not mo:
+            raise ApiError(404, "Skapa månaden först.")
+        _, revision = planning.month_progress(req.conn, y, m, mo, items)
+        if data.get("revision") != revision:
+            raise ApiError(409, "Månaden har ändrats. Granska den på nytt.")
+        req.conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+                         (f"month-status-{mo['id']}", status))
     return month_payload(req.conn, y, m)
 
 

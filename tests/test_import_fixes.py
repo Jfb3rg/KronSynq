@@ -215,6 +215,20 @@ class Layout(Base):
         self.assertFalse(self.flags(p, "layout"))
 
 
+class SubscriptionMerge(Base):
+    def test_other_group_needs_confirmation(self):
+        self.conn.execute("INSERT INTO subscriptions(name,cycle,start_date,kind) VALUES('Streaming','year','2025-01-03','autogiro')")
+        self.conn.execute("INSERT INTO sub_prices(sub_id,valid_from,amount) VALUES(1,'2025-01-03',?)", (kr(140),))
+        calc.sync_subscriptions(self.conn, 2025, 1)
+        p = self.preview(book("1"))
+        flag, = self.flags(p, "merge_conflict")
+        self.assertEqual(flag["ref"], "L2")
+        self.assertIn("avtal", flag["text"])
+        self.assert_blocked(p, "merge")
+        self.commit(p, "merge", **{flag["id"]: "skip"})
+        self.assertEqual([i["budget"] for i in self.named("Streaming")], [kr(140)])
+
+
 class Merge(Base):
     def setUp(self):
         super().setUp()

@@ -2,16 +2,58 @@
 
 const periodName = ([y, m]) => monthName(m) + " " + y;
 const period = (p) => cap(periodName(p));
+const MONTH_STATUS = {new:"Ej påbörjad", started:"Påbörjad", done:"Klar"};
+
+function paintCalendar(d) {
+  const states = d.month_states;
+  $$(".months button").forEach((button, index) => {
+    const status = states[index];
+    const label = cap(MONTHS[index]) + ", " + MONTH_STATUS[status].toLowerCase();
+    button.dataset.state = status;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  });
+  const control = $("#month-state");
+  if (control) {
+    control.value = states[d.month - 1];
+    control.parentElement.dataset.state = control.value;
+  }
+}
+
+async function changeMonthStatus(control) {
+  const d = ST.data, status = control.value;
+  const previous = d.month_states[d.month - 1];
+  control.value = previous;
+  if (status === previous) return;
+  if (status === "done" && d.summary.unpaid_count > 0) {
+    const message = `Det finns obetalda poster på totalt ${fmt(d.summary.remaining)}. Markeringen ändrar inga belopp och bockar inte av betalningar.`;
+    if (!await confirmDialog(`Markera ${monthName(d.month)} ${d.year} som klar?`, message, "Markera som klar")) return;
+  }
+  if (!control.isConnected) return;
+  control.disabled = true;
+  try {
+    const r = await api("POST", `/api/month/${d.year}/${d.month}/status`, {status, revision:d.status_revision});
+    if (control.isConnected) {
+      ST.data = r;
+      paintCalendar(r);
+      toast(period([d.year, d.month]) + " · " + MONTH_STATUS[status]);
+    }
+  } catch (e) {
+    if (control.isConnected && e.status === 409) route();
+  } finally { control.disabled = false; }
+}
+
 function calendarBar(d) {
   const year = select(Array.from({length:301}, (_,i)=>[1900+i,1900+i]), d.year,
     {"aria-label":"Välj år", onchange:e=>gotoPeriod(+e.target.value,d.month)});
-  const months = MONTHS_SHORT.map((name,i)=>{
-    const exists = d.available.some(([y,m])=>y===d.year && m===i+1);
-    return h("button",{class:"btn"+(exists?" has-data":""), "aria-current":d.month===i+1?"date":null,
-      "aria-label":cap(MONTHS[i])+(exists?", budget finns":", saknar budget"),
-      onclick:()=>gotoPeriod(d.year,i+1)},cap(name));
-  });
-  return h("div",{class:"calendar"},year,h("div",{class:"months"},months));
+  const months = MONTHS_SHORT.map((name,i)=>h("button",{
+    class:"btn", "aria-current":d.month===i+1?"date":null, onclick:()=>gotoPeriod(d.year,i+1)},cap(name)));
+  const state = select(Object.entries(MONTH_STATUS), d.month_states[d.month - 1], {
+    id:"month-state", "aria-label":"Månadsstatus", disabled:!d.exists, onchange:e=>changeMonthStatus(e.target)});
+  const picker = h("label",{class:"month-state",title:d.exists ?
+    "Välj månadsstatus. Endast du kan markera månaden som klar." : "Skapa månadens budget för att ändra status."},
+    "Status", state);
+  return h("div",{class:"calendar"},year,h("div",{class:"months"},months),picker);
 }
 
 async function createMonth(y,m,src) {

@@ -53,12 +53,16 @@ def signature(row):
     )
 
 
+def contract_name(label):
+    return " ".join(label.casefold().split())
+
+
 def contract_match(row, rows):
     """Ett manuellt bokat avtal kan ligga som räkning, autogiro eller kortpost."""
     return any(
         i["kind"] in ("bill", "autogiro", "card_sub")
         and row["kind"] in ("bill", "autogiro", "card_sub")
-        and i["label"].strip().casefold() == row["label"].strip().casefold()
+        and contract_name(i["label"]) == contract_name(row["label"])
         for i in rows
     )
 
@@ -78,6 +82,35 @@ def eligible(i):
 
 def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def month_progress(conn, year, month, current, items):
+    """Ett betalt belopp kan påbörja en månad. Bara användaren får markera den som klar."""
+    states = ["new"] * 12
+    periods = conn.execute(
+        "SELECT m.month, p.value, m.gross!=0 OR m.living_budget!=0 OR trim(m.note)!='' OR "
+        "EXISTS(SELECT 1 FROM items i WHERE i.month_id=m.id AND "
+        "(i.budget!=0 OR i.actual IS NOT NULL OR i.paid=1)) AS started "
+        "FROM months m LEFT JOIN meta p ON p.key='month-status-'||m.id WHERE m.year=?", (year,))
+    for number, stored, started in periods:
+        states[number - 1] = stored or ("started" if started else "new")
+    return states, digest([current, items, states[month - 1]]) if current else None
+
+
+def scheduled_names(conn, base, dst):
+    """Avtal i kopieringsperioden styr även månader då inget ska dras."""
+    if not base:
+        return set()
+    start = subs.month_bounds(base["year"], base["month"])[0].isoformat()
+    end = subs.month_bounds(*dst)[1].isoformat()
+    return {contract_name(r["name"]) for r in conn.execute(
+        "SELECT name FROM subscriptions WHERE start_date<=? AND (end_date IS NULL OR end_date>=?)",
+        (end, start))}
+
+
+def follows_schedule(item, names):
+    return (item["kind"] in ("card_sub", "autogiro", "bill") and item["recurring"]
+            and contract_name(item["label"]) in names)
 
 
 def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False):
@@ -112,6 +145,10 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     if target and target["import_batch"] and mode != "select" and not fill_empty:
         batch = conn.execute("SELECT summary FROM import_batches WHERE id=?", (target["import_batch"],)).fetchone()
         legacy_zero = bool(batch and not json.loads(batch[0] or "{}").get("transport_zero_preserved"))
+    # Redan synkade avtal saknas i charges(). Kontrollera även dem när en
+    # manuell rad från ett äldre blad kopieras till en befintlig månad.
+    booked = [i for i in existing if i["subscription_id"]]
+    scheduled = scheduled_names(conn, source, dst)
     keys = {i["series_key"] for i in existing}
     names = {signature(i) for i in existing + contracts}
     for i in items:
@@ -147,8 +184,12 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             row["series_key"] in keys
             or signature(i) in names
             or contract_match(i, contracts)
+            or contract_match(i, booked)
         ):
             conflicts.append(i["label"])
+            continue
+        if mode != "select" and follows_schedule(i, scheduled):
+            notes.append(f"{i['label']} följer avtalet och har ingen ny debitering denna månad.")
             continue
         if i["due_date"]:
             day = i["anchor_day"] or subs.parse_date(i["due_date"]).day
@@ -265,10 +306,11 @@ def forecast(conn, year):
         if month:
             base, template = month, items
         else:
+            scheduled = scheduled_names(conn, base, (year, m))
             items = [
                 dict(i, actual=None, paid=0)
                 for i in template
-                if eligible(i) and i["recurring"]
+                if eligible(i) and i["recurring"] and not follows_schedule(i, scheduled)
             ]
             # Befintlig månad är användarens plan, även om avtal saknas där.
             contracts = list(charges(conn, (year, m), items))

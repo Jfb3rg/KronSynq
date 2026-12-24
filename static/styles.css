@@ -244,7 +244,25 @@ pre.code { background: var(--surface-2); padding: 10px; border-radius: 8px; over
 .calendar,.planline{display:flex;align-items:center;gap:12px;margin:10px 0;justify-content:space-between}
 .months{flex:1;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px}
 .months .btn{padding:4px;min-height:42px}
-.months .has-data{border-bottom:3px solid var(--good)}
+[data-state="new"]{--state-color:#da4444}
+[data-state="started"]{--state-color:#f1bf12}
+[data-state="done"]{--state-color:#169447}
+.months .btn[data-state]{border-bottom:4px solid var(--state-color)}
+.months .btn[data-state="new"]{border-bottom-style:dashed}
+.months .btn[data-state="done"]::after{content:"✓";font-size:12px}
+.month-state{display:flex;align-items:center;gap:6px;color:var(--text-2);font-size:13px}
+.month-state select{border-left:6px solid var(--state-color);min-height:40px;width:auto;cursor:pointer}
+.month-state select:disabled{opacity:1;cursor:default}
+.month-subs ul{list-style:none;padding:0;margin:12px 0}
+.month-subs li{border-top:1px solid var(--border)}
+.month-subs li:last-child{border-bottom:1px solid var(--border)}
+.month-subs li button{display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;text-align:left;
+  width:100%;padding:10px 4px;gap:10px;border:none;background:transparent;color:inherit;cursor:pointer;font:inherit}
+.month-subs li button:hover{background:var(--surface-2)}
+.month-subs strong{overflow-wrap:anywhere}
+.month-subs li small{display:block}
+.month-subs li .amt{font-weight:600}
+.month-subs li span:last-child{color:var(--accent);font-size:20px}
 .months [aria-current]{background:var(--accent);color:var(--accent-text)}
 .hero .tile:nth-child(2){background:var(--good-soft);border-color:var(--good)}
 .hero .tile:nth-child(2) .t-value{color:var(--good)}
@@ -260,8 +278,10 @@ progress{accent-color:var(--good);max-width:100%}
  nav.tabs{flex-wrap:wrap;justify-content:center;padding:0 4px}
  nav.tabs a{font-size:13px;padding:8px 7px;min-height:38px}
  .months{grid-template-columns:repeat(6,minmax(0,1fr))}
- .calendar{display:block}
- .calendar select{margin-bottom:6px}
+ .calendar{display:grid;grid-template-columns:1fr auto;gap:6px}
+ .calendar .months{grid-row:2;grid-column:1/-1}
+ .month-state select{font-size:16px}
+ .calendar>select{width:100%}
  .grid2{grid-template-columns:minmax(0,1fr)}
  .hero .tile{padding:7px 12px}
  .tile .t-value{font-size:22px}
@@ -279,9 +299,10 @@ progress{accent-color:var(--good);max-width:100%}
 @media(max-width:600px){
  .mlist .name{white-space:normal;overflow-wrap:anywhere;line-height:1.25}
  nav.tabs a{padding:9px 5px;font-size:12px}
- .calendar{display:grid;grid-template-columns:1fr;gap:4px;margin:0 0 6px}
+ .calendar{gap:4px;margin:0 0 6px}
  .calendar select{margin:0;width:100%}
- .months .btn{min-height:38px}
+ .months .btn{min-height:38px;gap:2px;font-size:14px}
+ .month-state{font-size:12px;gap:4px}
  .hero .tile{padding:6px 10px}
  .hero .tile .t-value{font-size:21px}
  .hero .tile .fx{top:6px;right:6px}

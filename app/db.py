@@ -93,6 +93,30 @@ CREATE TABLE IF NOT EXISTS reserve_checks(
   PRIMARY KEY(account_id,year,month));
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY, ts TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT, detail TEXT);
+
+-- Status hör till månadens id. Ta bort valet i samma transaktion som
+-- underlaget ändras, även vid kopiering, ångra och Excel-import.
+CREATE TRIGGER IF NOT EXISTS status_delete_month AFTER DELETE ON months BEGIN
+  DELETE FROM meta WHERE key='month-status-'||OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS status_edit_month AFTER UPDATE OF gross,living_budget,note ON months
+WHEN OLD.gross IS NOT NEW.gross OR OLD.living_budget IS NOT NEW.living_budget OR OLD.note IS NOT NEW.note BEGIN
+  DELETE FROM meta WHERE key='month-status-'||OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS status_new_item AFTER INSERT ON items BEGIN
+  DELETE FROM meta WHERE key='month-status-'||NEW.month_id;
+END;
+CREATE TRIGGER IF NOT EXISTS status_delete_item AFTER DELETE ON items BEGIN
+  DELETE FROM meta WHERE key='month-status-'||OLD.month_id;
+END;
+CREATE TRIGGER IF NOT EXISTS status_edit_item AFTER UPDATE ON items
+WHEN OLD.budget IS NOT NEW.budget OR OLD.actual IS NOT NEW.actual OR OLD.paid IS NOT NEW.paid
+  OR OLD.kind IS NOT NEW.kind OR OLD.label IS NOT NEW.label OR OLD.method IS NOT NEW.method
+  OR OLD.due_date IS NOT NEW.due_date OR OLD.pay_day IS NOT NEW.pay_day OR OLD.note IS NOT NEW.note
+  OR OLD.amort IS NOT NEW.amort OR OLD.interest IS NOT NEW.interest OR OLD.account_id IS NOT NEW.account_id
+  OR OLD.debt_id IS NOT NEW.debt_id OR OLD.month_id IS NOT NEW.month_id BEGIN
+  DELETE FROM meta WHERE key IN ('month-status-'||OLD.month_id, 'month-status-'||NEW.month_id);
+END;
 """
 
 DEFAULT_SETTINGS = {

@@ -14,3 +14,6 @@ Prova Transport som enkelt månadsbelopp med både noll och positivt värde, ink
 
 ## Kontroller från 0.3.0-dev
 Prova Inkomster och Månad för samma period, med och utan tidigare lön, utfall, flera löner och inaktiva rader. Ändra aldrig lagrade rader när en grupp döljs eller liknande benämningar visas som ett val. Håll Excel-kontrollsummorna i BILL_GROUPS åtskilda från visningsgrupperna i display_kind. Stäm av delbelopp i månad, formel, år och underliggande poster. Prova hopfällning med filter och omladdning samt kopiering mellan befintliga månader över årsskifte. Kontrollera även att ändringar efter förhandsvisning kräver ny granskning.
+
+## Kontroller från 0.3.1-dev
+Grön månad kräver ett aktivt användarval. Testa status efter ändring och återställning av belopp, betalning, kopiering, ångra och radering. Kontrollera utlösarna i db.SCHEMA på både en befintlig och en ny databas. Status får aldrig ändra ekonomiska uppgifter. Kontrollera även månadsgruppens summa mot abonnemangsfliken, avtal som ligger i andra grupper, årsförfall, prognos, upprepad synkning och Excel-sammanfogning.

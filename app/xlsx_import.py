@@ -996,6 +996,9 @@ def _merge_plan(conn, preview, m, month_id):
             why = f"cellen innehöll tidigare '{cell['label']}' ({money.fmt(cell['budget'])}). Bytt namn eller ny post?"
         elif any(r["names"] & e["names"] for r in rows):
             why = "filen har fler rader med samma namn än månaden i appen."
+        elif e["kinds"].intersection(("card_sub", "autogiro", "bill")) and any(
+                r["subscription_id"] and _norm(e["label"]) == _norm(r["label"]) for r in rows):
+            why = "ett avtal med samma namn är redan bokfört i en annan grupp."
         elif e["names"] & removed:
             why = "posten importerades tidigare men har tagits bort eller ersatts i appen."
         elif twin:
