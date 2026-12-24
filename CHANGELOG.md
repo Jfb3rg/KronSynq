@@ -6,6 +6,7 @@
 - Kolumnmappning görs med vanliga fält. Alla omappade och sparade kompletterande celler kan bläddras fram. Stora underlag får en tydlig gräns före import. Glesa blad kan exporteras.
 - Månad har kompakt vy och en knapp för att fälla ihop eller visa alla grupper. Versionsnumret syns vid logotypen och vid inloggning.
 - En säkerhetskopia i taget kan tas bort efter lösenordsbekräftelse. Den sista kopian ger en särskild varning.
+- Alla 348 tester godkända lokalt och i GitHub Actions. Utvecklingsversion 7932984 verifierad på Unraid.
 
 ## 0.3.2-dev
 - Lånesaldon tar hänsyn till nollutfall och saknad fördelning av betalningen. Årsvyn döljer framtida ingångssaldon. Kalkyler med ogiltigt antal månader eller dagar stoppas.

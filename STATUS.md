@@ -1,5 +1,10 @@
 # KronSynq 0.3.3-dev
 
+## Verifierad utvecklingsleverans 2026-12-24
+[Actions 51644825840](https://github.com/Jfb3rg/KronSynq/actions/runs/51644825840) körde 348 godkända prov och publicerade `79329845a14319593005f8b0bb255b7c91e557ae`. Både dev och revisionsetiketten pekade vid leveransen på `ghcr.io/jfb3rg/kronsynq@sha256:9c98d0c1b5a2a15b4ae49e216e0d922c1ab9f38248d3dc3ffbc1aad8a8b99845`. Avbilden hämtades anonymt. Samtliga 29 programfiler stämde med källkoden lokalt och på Unraid. Isolerad nyinstallation och byte från den publicerade 0.3.2-dev med fiktiva uppgifter godkända.
+
+Säkerhetskopian validerades före bytet. Hälsa, filrättigheter, version, revision, databas och statusutlösare kontrollerades. Inloggningssidan med versionsnummer och levererade skript och stilmallar verifierades i Chromium vid 320, 390, 768 och 1 440 pixlar. Åtkomst till konton nekades utan inloggning. Borttagning av kopior testades bara i isolerad miljö. Ladda om öppna flikar.
+
 ## Uppföljning av KRAV.md 2026-12-24
 Alla 348 tester godkända lokalt i två delar, 304 och 44. Docker-prov och uppgradering från 0.3.2-dev med fiktiva uppgifter godkända.
 
