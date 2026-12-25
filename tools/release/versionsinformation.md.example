@@ -1,0 +1,11 @@
+KronSynq samlar månadsbudget, årsöversikt, abonnemang, lån, sparande och reserver på din egen server.
+
+## Installation på Unraid
+
+Använd den bifogade mallen `kronsynq.xml`. Kontrollera att port 8316 är ledig och att datakatalogen är separat från utvecklingsversionen. Mallen hämtar kronan från huvudgrenen. Skapa det första kontot direkt i ett betrott nät. För HTTPS finns instruktioner i README.
+
+## Uppdatering och återgång
+
+Spara en kontrollerad säkerhetskopia utanför datakatalogen före uppdateringen. Anteckna vilken avbild du använder. Kontrollera efteråt inloggning, sparade månader, saldon och nästa betalning. Vid återgång används föregående avbild med en separat kopia av databasen från före uppgraderingen. Behåll den nyare databasen tills allt har stämts av.
+
+Excel-exporten är en beloppsöversikt. Använd programmets säkerhetskopia för att bevara historik och kopplingar.

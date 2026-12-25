@@ -1,5 +1,19 @@
 # KronSynq 0.4.1-dev
 
+## Releasegranskning 2026-12-25
+
+Vänta med stabil release. Vid granskningen av 3fb3cf6 tillsammans med Claude Code godkändes samtliga 594 befintliga tester. Kompletterande prov med fiktiva uppgifter visade fem avvikelser.
+
+1. En avvisad återställning från en äldre kopia kan ersätta den aktiva databasen före misslyckad migrering. Detta stoppar release.
+2. En framtida månadsavgift kan ersätta en ny årsavgift vid periodbyte i både prognos och kopia. Detta stoppar release.
+3. Vid periodbyte med belopp kan ett valutapris övergå till fast pris i kronor utan att det framgår.
+4. Excel-återimport av kortfaktura och reservuttag kan tappa autogiro.
+5. Ogiltiga datum och vissa saknade referenser kan ge internt fel.
+
+Rätta felen med egna regressionstester. Lokal rapport finns i GUI-katalogen under release-041. Ren start, rätt ikonfil, separat kaka och vanlig återställning är provade isolerat på Unraid med utvecklingsavbilden. Två gamla ikonkopior för utvecklingscontainern är ersatta och verifierade. Kontroll i inloggad Docker-vy återstår.
+
+Utkasten i tools/release är inaktiva. YAML och skalsyntax är kontrollerade lokalt. Efter nya prov och uttryckligt godkännande behövs granskad versionsinformation, stabilt versionsnummer i app och avbild, skydd för miljön stable och en godkänd tagg på main. Utkastet förutsätter att versionsinformationen sparas utan suffixet .example och att arbetsflödet aktiveras separat. Stabil installation och listning i Unraid Apps återstår.
+
 ## Verifierad utvecklingsleverans 2026-12-25
 
 Revision `3fb3cf60ab3f575cd468ae9303dec0d2046b3929` är installerad som 0.4.1-dev. [GitHub Actions 51812090001](https://github.com/Jfb3rg/KronSynq/actions/runs/51812090001) godkände samtliga 594 prov och publicerade utvecklingsavbilden med digest `sha256:f21d0907b305a1b715acd6eebe9ec3b9cc92ce7b6afd13b0e085862775b23abe`. Anonym hämtning och alla 34 programfiler verifierades för den publicerade avbilden.

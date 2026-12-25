@@ -89,3 +89,8 @@ Schema 3 får en valfri kolumn `subscriptions.anchor_day`. Testa säkerhetskopia
 Jämför lönekonto och extrakonto före och efter ingångssaldo och arkivering. Prova ett ersättningskonto som skapats både före och efter arkiveringen. Följ sista amorteringen genom månads- och årskopiering och prognos, även med luckor över flera år och ett nytt avläst saldo. Kontrollera att en delvis ifylld månad står kvar med egna belopp och att prognosen för följande månader visar sitt underlag.
 
 Kontrollera ikonen med båda Unraid-mallarna. Vid ändring av `static/icon.svg`, kör `python -m tools.render_icon` och granska `static/kronsynq.png` före publicering. PNG-filen är den enda bilden som undantas från filtret. Kontrollera vald gren, datakatalog och kanal för respektive mall. Stabil publicering kräver separat godkännande.
+
+## Kontroll inför stabil release
+Prova återställning av en giltig kopia och en äldre kopia med bruten referens i en separat testmiljö. Vid avvisad återställning måste aktiv testdatabas och sessioner vara oförändrade. Kontrollera periodbyte med ett framtida pris, med och utan angivet belopp i utländsk valuta. Jämför prognos med årskopia. Kontrollera betalsätt efter Excel-återimport av kortfakturor och reservuttag.
+
+Vid ikonbyte kan Unraid ha kvar den gamla bilden på disk och i minnet för samma containernamn. Verifiera bildformat och kontrollsumma för rätt container. Kontrollera även Docker-vyn separat från webbappen.

@@ -1,0 +1,86 @@
+# Inaktivt utkast. Flytta till .github/workflows/stable.yml först efter godkännande.
+# Granska och skydda miljön stable. Skapa taggen på godkänd main före körningen.
+name: Stabil version
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Godkänd version på main (vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: kronsynq-stable
+  cancel-in-progress: false
+env:
+  TAG: ${{ inputs.tag }}
+  IMAGE: ghcr.io/jfb3rg/kronsynq
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Kontrollera version och tagg
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          grep -Fx "VERSION = \"${TAG#v}\"" app/server.py
+          grep -F "org.opencontainers.image.version=\"${TAG#v}\"" Dockerfile
+          test -s tools/release/versionsinformation.md
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Testa med fiktiva uppgifter
+        run: |
+          pip install -r requirements.txt -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+          python -m tools.make_test_xlsx
+          python -m unittest discover -v
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    environment: stable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Bygg och prova med tom datakatalog
+        run: |
+          set -euo pipefail
+          docker build --provenance=false --label org.opencontainers.image.revision="$GITHUB_SHA" -t "$IMAGE:$TAG" .
+          docker run --rm --network none -e CHANNEL=stable -e TAG="$TAG" "$IMAGE:$TAG" python -c '
+          import os, pathlib
+          from app import server, db
+          db.init_db()
+          assert server.COOKIE == "kronsynq" and "v"+server.VERSION == os.environ["TAG"]
+          assert pathlib.Path("static/kronsynq.png").read_bytes().startswith(b"\x89PNG")'
+      - name: Verifiera main och publicera godkänd version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" | awk '/^Digest:/ {print $2}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          public=$(mktemp -d)
+          docker --config "$public" pull "$IMAGE@$digest"
+          test "$(docker inspect --type=image -f '{{.Id}}' "$IMAGE@$digest")" = "$(docker inspect --type=image -f '{{.Id}}' "$IMAGE:$TAG")"
+          docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          test "$digest" = "$(docker buildx imagetools inspect "$IMAGE:latest" | awk '/^Digest:/ {print $2}')"
+          cp tools/release/versionsinformation.md "$RUNNER_TEMP/utgava.md"
+          printf '\nAvbild `%s@%s`\n' "$IMAGE" "$digest" | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/utgava.md"
+          gh release create "$TAG" --verify-tag --title "KronSynq $TAG" --notes-file "$RUNNER_TEMP/utgava.md" unraid/kronsynq.xml static/kronsynq.png

@@ -1,4 +1,9 @@
 # Ändringslogg
+
+## Inför stabil release
+- Dokumenterat fem öppna fel från releasegranskningen och kontrollen av Unraids ikoncache.
+- Förberett inaktiva utkast till versionsinformation och arbetsflöde för godkända stabila versioner.
+
 ## 0.4.1-dev
 - Visa vilka rader och månadsuppgifter Ångra kopiering påverkar. Stoppa ändrade underlag, klara månader och avlästa värden.
 - Behåll tidigare ångersteg när databasen återanvänder radnummer i en annan månad.
