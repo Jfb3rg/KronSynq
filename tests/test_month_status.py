@@ -59,7 +59,7 @@ class MonthStatusTest(ServerMixin, unittest.TestCase):
         self.assertEqual(target["month_states"][0], "started")
         self.assertEqual(target["summary"]["bills"]["subs"], kr(100))
         self.assertEqual(self.request()["month_states"][-1], "done")
-        self.request("DELETE", password=PASSWORD)
+        self.request("DELETE", password=PASSWORD, revision=self.request()["clear"]["revision"])
         self.assertEqual(self.request("POST")["month_states"][-1], "new")
 
     def test_agreements_and_monthly_subscriptions_share_rows(self):

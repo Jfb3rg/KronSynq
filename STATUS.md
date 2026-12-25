@@ -1,4 +1,13 @@
-# KronSynq 0.3.12-dev
+# KronSynq 0.3.13-dev
+
+## Ändra framåt och rensa månad
+Ändring framåt är frivillig per budgetrad. Kontrollera förhandsvisningen före sparning. Samma serie eller abonnemang krävs. Behåll tidigare månader, egna belopp och kurser, betalda poster, registrerade utfall, avstämda och klara månader. Prisscheman i SEK får en ny prisperiod. Direktinmatning sparar först den valda månaden. En ändring framåt saknar separat ångraknapp.
+
+Rensa månad finns under anteckningen i Månad, Budget. Inget förvalt val. Behåll raderna och nollställ betalmarkeringar och utfall eller ta bort hela månadsbudgeten inklusive reservavstämningar. Båda valen tar bort manuellt vald status och månadens möjlighet att ångra kopieringen. Avlästa lånesaldon och fondvärden finns kvar. Bekräfta med lösenord. Samtidiga ändringar eller misslyckad säkerhetskopiering avbryter åtgärden. Återställning ersätter hela databasen.
+
+Claude Code granskade risker med serier, betalda rader, prisperioder, avstämningar och säkerhetskopiering. 431 lokala prov godkända i fyra grupper (23, 16, 248 och 144). Dialogerna provade i båda teman vid 320, 390, 768 och 1440 px. Isolerad Docker-start och byte från 0.3.12-dev godkända. Oförändrat databasschema.
+
+## Historik för 0.3.12-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 [GitHub Actions 51745835187](https://github.com/Jfb3rg/KronSynq/actions/runs/51745835187) godkände samtliga 424 prov för `4cc5dec0e9ddc00a7909d1a88f16aa614f6c59e9`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:217e7539123ad193778c5f67705d78afb75e5ea54e8fbb083b4843aa2fc86be1`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.11-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Förhandsvisning kontrollerad med skrivskyddad anslutning. Kopiering och ångring provades i isolerad miljö med fiktiva uppgifter. Stabil version väntar på godkännande.

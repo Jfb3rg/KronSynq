@@ -66,3 +66,7 @@ Prova periodbyte direkt på nya och importerade abonnemang från båda vyerna. S
 
 ## Kontroller från 0.3.12-dev
 Årskopiering utgår från samma valda månad för januari–december nästa år. Hoppa över alla befintliga månader. Granska källans budget, uteslutna rader, ändrat underlag, engångsposter, automatisk betalning, korta månader, årsavgifter och avbrott mitt i transaktionen. Prova gemensam ångring efter ändrad rad, manuell status och avstämning. Behåll andra grupper och befintliga valutakurser.
+
+## Kontroller från 0.3.13-dev
+Prova ändring framåt via både formulär och direktinmatning. Skydda senare betalningar, nollutfall, egna belopp, avstämningar, klara månader, dubbla serier och nästa schemalagda pris. Kontrollera att ny granskning krävs efter samtidig ändring.
+Prova båda rensningsvalen enbart i isolerad testdatabas. Kräv aktuellt underlag och lösenord. Ta och validera säkerhetskopian under skrivlåset. Avbryt vid fel. Kontrollera att bevarade budgetrader behåller datum, anteckningar och avstämningar, att autogiro fortfarande följer datumen och att angränsande månaders poster förblir orörda.

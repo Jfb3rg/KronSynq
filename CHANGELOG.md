@@ -1,4 +1,9 @@
 # Ändringslogg
+## 0.3.13-dev
+- Ändra ett återkommande budgetbelopp i vald månad och granska vilka senare månader som kan följa med. Schemalagda priser i kronor får en daterad prisändring.
+- Välj mellan att nollställa betalningar och utfall med budgetraderna kvar eller att ta bort hela månadsbudgeten.
+- Båda rensningsvalen kräver lösenord, kontroll mot aktuell månad och en kontrollerad säkerhetskopia.
+
 ## 0.3.12-dev
 - Kopiera en valfri månadsbudget till hela nästa kalenderår. Välj återkommande rader och granska kvar att leva för, belopp och datum månad för månad.
 - Befintliga månader hoppas över. Års-, halvårs- och kvartalsabonnemang kommer med när de förfaller. Kopieringen sparas i en transaktion.

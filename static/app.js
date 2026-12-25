@@ -170,7 +170,8 @@ function renderMonth(d) {
   const body = $("#m-body");
   if (incomes) body.replaceChildren(...incomeSections(d));
   else if (ST.mode === "cash") body.replaceChildren(renderCashflow(d));
-  else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)).filter(Boolean), renderMonthNote(d));
+  else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)).filter(Boolean), renderMonthNote(d),
+    h("div",{class:"row"},h("button",{class:"btn ghost danger",onclick:()=>clearMonth(d)},"Rensa månad")));
   syncGroupButton();
   if (focusKey) { const el = $(`[data-fk="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
 }
@@ -575,7 +576,60 @@ function saveItem(it, patch) {
   return task;
 }
 
+async function reviewForward(d,it,patch) {
+  const plan=await itemRequest(it,"POST",patch,"/forward-preview");
+  const inline="previous_budget" in patch;
+  const before=patch.previous_budget??it.budget;
+  const changed=plan.months.filter(m=>!m.reason);
+  const skipped=plan.months.filter(m=>m.reason);
+  const month=periodName([d.year,d.month]);
+  const body=h("div",{class:"forward-preview"},
+    h("h3",null,it.label),
+    h("p",{class:"info"},fmt(before)+" → "+fmt(patch.budget)),
+    h("p",null,inline?"Redan sparat i "+month+".":"Ändringen börjar i "+month+". Bara budgetbeloppet förs vidare."),
+    !inline && (it.paid || it.actual!==null || it.debit_status==="automatic")?h("p",null,"Den valda raden har redan en betalning eller ett utfall. Du ändrar ändå dess budgetbelopp."):null,
+    plan.price_from?h("p",null,"Nytt pris i betalningsschemat från "+plan.price_from+
+      (plan.price_until?". Nästa prisändring gäller från "+plan.price_until+".":".")):null,
+    changed.length?h("p",null,h("strong",null,"Ändras också"),h("br"),changed.map(m=>period(m.period)).join(", ")):
+      h("p",null,"Inga senare månadsrader kan ändras."),
+    skipped.length?h("details",{open:true},
+      h("summary",null,"Behålls ("+skipped.length+")"),
+      skipped.map(m=>h("div",{class:"planline"},period(m.period),h("span",{class:"muted"},m.reason)))):null,
+    h("p",{class:"small muted"},"Inga nya månadsrader skapas."));
+  return new Promise(resolve=>{
+    const buttons=[{label:"Avbryt"}];
+    if (!inline || changed.length || plan.price_from)
+      buttons.push({label:!changed.length && !plan.price_from?"Spara bara i "+month:"Spara framåt",
+        cls:"primary",onClick:()=>resolve(plan.revision)});
+    const {el}=dialog("Granska ändringen",body,buttons);
+    el.addEventListener("close",()=>resolve(null),{once:true});
+  });
+}
+
+// Direktinmatning behåller sitt vanliga tangentbordsflöde. Erbjud fortsättning efter sparning.
+function offerForward(row,d,item,previous) {
+  const cell=$('[data-col="budget"]',row)?.parentElement;
+  if (!cell) return;
+  $(".forward-link",cell)?.remove();
+  if (!item.forward || previous===item.budget) return;
+  const it={...item};
+  const link=h("button",{type:"button",class:"amount-link small forward-link",onclick:async()=>{
+    link.disabled=true;
+    try {
+      const patch={budget:it.budget,previous_budget:previous};
+      const revision=await reviewForward(d,it,patch);
+      if (!revision) return;
+      const result=await itemRequest(it,"PATCH",{...patch,forward_revision:revision});
+      renderMonth(result);
+      toast("Ändringen har sparats.");
+    } catch { /* API-anropet visar felmeddelandet. */ }
+    finally {link.disabled=false;}
+  }},"Ändra framåt…");
+  cell.append(link);
+}
+
 async function saveRow(it, patch) {
+  const previous=it.budget;
   try {
     const r = await itemRequest(it, "PATCH", patch);
     if (!currentPeriod(r)) return true;
@@ -588,6 +642,8 @@ async function saveRow(it, patch) {
       const row = $(`table.items tr[data-id="${it.id}"]`);
       const card = $(`.mlist li[data-id="${it.id}"]`);
       if (row && card) {
+        if ("budget" in patch) offerForward(row,r,it,previous);
+        else $(".forward-link",row)?.remove();
         const sec = incomeView() ? {key:"income"} : SECTIONS.find(sec => sec.kinds.includes(it.display_kind));
         const checkbox = $('input[type="checkbox"]',row);
         if ("due_date" in patch) $(".c-date input",row).classList.toggle("dated",!!it.due_date);
@@ -674,6 +730,15 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   };
   if (isNew && subscriptionsView()) f.kind.disabled = true;
   const budgetInfo=currencyInput(f.budget,it.budget_fx), actualInfo=currencyInput(f.actual,it.actual_fx);
+  const forwardChoice=h("input",{type:"checkbox"});
+  const forwardBox=h("label",{class:"check",hidden:true},forwardChoice,"Ändra även kommande månader");
+  const showForward=()=>{
+    forwardBox.hidden=!it.forward || f.budget.value===fmtIn(it.budget) || f.kind.value!==it.kind ||
+      cycle.value!==originalCycle || !f.recurring.checked && !it.subscription_id;
+    if (forwardBox.hidden) forwardChoice.checked=false;
+    const save=$(".d-foot .primary",body.closest("dialog"));
+    if(save) save.textContent=forwardChoice.checked?"Granska framåt":isNew?"Lägg till":"Spara";
+  };
   const wrapAcc = field("Konto / reserv", f.account_id);
   const noTarget = h("p",{class:"small muted"},"Utan kontokoppling visas raden under Skulder & sparande. Inget kontosaldo ändras.");
   const paidField=h("label",{class:"check"},f.paid,incomeView()?"Mottagen":"Betald");
@@ -812,7 +877,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const body = h("div", null,
     h("div", { class: "grid2" }, field("Benämning", f.label), field("Typ", f.kind), h("div",null,field("Budget", f.budget),budgetInfo), h("div",null,field("Utfall", f.actual),actualInfo),
       cycleGroup, paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category), wrapAcc,wrapClass),
-    create,newFields,hint,autoNote,noTarget,wrapDebt,
+    forwardBox,create,newFields,hint,autoNote,noTarget,wrapDebt,
     h("div", { class: "row" }, paidField, recurringField),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
@@ -844,6 +909,8 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     return p;
   };
   const before = isNew ? null : collect(null, null);
+  f.budget.addEventListener("input",showForward);
+  for(const ctl of [forwardChoice,cycle,f.kind,f.recurring]) ctl.addEventListener("change",showForward);
   const buttons = [];
   if (!isNew && canDeactivateIncome(it)) {
     buttons.push({label:"Inaktivera", onClick: async (close) => {
@@ -887,12 +954,59 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
             delete p[key];
         }
         if (!Object.keys(p).length) return;
+        if (forwardChoice.checked && "budget" in p && p.budget!==it.budget) {
+          const revision=await reviewForward(d,it,p);
+          if (!revision) return false;
+          p.forward_revision=revision;
+        }
       }
       const r = isNew ? await api("POST", "/api/items", { year: d.year, month: d.month, ...p }) : await itemRequest(it, "PATCH", p);
       renderMonth(r); toast(isNew ? "Posten lades till" : "Sparat");
     },
   });
   dialog(isNew ? "Ny post" : it.label, body, buttons);
+}
+
+async function clearMonth(d) {
+  await pendingEdits;
+  if (!currentPeriod(d)) return;
+  const month=ST.data;
+  if (!month.exists) return;
+  const title=periodName([month.year,month.month]);
+  const choice=select([["","Välj vad du vill rensa"],["reset","Behåll budgetraderna"],
+    ["delete","Ta bort hela månadsbudgeten"]],"");
+  const password=h("input",{type:"password",autocomplete:"current-password"});
+  const explanation=h("div",{class:"info"});
+  const payments=month.items.filter(i=>i.paid).length;
+  const actuals=month.items.filter(i=>i.actual!==null).length;
+  const warning=h("div",{hidden:true},explanation,
+    h("p",null,"Konton, lånesaldon, fondvärden och betalningsscheman ligger kvar. Saldon som förs vidare kan ändras."),
+    h("p",{class:"small muted"},"En säkerhetskopia skapas först. Återställning av kopian ersätter hela databasen."),
+    field("Bekräfta med lösenord",password));
+  const {el}=dialog("Rensa "+title,h("div",null,field("Vad vill du göra?",choice),warning),
+    [{label:"Avbryt"},{label:"Rensa",cls:"danger",onClick:async()=>{
+      if (!choice.value || !password.value) throw new Error("Välj åtgärd och ange lösenordet.");
+      const remove=choice.value==="delete";
+      await api(remove?"DELETE":"POST","/api/month/"+month.year+"/"+month.month+(remove?"":"/reset"),
+        {password:password.value,revision:month.clear.revision});
+      ST.filter=0;
+      await route();
+      toast((remove?"Tog bort budgeten för ":"Nollställde betalningar i ")+title+". Säkerhetskopian finns under Inställningar.");
+    }}]);
+  const submit=$(".d-foot .danger",el);
+  submit.disabled=true;
+  choice.onchange=()=>{
+    password.value="";
+    submit.disabled=true;
+    warning.hidden=!choice.value;
+    const remove=choice.value==="delete";
+    submit.textContent=remove?"Ta bort månadsbudgeten":"Nollställ betalningar";
+    explanation.replaceChildren(h("strong",null,cap(title)),h("p",null,
+      remove ? "Alla poster ("+month.items.length+"), inklusive inkomster, samt månadens inställningar, anteckning och eventuella reservavstämningar tas bort." :
+      payments+(payments===1?" betalmarkering":" betalmarkeringar")+" och "+actuals+" utfall tas bort. Budgetbelopp, datum, anteckningar och avstämningar finns kvar. Autogiro räknas fortfarande enligt dina inställningar."),
+      h("span",{class:"small"},"Månadsstatus och möjligheten att ångra kopieringen för denna månad försvinner."));
+  };
+  password.oninput=()=>{submit.disabled=!choice.value || !password.value;};
 }
 
 function renderMonthNote(d) {

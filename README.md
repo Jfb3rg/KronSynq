@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.12-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.13-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -25,6 +25,17 @@ På datorn syns nettoinkomster, räkningar, transport, skattereserv och levnadsb
 Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
 Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
+
+**Ändra ett belopp framåt.** Välj **Ändra** på en återkommande rad, skriv ett nytt budgetbelopp och kryssa i **Ändra även kommande månader**. Granska månaderna och välj **Spara framåt**. Skriver du direkt i tabellen sparas den valda månaden först. Knappen **Ändra framåt…** visas då vid beloppet.
+
+KronSynq följer samma rad i redan skapade månader, även över årsskiftet. Senare månader med egen summa, annan kurs, flera träffar, betalning, utfall, avstämning eller status Klar lämnas ifred. För schemalagda abonnemang i kronor uppdateras priset från betalningsdatumet fram till nästa prisändring. Hantera schemalagda priser i annan valuta under **Abonnemang**. Betalningar ur reserv och lån med uppdelad ränta och amortering ändras var för sig.
+
+**Rensa månad.** Längst ned i **Månad → Budget** väljer du **Rensa månad** och sedan ett av två alternativ.
+
+- **Behåll budgetraderna** nollställer betalmarkeringar och utfall. Belopp, datum, anteckningar och reservavstämningar finns kvar. Autogiro räknas fortfarande enligt dina inställningar.
+- **Ta bort hela månadsbudgeten** tar bort månadens rader inklusive inkomster, månadsinställningar, anteckning och reservavstämningar. Du kan därefter skapa månaden på nytt.
+
+Båda valen tar bort manuellt vald månadsstatus och möjligheten att ångra kopieringen till just den månaden. Konton, avlästa lånesaldon, fondvärden och betalningsscheman ligger kvar. Saldon som förs vidare kan påverkas. Kontrollera månaden och bekräfta med lösenord. En säkerhetskopia skapas och kontrolleras före ändringen. Återställning under **Inställningar** ersätter hela databasen.
 
 Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, betalningsscheman och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Betalningsscheman följer kalendern. Tom månad hoppar över schemalagda betalningar. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Avstämda månader är skyddade mot ångra. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
 

@@ -518,3 +518,6 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
 .year-copy .planline {flex-wrap:wrap;gap:4px}
 .year-copy .planline .amt {margin-left:auto}
 .year-copy .small {overflow-wrap:anywhere}
+.forward-preview .planline {flex-wrap:wrap;gap:4px}
+.forward-preview {overflow-wrap:anywhere}
+.forward-link {white-space:normal;text-align:left}

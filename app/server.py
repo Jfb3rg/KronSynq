@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import secrets
+import sqlite3
 import sys
 import threading
 import time
@@ -13,11 +14,11 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import reserves, fx_quote, planning, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
+from . import reserves, fx_quote, planning, forward, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.12-dev"
+VERSION = "0.3.13-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -273,6 +274,7 @@ def month_payload(conn, y, m):
         if i["kind"] == "card_sub" or i["subscription_id"]:
             i["period"] = item_period(i, schedules)
         i["eff"] = calc.eff(i)
+        i["forward"] = forward.supported(i)
         i["idle_subscription"] = calc.idle_subscription(i)
         i["debit_status"] = calc.debit_status(i, mo)
         i["payment_state"] = calc.payment_state(i, i["debit_status"])
@@ -294,6 +296,7 @@ def month_payload(conn, y, m):
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
             "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
+            "clear": clear_state(conn, (y, m), revision) if mo else None,
             "can_undo": bool(undo), "year_copy": bool(undo and json.loads(undo[0]).get("batch")),
             "available": sorted(exists), "month_states": states, "status_revision": revision,
             "prev": {"year": prev_y, "month": prev_m + 1, "exists": (prev_y, prev_m + 1) in exists},
@@ -433,16 +436,50 @@ def sync_subs(req, y, m):
     return out
 
 
+def clear_state(conn, period, status_revision):
+    checks = db.rows(conn.execute(
+        "SELECT * FROM reserve_checks WHERE year=? AND month=? ORDER BY account_id", period))
+    return dict(revision=planning.digest([period, status_revision, checks]), checks=len(checks))
+
+
 @route("DELETE", r"/api/month/(\d{4})/(\d{1,2})")
 def delete_month(req, y, m):
-    y, m = v_ym(y, m)
-    require_password(req, req.json().get("password"))
+    return clear_month(req, y, m, remove=True)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/reset")
+def reset_month(req, y, m):
+    return clear_month(req, y, m, remove=False)
+
+
+def clear_month(req, y, m, *, remove):
+    period = v_ym(y, m)
+    data = req.json()
     with db.tx(req.conn):
-        req.conn.execute("DELETE FROM reserve_checks WHERE year=? AND month=?", (y,m))
-        req.conn.execute("DELETE FROM months WHERE year=? AND month=?", (y, m))
-        req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key((y,m)),))
-        db.audit(req.conn, "month_delete", f"{y}-{m}")
-    return {"ok": True}
+        require_password(req, data.get("password"))
+        mo, rows = calc.load_month(req.conn, *period)
+        if not mo:
+            raise ApiError(404, "Månaden finns inte längre.")
+        _, revision = planning.month_progress(req.conn, *period, mo, rows)
+        if data.get("revision") != clear_state(req.conn, period, revision)["revision"]:
+            raise ApiError(409, "Månaden har ändrats. Ladda om och granska den igen.")
+        # Separat läsanslutning ser exakt läget före rensning under samma skrivlås.
+        try:
+            name = backup.create_backup("foremanadsrensning")
+            if backup.validate_file(backup.backup_path(name)):
+                raise ValueError("Ogiltig kopia")
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            raise ApiError(500, "Kunde inte säkra en kopia. Månaden är oförändrad.") from exc
+        if remove:
+            req.conn.execute("DELETE FROM reserve_checks WHERE year=? AND month=?", period)
+            req.conn.execute("DELETE FROM months WHERE id=?", (mo["id"],))
+        else:
+            req.conn.execute("UPDATE items SET actual=NULL, actual_fx=NULL, paid=0, ack=0 WHERE month_id=?",
+                             (mo["id"],))
+            req.conn.execute("DELETE FROM meta WHERE key=?", (f"month-status-{mo['id']}",))
+        req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key(period),))
+        db.audit(req.conn, "month_delete" if remove else "month_reset", period)
+    return {"ok": True, "backup": name}
 
 
 def _fix_debt_budget(f, current=None):
@@ -757,6 +794,29 @@ def _checked_item(req, iid):
     return item
 
 
+def forward_plan(req, source, fields):
+    data = req.json()
+    if ("budget" not in fields or "cycle" in data or "new_savings" in data
+            or any(k in fields and fields[k] != source[k] for k in
+                   ("kind", "label", "account_id", "debt_id", "recurring", "amort", "interest"))):
+        raise ApiError(400, "Ändra budgetbeloppet separat från radens namn, konto eller period.")
+    before = v_int(data.get("previous_budget", source["budget"]), "Tidigare belopp")
+    fx = fields.get("budget_fx", source["budget_fx"])
+    try:
+        return forward.preview(req.conn, source, before, fields["budget"], fx)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
+
+
+@route("POST", r"/api/items/(\d+)/forward-preview")
+def preview_forward(req, iid):
+    with db.tx(req.conn):
+        source = _checked_item(req, iid)
+        fields = clean(ITEM_FIELDS, req.json())
+        item_details(req, fields, source)
+        return forward_plan(req, source, fields)[0]
+
+
 @route("PATCH", r"/api/items/(\d+)")
 def patch_item(req, iid):
     f = clean(ITEM_FIELDS, req.json())
@@ -770,6 +830,13 @@ def patch_item(req, iid):
         _fix_debt_budget(f, it)
         item_details(req, f, it)
         set_item_period(req, f, it["year"], it["month"], it)
+        if "forward_revision" in req.json():
+            plan, ids = forward_plan(req, it, f)
+            if plan["revision"] != req.json()["forward_revision"]:
+                raise ApiError(409, "Underlaget har ändrats. Granska månaderna igen.")
+            forward.apply(req.conn, it, plan, ids, f["budget"], f.get("budget_fx", it["budget_fx"]))
+            if it["orig_currency"] == "SEK":
+                f["orig_amount"] = f["budget"]
         req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
         return month_payload(req.conn, it["year"], it["month"])
 
