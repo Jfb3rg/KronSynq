@@ -79,6 +79,65 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(current).to_have_count(1)
         expect(current).to_have_attribute("aria-label", re.compile("^" + month_label))
 
+    def test_undo_forward_reset_and_delete(self):
+        from tests.helpers import PASSWORD
+        from tests.test_ui import shot
+        p = self.open_month(DEC)
+        dialog = self.open_copy(p, "januari")
+        dialog.get_by_label("Hela nästa år (2028)").check()
+        dialog.get_by_role("button", name="Skapa 12 månader").click()
+        self.assert_period(p, "Januari 2028", "2028", "Januari")
+        budget = p.get_by_label("Budget Provhyra", exact=True)
+        budget.fill("8400")
+        budget.press("Enter")
+        p.get_by_role("button", name="Ändra framåt…").click()
+        p.get_by_role("button", name="Spara framåt").click()
+        undo = p.get_by_role("button", name="Ångra ändring framåt", exact=True)
+        expect(undo).to_be_visible()
+        p.reload()
+        undo.click()
+        dlg = p.get_by_role("dialog", name="Ångra i januari 2028")
+        expect(dlg).to_contain_text("december 2028")
+        expect(dlg).to_contain_text("8 400,00 kr → 8 000,00 kr")
+        dlg.get_by_role("button", name="Ångra ändring", exact=True).click()
+        expect(budget).to_have_value("8\u00a0000,00")
+        self.assertEqual(next(i["budget"] for i in self.items((2028, 12)) if i["label"] == "Provhyra"), kr(8000))
+        paid = p.get_by_role("checkbox", name="Betald: Provhyra", exact=True)
+        paid.check()
+        expect(p.get_by_role("button", name="Ångra senaste", exact=True)).to_be_visible()
+        for option, button in [("Behåll budgetraderna", "Nollställ betalningar"),
+                               ("Ta bort hela månadsbudgeten", "Ta bort månadsbudgeten")]:
+            p.get_by_role("button", name="Rensa månad", exact=True).click()
+            clear = p.get_by_role("dialog", name="Rensa januari 2028")
+            clear.get_by_label("Vad vill du göra?").select_option(label=option)
+            clear.get_by_label("Bekräfta med lösenord").fill(PASSWORD)
+            clear.get_by_role("button", name=button).click()
+            restore = p.get_by_role("button", name="Ångra rensning", exact=True)
+            expect(restore).to_be_visible()
+            p.reload()
+            restore.click()
+            submit = dlg.get_by_role("button", name="Återställ månaden")
+            expect(submit).to_be_disabled()
+            if "Ta bort" in option:
+                for width in (320, 390, 768, 1440):
+                    p.set_viewport_size(dict(width=width, height=890))
+                    for theme in ("light", "dark"):
+                        p.emulate_media(color_scheme=theme)
+                        self.assertTrue(dlg.locator(".d-body").evaluate("e=>e.scrollWidth<=e.clientWidth"))
+                        shot(p, f"ångra-{width}-{theme}.png")
+            dlg.get_by_label("Bekräfta med lösenord").fill(PASSWORD)
+            submit.click()
+            expect(dlg).to_have_count(0)
+            expect(paid).to_be_checked()
+            expect(p.get_by_role("button", name="Ångra kopiering")).to_be_visible()
+        p.get_by_role("button", name="Ångra senaste", exact=True).click()
+        dlg.get_by_role("button", name="Avbryt").click()
+        expect(paid).to_be_checked()
+        p.get_by_role("button", name="Ångra senaste", exact=True).click()
+        dlg.get_by_role("button", name="Ångra ändring").click()
+        expect(paid).not_to_be_checked()
+        self.assertEqual(self.errors, [])
+
     def test_change_forward_and_clear_month(self):
         from tests.helpers import PASSWORD
         from tests.test_ui import shot

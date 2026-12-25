@@ -1,4 +1,10 @@
 # Ändringslogg
+## 0.3.14-dev
+- Ångra upp till tio ändringar per startmånad. Vanliga månadsrader, månadsuppgifter, status och ändringar framåt kan återställas efter granskning.
+- Återställ en rensad månad med lösenord även när den är tom. Bevara övriga månaders poster.
+- Kontrollera senare ändringar, schemapriser och passerade autogirodatum. Skydda kopierade autogiron som börjat räknas efter kopieringen.
+- Avbryt ångring av Excel-ersättning om den tidigare kopplingen till exempelvis ett sparkonto inte går att verifiera.
+
 ## 0.3.13-dev
 - Ändra ett återkommande budgetbelopp i vald månad och granska vilka senare månader som kan följa med. Schemalagda priser i kronor får en daterad prisändring.
 - Välj mellan att nollställa betalningar och utfall med budgetraderna kvar eller att ta bort hela månadsbudgeten.

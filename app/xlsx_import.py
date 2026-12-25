@@ -13,7 +13,7 @@ import zipfile
 import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
-from . import money
+from . import history, money
 from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, payment_class, summarize
 from .db import new_series, reserve_id, audit
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, references, tokenize
@@ -1865,6 +1865,7 @@ def commit(conn, preview, decisions=None, strategies=None):
     snapshot["after"] = import_state(conn, year)
     if snapshot["deleted_items"]:
         snapshot["replace_state"] = item_state(conn, year)
+        snapshot["replace_links"] = history.links(conn, [{"rows": snapshot["deleted_items"], "checks": []}])
     snapshot["items"] = [dict(r) for r in conn.execute("SELECT * FROM items WHERE import_batch=?", (batch,))]
     conn.execute("UPDATE import_batches SET snapshot=?, summary=? WHERE id=?",
                  (json.dumps(snapshot), json.dumps(summary), batch))
@@ -1888,6 +1889,10 @@ def import_state(conn, year):
         "SELECT * FROM debts WHERE id IN (SELECT debt_id FROM debt_balances WHERE year=?) ORDER BY id")])
 
 
+class UndoConflict(ImportFailure):
+    """En återställd post kan inte längre kopplas till samma underlag."""
+
+
 def undo(conn, batch):
     b = conn.execute("SELECT * FROM import_batches WHERE id=?", (batch,)).fetchone()
     if not b:
@@ -1902,6 +1907,11 @@ def undo(conn, batch):
     if conn.execute("SELECT 1 FROM reserve_checks c JOIN months m ON c.year=m.year AND c.month=m.month "
                     "WHERE m.import_batch=?", (batch,)).fetchone():
         raise ImportFailure("Importen innehåller avstämda månader. Ångra stoppades för att bevara saldona.")
+    deleted = snap.get("deleted_items", [])
+    if deleted:
+        actual = history.links(conn, [{"rows": deleted, "checks": []}])
+        if actual != snap.get("replace_links", history.links(conn, [])):
+            raise UndoConflict("En koppling från före importen kan inte verifieras. Inget har ångrats.")
     for old in snap["items"]:
         row = conn.execute("SELECT * FROM items WHERE id=? AND import_batch=?", (old["id"], batch)).fetchone()
         if row and all(row[k]==old.get(k) for k in row.keys()):

@@ -149,6 +149,7 @@ function renderMonth(d) {
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
       h("button", { "aria-pressed": String(ST.mode === "cash"), onclick: () => { ST.mode = "cash"; renderMonth(ST.data); } }, "Kassaflöde")) : null,
     !incomes && d.exists && d.available.length>1 ? h("button",{class:"btn",onclick:()=>createMonth(d.year,d.month,d.prev)},"Komplettera") : null,
+    h("button",{id:"undo-change",class:"btn",hidden:true}),
     d.can_undo ? h("button",{class:"btn",onclick:()=>undoCopy(d).catch(()=>{})},"Ångra kopiering") : null,
     d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)}${d.year<2200?" eller hela "+(d.year+1):""} →`) : null,
     !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
@@ -965,6 +966,64 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     },
   });
   dialog(isNew ? "Ny post" : it.label, body, buttons);
+}
+
+async function undoChange(d) {
+  const change=d.last_change;
+  await pendingEdits;
+  if (!change || !currentPeriod(d)) return;
+  if (change.token!==ST.data.last_change?.token) {
+    toast("En ny ändring sparades. Kontrollera vad du vill ångra.", true);
+    return;
+  }
+  const month=periodName([d.year,d.month]);
+  const password=h("input",{type:"password",autocomplete:"current-password"});
+  const messages={
+    reset:"Betalmarkeringar, utfall och status återställs för "+month+".",
+    remove:"Hela budgeten för "+month+" återställs, inklusive inkomster, anteckning, status och eventuella reservavstämningar.",
+    forward:change.periods.length?"Budgetbeloppet återställs i "+change.periods.map(p=>periodName(p)).join(", ")+".":"Månadsraderna behålls.",
+    add:"Den nya posten tas bort från "+month+".",
+    delete:"Posten läggs tillbaka i "+month+".",
+    edit:"Posten återställs i "+month+".",
+    status:"Föregående månadsstatus återställs för "+month+".",
+    month:"Uppgiften återställs för "+month+"."
+  };
+  const body=h("div",{class:"forward-preview"},
+    h("h3",null,change.title),
+    change.label?h("p",null,h("strong",null,change.label)):null,
+    change.budget?h("p",{class:"info"},fmt(change.budget[0])+" → "+fmt(change.budget[1])):null,
+    h("p",null,messages[change.action]),
+    change.price?h("p",null,"Det tidigare priset i betalningsschemat återställs."):null,
+    change.passed.length?h("p",{class:"info"},"Autogiro har räknats med sedan ändringen. Kontrollera dragningarna innan du ångrar. Berörda datum är "+change.passed.join(", ")+"."):null,
+    change.password?h("p",null,"Andra månaders poster lämnas kvar. Saldon som förs vidare kan ändras."):null,
+    change.password?field("Bekräfta med lösenord",password):null);
+  const {el}=dialog("Ångra i "+month,body,[{label:"Avbryt"},
+    {label:change.password?"Återställ månaden":"Ångra ändring",cls:"primary",onClick:async()=>{
+      const data={token:change.token};
+      if(change.password) data.password=password.value;
+      const result=await api("POST","/api/month/"+d.year+"/"+d.month+"/undo-change",data);
+      if (currentPeriod(result)) {
+        ST.filter=0;
+        renderMonth(result);
+      }
+      toast(change.password?"Månaden har återställts.":"Ändringen har ångrats.");
+    }}]);
+  if(change.password) {
+    const submit=$(".d-foot .primary",el);
+    submit.disabled=true;
+    password.oninput=()=>{submit.disabled=!password.value;};
+  }
+}
+
+function paintUndo(d) {
+  const button=$("#undo-change");
+  if (!button || !currentPeriod(d)) return;
+  button.hidden=!d.last_change;
+  if (!d.last_change) return;
+  const c=d.last_change;
+  button.textContent=c.password?"Ångra rensning":c.action==="forward"?"Ångra ändring framåt":"Ångra senaste";
+  button.title=c.title+(c.label?" · "+c.label:"");
+  button.onclick=()=>undoChange(d);
 }
 
 async function clearMonth(d) {

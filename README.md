@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.13-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.14-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -25,6 +25,16 @@ På datorn syns nettoinkomster, räkningar, transport, skattereserv och levnadsb
 Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och poster med utfall eller betalmarkering. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
 Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
+
+**Ångra i Månad och Inkomster**
+
+- Välj **Ångra senaste** vid månadens namn. Granska ändringen och bekräfta. Fortsätt en ändring i taget för att gå längre tillbaka. Vanliga poster, betalmarkeringar, utfall, bruttolön, levnadsbudget, anteckning och månadsstatus stöds.
+- **Ångra ändring framåt** finns i månaden där du började. Granska listan över månader och beloppet som ska återställas. En direktredigering följd direkt av ändring framåt hör ihop. Om du sparat något annat emellan visas vilka månader som faktiskt ingår. En tillhörande schemalagd prisändring ångras samtidigt.
+- **Ångra rensning** finns även när månaden är tom. Välj den månad du rensade, kontrollera vad som återställs och bekräfta med lösenord. Tidigare betalningar, utfall, avstämningar, status och möjlighet att ångra en kopiering kommer tillbaka. Andra månaders poster ligger kvar. Saldon som förs vidare kan ändras.
+
+Historiken finns i den lokala databasen och ingår i dess säkerhetskopior. Upp till tio ändringar sparas per startmånad från och med 0.3.14-dev. Senare ändringar i berörda månader eller kopplade uppgifter kan stoppa ångringen. Kontrollera alltid dragningsdatum för autogiro. Ångringen påverkar bara KronSynq.
+
+Kopiering och Excel-import har egna ångrafunktioner. Kontoändringar, nya sparkonton som skapas samtidigt med en post och byten av abonnemangets betalningsperiod ingår inte i månadshistoriken. Återställning av en säkerhetskopia under Inställningar ersätter hela databasen.
 
 **Ändra ett belopp framåt.** Välj **Ändra** på en återkommande rad, skriv ett nytt budgetbelopp och kryssa i **Ändra även kommande månader**. Granska månaderna och välj **Spara framåt**. Skriver du direkt i tabellen sparas den valda månaden först. Knappen **Ändra framåt…** visas då vid beloppet.
 

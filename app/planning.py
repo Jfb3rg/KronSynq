@@ -330,6 +330,12 @@ def preview_year(conn, src, excluded=()):
                 revision=digest([source, items, plans, sorted(warnings), sorted(excluded)])), plans
 
 
+def newly_debited(row, dst, state):
+    period = dict(year=dst[0], month=dst[1])
+    return (calc.debit_status(row, period) == "automatic" and
+            (not state.get("copied_on") or calc.debit_status(row, period, state["copied_on"]) != "automatic"))
+
+
 def year_undo_preview(conn, dst):
     """Ta bara med orörda månader från just denna kopiering."""
     year, _ = dst
@@ -344,7 +350,7 @@ def year_undo_preview(conn, dst):
         if state.get("batch") != batch:
             continue
         month, rows = calc.load_month(conn, year, m)
-        if month != state["month"] or rows != state["rows"]:
+        if month != state["month"] or rows != state["rows"] or any(newly_debited(r, (year, m), state) for r in rows):
             continue
         if conn.execute(
                 "SELECT 1 FROM meta WHERE key=? UNION ALL "
@@ -393,7 +399,7 @@ def apply(conn, plan, *, batch=None):
     if created or ids or filled:
         month, rows = calc.load_month(conn, *dst)
         state = dict(
-            month=month if created else None, filled=plan["fields"] if filled else None,
+            copied_on=calc.iso_today(), month=month if created else None, filled=plan["fields"] if filled else None,
             rows=[i for i in rows if i["id"] in ids]
         )
         if batch:
@@ -420,7 +426,7 @@ def undo(conn, dst):
     state = json.loads(stored[0])
     month, rows = calc.load_month(conn, *dst)
     for i in state["rows"]:
-        if any(all(r.get(k)==i.get(k) for k in r) for r in rows):
+        if not newly_debited(i, dst, state) and any(all(r.get(k)==i.get(k) for k in r) for r in rows):
             conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
     for rid in state.get("new_rates", []):
         conn.execute("DELETE FROM fx_rates WHERE id=? AND source='reserv' AND NOT EXISTS "

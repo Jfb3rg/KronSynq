@@ -14,11 +14,11 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import reserves, fx_quote, planning, forward, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
+from . import reserves, fx_quote, planning, forward, history, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.13-dev"
+VERSION = "0.3.14-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -296,6 +296,7 @@ def month_payload(conn, y, m):
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
             "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
+            "last_change": history.summary(conn, (y, m)),
             "clear": clear_state(conn, (y, m), revision) if mo else None,
             "can_undo": bool(undo), "year_copy": bool(undo and json.loads(undo[0]).get("batch")),
             "available": sorted(exists), "month_states": states, "status_revision": revision,
@@ -309,6 +310,22 @@ def month_payload(conn, y, m):
 def get_month(req, y, m):
     y, m = v_ym(y, m)
     return month_payload(req.conn, y, m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/undo-change")
+def undo_change(req, y, m):
+    period = v_ym(y, m)
+    data = req.json()
+    with db.tx(req.conn):
+        try:
+            entries = history.checked(req.conn, period, data.get("token"))
+            if entries[-1]["action"] in history.CLEAR:
+                require_password(req, data.get("password"))
+            history.undo(req.conn, period, entries)
+        except (ValueError, sqlite3.IntegrityError) as exc:
+            message = str(exc) if isinstance(exc, ValueError) else "En koppling har ändrats. Inget har ångrats."
+            raise ApiError(409, message) from exc
+        return month_payload(req.conn, *period)
 
 
 @route("POST", r"/api/month/(\d{4})/(\d{1,2})/status")
@@ -325,8 +342,10 @@ def set_month_status(req, y, m):
         _, revision = planning.month_progress(req.conn, y, m, mo, items)
         if data.get("revision") != revision:
             raise ApiError(409, "Månaden har ändrats. Granska den på nytt.")
+        before = history.snapshot(req.conn, (y, m))
         req.conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
                          (f"month-status-{mo['id']}", status))
+        history.record(req.conn, [before], "status")
     return month_payload(req.conn, y, m)
 
 
@@ -416,12 +435,15 @@ def patch_month(req, y, m):
     if not f:
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
+        before = history.snapshot(req.conn, (y, m))
         mid, _ = db.get_or_create_month(req.conn, y, m)
         if "before" in d:
             old = req.conn.execute("SELECT * FROM months WHERE id=?", (mid,)).fetchone()
             if d["before"] != {key: old[key] for key in f}:
                 raise ApiError(409, "Uppgiften har ändrats. Ladda om månaden.")
         req.conn.execute(f"UPDATE months SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), mid])
+        history.record(req.conn, [before], "month", label=", ".join(
+            {"gross": "Bruttolön", "living_budget": "Levnadsbudget", "note": "Anteckning"}[k] for k in f))
     return month_payload(req.conn, y, m)
 
 
@@ -470,6 +492,7 @@ def clear_month(req, y, m, *, remove):
                 raise ValueError("Ogiltig kopia")
         except (OSError, sqlite3.Error, ValueError) as exc:
             raise ApiError(500, "Kunde inte säkra en kopia. Månaden är oförändrad.") from exc
+        before = history.snapshot(req.conn, period)
         if remove:
             req.conn.execute("DELETE FROM reserve_checks WHERE year=? AND month=?", period)
             req.conn.execute("DELETE FROM months WHERE id=?", (mo["id"],))
@@ -478,6 +501,7 @@ def clear_month(req, y, m, *, remove):
                              (mo["id"],))
             req.conn.execute("DELETE FROM meta WHERE key=?", (f"month-status-{mo['id']}",))
         req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key(period),))
+        history.record(req.conn, [before], "remove" if remove else "reset")
         db.audit(req.conn, "month_delete" if remove else "month_reset", period)
     return {"ok": True, "backup": name}
 
@@ -762,6 +786,7 @@ def add_item(req):
         f["account_id"] = db.reserve_id(req.conn, "tax")
     _fix_debt_budget(f)
     with db.tx(req.conn):
+        before = history.snapshot(req.conn, (y, m))
         create_savings_for_item(req, f, y, m)
         item_details(req, f)
         set_item_period(req, f, y, m)
@@ -773,6 +798,8 @@ def add_item(req):
         cur = req.conn.execute(f"INSERT INTO items({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
                                list(f.values()))
         iid = cur.lastrowid
+        if not f.get("subscription_id") and "new_savings" not in d:
+            history.record(req.conn, [before], "add", label=f["label"])
     out = month_payload(req.conn, y, m)
     out["item_id"] = iid
     return out
@@ -824,6 +851,8 @@ def patch_item(req, iid):
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
         it = _checked_item(req, iid)
+        before = [history.snapshot(req.conn, (it["year"], it["month"]))]
+        options = {}
         create_savings_for_item(req, f, it["year"], it["month"], it)
         if "due_date" in f and f["due_date"] != it["due_date"]:
             f["anchor_day"] = None
@@ -834,10 +863,18 @@ def patch_item(req, iid):
             plan, ids = forward_plan(req, it, f)
             if plan["revision"] != req.json()["forward_revision"]:
                 raise ApiError(409, "Underlaget har ändrats. Granska månaderna igen.")
+            before.extend(history.snapshot(req.conn, p["period"]) for p in plan["months"] if not p["reason"])
+            sid = it["subscription_id"]
+            options = dict(sid=sid, old_prices=history.prices(req.conn, sid),
+                           start=plan["price_from"], stop=plan["price_until"])
+            if "previous_budget" in req.json():
+                options["inline"] = it["id"], req.json()["previous_budget"]
             forward.apply(req.conn, it, plan, ids, f["budget"], f.get("budget_fx", it["budget_fx"]))
             if it["orig_currency"] == "SEK":
                 f["orig_amount"] = f["budget"]
         req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
+        if "cycle" not in req.json() and "new_savings" not in req.json():
+            history.record(req.conn, before, "forward" if options else "edit", label=it["label"], **options)
         return month_payload(req.conn, it["year"], it["month"])
 
 
@@ -845,7 +882,9 @@ def patch_item(req, iid):
 def delete_item(req, iid):
     with db.tx(req.conn):
         it = _checked_item(req, iid)
+        before = history.snapshot(req.conn, (it["year"], it["month"]))
         req.conn.execute("DELETE FROM items WHERE id=?", (it["id"],))
+        history.record(req.conn, [before], "delete", label=it["label"])
     return month_payload(req.conn, it["year"], it["month"])
 
 
@@ -1740,6 +1779,8 @@ def undo_import(req, bid):
     with db.tx(req.conn):
         try:
             xlsx_import.undo(req.conn, int(bid))
+        except xlsx_import.UndoConflict as e:
+            raise ApiError(409, str(e))
         except xlsx_import.ImportFailure as e:
             raise ApiError(400, str(e))
     return list_imports(req)

@@ -1,4 +1,13 @@
-# KronSynq 0.3.13-dev
+# KronSynq 0.3.14-dev
+
+## Ångra månadsändringar
+Månad och Inkomster visar ångring för den senaste stödda ändringen. Historiken sparas i samma transaktion i lokal databas, upp till tio steg per startmånad. Vanliga rader, månadsuppgifter, status, ändring framåt och båda typerna av rensning ingår. Direktinmatning och omedelbar ändring framåt slås ihop. Ångra rensning kräver lösenord och återställer även tidigare möjlighet att ångra kopiering. Andra månaders rader lämnas kvar. Nya konton och ändrad betalningsperiod hanteras separat. Ingen historik byggs bakåt för äldre ändringar.
+
+Hela ångringen avbryts om en berörd månad, en kontokoppling eller prisschemat har ändrats. En äldre ändring kan inte alltid ångras efter återanvändning av radnummer. En tidigare Excel-ersättning med kopplingar kan stoppas om underlaget saknas. Visar berörda månader och kräver ny granskning om en automatisk dragning hunnit börja räknas.
+
+Claude Code granskade riskerna med återanvända nummer, autogiro, prisperioder och direktredigering. 445 lokala prov godkända i fyra grupper (23, 16, 170 och 236). Kontrollerat båda rensningsvalen, återställd betalmarkering, ångring framåt över tolv månader och separat bruttolöneändring. Testat återställningsrutan i båda teman vid 320, 390, 768 och 1440 px. Isolerad start, 19 riktade prov och uppgradering från 0.3.13-dev i Docker godkända. Oförändrat databasschema.
+
+## Historik för 0.3.13-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 [GitHub Actions 51748410031](https://github.com/Jfb3rg/KronSynq/actions/runs/51748410031) godkände samtliga 431 prov för `f43b411f172100df186b606e161d52a8de3eb0a4`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:37aad08511b5bc439ad8a1126b86f5f4ea0707a1b091c0c469046379c0f93781`. Båda etiketterna, anonym hämtning och alla 30 programfiler kontrollerade. Sex nya serverprov även godkända i den publicerade avbilden med fiktiva uppgifter. Uppgraderat från 0.3.12-dev med kontrollerad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Inloggad redigering och rensning provades i isolerad miljö. Stabil version väntar på godkännande.

@@ -70,3 +70,6 @@ Prova periodbyte direkt på nya och importerade abonnemang från båda vyerna. S
 ## Kontroller från 0.3.13-dev
 Prova ändring framåt via både formulär och direktinmatning. Skydda senare betalningar, nollutfall, egna belopp, avstämningar, klara månader, dubbla serier och nästa schemalagda pris. Kontrollera att ny granskning krävs efter samtidig ändring.
 Prova båda rensningsvalen enbart i isolerad testdatabas. Kräv aktuellt underlag och lösenord. Ta och validera säkerhetskopian under skrivlåset. Avbryt vid fel. Kontrollera att bevarade budgetrader behåller datum, anteckningar och avstämningar, att autogiro fortfarande följer datumen och att angränsande månaders poster förblir orörda.
+
+## Kontroller från 0.3.14-dev
+Prova ångring med fiktiva uppgifter i båda månadsflikarna. Granska startmånad, direktinmatning med och utan mellanliggande ändring, senare prisperiod, ny debitering, passerat autogiro, dubbelt försök, separat återställning efter båda rensningsvalen och återanvända radnummer. Kontrollera status och ångring av kopiering efter återställning. Spara historiken i samma transaktion som ändringen. Stoppa hela ångringen vid konflikt. Historiken innehåller privata uppgifter och får bara finnas i den lokala databasen och dess säkerhetskopior.

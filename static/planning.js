@@ -5,6 +5,7 @@ const period = (p) => cap(periodName(p));
 const MONTH_STATUS = {new:"Ej påbörjad", started:"Påbörjad", done:"Klar"};
 
 function paintCalendar(d) {
+  paintUndo(d);
   const states = d.month_states;
   $$(".months button").forEach((button, index) => {
     const status = states[index];
@@ -86,7 +87,7 @@ function yearCopySummary(plan) {
 
 async function undoCopy(d) {
   const path="/api/month/"+d.year+"/"+d.month+"/";
-  const info="Oförändrade kopior tas bort. Ändrade och senare tillagda rader behålls. Avstämda månader är skyddade.";
+  const info="Oförändrade kopior tas bort. Ändrade och senare tillagda rader samt autogiron som dragits sedan kopieringen behålls. Avstämda månader är skyddade.";
   if (!d.year_copy) {
     if (await confirmDialog("Ångra senaste kopieringen",info,"Ångra"))
       renderMonth(await api("POST",path+"undo",{}));
