@@ -7,6 +7,8 @@
 <title>KronSynq</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/forms.css">
+<link rel="stylesheet" href="/overview.css">
 <script src="/core.js" defer></script>
 <script src="/currency.js" defer></script>
 <script src="/reserves.js" defer></script>
@@ -22,6 +24,7 @@
   <div class="top-inner">
     <div class="brand">Kron<span>Synq</span> <small class="version-label">Version <b id="version"></b></small></div>
     <div class="spacer"></div>
+    <span id="save-status" role="status" aria-live="polite"></span>
     <button class="btn ghost icon" id="theme-btn" type="button" aria-label="Byt tema" title="Ljust/mörkt läge">◐</button>
     <button class="btn ghost" id="logout-btn" type="button">Logga ut</button>
   </div>

@@ -1,4 +1,12 @@
-# KronSynq 0.3.14-dev
+# KronSynq 0.4.0-dev
+
+## Gränssnitt och betalningar
+
+Åtgärderna efter granskningen omfattar alla åtta flikar. Månadsval finns vid månadens namn. Behåll säkerhetskopiering och lösenordskontroll för rensning och återställning. För manuella utgifter gäller att utfall anger belopp och Betald bekräftar betalningen. Befintliga markeringar och belopp lämnas orörda. Databasschemat är fortsatt version 3.
+
+Regressionsprov finns i test_review040, test_ui040, test_overview040 och test_forms040. Granska även manuell användning i egen webbläsare. Fysisk telefon och bankkoppling ingår inte i provningen. Stabil version och sammanslagning med main väntar på ägarens godkännande.
+
+## Historik för 0.3.14-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 [GitHub Actions 51755229670](https://github.com/Jfb3rg/KronSynq/actions/runs/51755229670) godkände samtliga 445 prov för `30f87e2133c3441b2bee5729fe2c900b6c5f5a35`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:57a3eb0a87329f461b0836be9aa67d6ef2f0f4084fbff83b83518188708fdb6b`. Båda etiketterna, anonym hämtning och alla 31 programfiler kontrollerade. 19 riktade prov godkända i den publicerade avbilden. Uppgraderat från 0.3.13-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Rensning och ångring provades i isolerad miljö. Knappen Rensa månad kontrollerad i kompakt och detaljerad budgetvy. Stabil version väntar på godkännande.

@@ -271,8 +271,8 @@ pre.code { background: var(--surface-2); padding: 10px; border-radius: 8px; over
 .month-subs li .amt{font-weight:600}
 .month-subs li span:last-child{color:var(--accent);font-size:20px}
 .months [aria-current]{background:var(--accent);color:var(--accent-text)}
-.hero .tile:nth-child(2){background:var(--good-soft);border-color:var(--good)}
-.hero .tile:nth-child(2) .t-value{color:var(--good)}
+.hero .tile.surplus{background:var(--good-soft);border-color:var(--good)}
+.hero .tile.surplus .t-value{color:var(--good)}
 .hero .tile:has(.neg){background:var(--bad-soft);border-color:var(--bad)}
 .tile .t-label{padding-right:34px}
 .forecast th:first-child{position:sticky;left:0;background:var(--surface)}
@@ -521,3 +521,59 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
 .forward-preview .planline {flex-wrap:wrap;gap:4px}
 .forward-preview {overflow-wrap:anywhere}
 .forward-link {white-space:normal;text-align:left}
+
+/* Gemensamma åtgärder och återkoppling */
+.btn.primary.danger {background:#a41b2d;border-color:#a41b2d;color:white}
+.month-options {display:grid;gap:12px}
+.found-row {outline:3px solid var(--accent);outline-offset:-3px}
+#save-status {font-size:13px;font-weight:600}
+.flow th[scope=row] {text-align:left;color:var(--text);white-space:normal}
+.flow tr:nth-child(3),.flow tr:last-child {font-weight:700;background:var(--surface-2)}
+.flow .fxbtn {margin-left:6px}
+.flow .stage {display:none}
+.flow-detail>summary,.month-subs details>summary {display:list-item;list-style:inside disclosure-closed;cursor:pointer}
+.flow-detail[open]>summary,.month-subs details[open]>summary {list-style-type:disclosure-open}
+@media(max-width:600px) {
+  #save-status:not(:empty) {position:fixed;z-index:25;right:10px;bottom:10px;background:var(--surface);padding:4px 10px;
+    box-shadow:var(--shadow);border:1px solid var(--border);border-radius:8px;pointer-events:none}
+  .flow,.flow tbody,.flow tr,.flow th[scope=row] {display:block}
+  .flow thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .flow td {display:flex;justify-content:space-between;padding:3px 8px;white-space:normal;overflow-wrap:anywhere}
+  .flow .stage {display:block;font-weight:400;text-align:left;color:var(--text-2)}
+  .period-tools,.payment-tools {gap:4px}
+  .period-tools .btn,.period-tools .seg button {padding-inline:6px;font-size:13px}
+  .payment-tools #toggle-groups {grid-column:1;justify-self:start}
+  .payment-tools .layout-choice {grid-column:2;width:auto}
+  .payment-tools .layout-choice button {flex:auto}
+  .payment-tools .btn[aria-pressed] {grid-column:1/-1}
+  .compact .hero .tile {padding-block:5px}
+  .compact .reserve-card {padding-block:5px}
+  .compact #m-sum .hero .t-value {overflow-wrap:anywhere;min-width:0}
+  .compact #m-sum .hero .tile {grid-template-columns: minmax(0,1fr) minmax(0,auto)}
+}
+@media(max-width:365px) {
+  .compact #m-sum .hero .tile {grid-template-columns:1fr}
+  .payment-tools #toggle-groups {padding-inline:3px}
+}
+
+.monthpick h1 {margin:0}
+.btn.copy-next {display:inline-block}
+@media(max-width:600px) {
+  .period-tools .copy-from {display:none}
+  .period-tools .spacer {display:none}
+  #main.compact .overview-grid {margin:0}
+  .compact .reserves {margin:0 0 6px}
+  .compact .reserve-card {padding:0 8px}
+  .compact .reserve-card:not([open]) summary .balance-optional {display:none}
+  .compact .reserve-card summary {gap:3px;font-size:13px}
+  .compact #m-sum summary {min-height:37px}
+  .compact .bill-group {padding-top:2px}
+  .compact .bill-group .group-add {top:4px}
+  .compact .payment-tools {margin-bottom:4px}
+  .compact #m-sum .hero .tile {padding-block:4px}
+  .compact .hero .amount-link {padding:0}
+}
+@media(min-width:366px) and (max-width:600px) {
+  .top-inner .brand .version-label {display:inline-block;font-size:12px}
+  nav.tabs a {min-height:36px;padding:7px 4px}
+}

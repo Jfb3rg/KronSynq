@@ -67,7 +67,7 @@ def preview(conn, source, before, amount, fx):
             reason = "Klar månad"
         elif period in checked:
             reason = "Avstämd månad"
-        elif calc.booked(row, row, today):
+        elif row["actual"] is not None or calc.booked(row, row, today):
             reason = "Betald eller har utfall"
         elif row["budget"] != before or row["budget_fx"] != source["budget_fx"]:
             reason = "Eget belopp eller egen kurs"

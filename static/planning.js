@@ -277,7 +277,7 @@ function forecastCard(d) {
   const cols=[["actual","Utfall netto"],["remaining","Återstår netto"],["cash","Prognos netto"],["income","Inkomster"],["bills","Räkningar"],["savings","Planerat sparande"],["extra","Extra utrymme"]];
   const values=rows=>cols.map(([key])=>h("td",{class:"r"},amtSpan(rows.reduce((a,r)=>a+r[key],0))));
   return h("section",{class:"card"},h("h2",null,"Årsprognos · "+d.year),
-    h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
+    h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Markera manuella utgifter som betalda när pengarna har dragits. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
     h("p",{class:"muted small"},"* Befintlig månad följer registrerade rader. Synka abonnemang vid behov. Saknad månad bygger på senaste tidigare budgetens återkommande poster och schemalagda abonnemang. Före första budgeten ingår bara schemalagda abonnemang. Inga poster sparas."),
     h("div",{class:"tablewrap"},h("table",{class:"forecast"},
       h("thead",null,h("tr",null,h("th",null,"Månad"),cols.map(c=>h("th",{class:"r"},c[1])))),

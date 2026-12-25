@@ -1,0 +1,53 @@
+/* Kalkyler, import och inställningar. Laddas efter styles.css. */
+
+.field-error { display:block; color:var(--bad); font-size:13px; margin-top:4px; }
+[aria-invalid="true"] { border-color:var(--bad); }
+
+/* Kalkylrader: ett kort per rad med synliga fältnamn i alla bredder. */
+.calc-editor > .field { margin-bottom:12px; }
+.calc-rows, .calc-rows tbody { display:block; }
+.calc-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 10px; padding:12px; margin-bottom:10px;
+  border:1px solid var(--border); border-radius:var(--radius); background:var(--surface-2); }
+.calc-row td { display:block; border:0; padding:0; min-width:0; }
+.calc-row input { width:100%; }
+.calc-row .calc-name { grid-column:1/4; }
+.calc-row .calc-remove { grid-column:4; grid-row:1; align-self:end; text-align:right; }
+.calc-result { margin:12px 0 0; }
+.calc-result ul { margin-top:0; padding-left:20px; overflow-wrap:anywhere; }
+
+/* Import: beslut överst, detaljer i utfällningar. */
+#imp-result > .card { scroll-margin-top:110px; }
+#imp-questions .card { scroll-margin-top:110px; }
+#imp-questions > h2 { margin:4px 0 10px; }
+#imp-result summary h2, #set-advanced summary h2 { display:inline; }
+/* Utfällningar har alltid en synlig markör. */
+:is(#imp-form,#imp-result,#set-advanced) summary, .backup-list ~ details > summary { display:list-item; list-style:inside disclosure-closed; min-height:0; padding:10px 0; }
+:is(#imp-form,#imp-result,#set-advanced) details[open] > summary, #set-advanced[open] > summary, .backup-list ~ details[open] > summary { list-style-type:disclosure-open; }
+#imp-result summary { overflow-wrap:anywhere; }
+.imp-expected { font-size:17px; margin:8px 0 4px; }
+.imp-expected strong { font-size:22px; }
+.imp-left { margin:0 0 8px; color:var(--text-2); }
+.imp-left.open { color:var(--bad); font-weight:600; }
+.imp-decisions { list-style:none; margin:0 0 8px; padding:0; }
+.imp-decisions li { display:flex; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--border); padding:4px 0; }
+.imp-decisions .amount-link { text-align:left; padding-inline:0; min-width:0; overflow-wrap:anywhere; }
+.imp-count table { max-width:620px; }
+.imp-actions { justify-content:flex-end; }
+#imp-foot { margin-right:auto; }
+#imp-notes h3 { margin-top:10px; }
+
+/* Inställningar */
+.set-status { margin:4px 0 12px; color:var(--text-2); }
+.set-status.pos { color:var(--good); }
+.set-status.neg { color:var(--bad); }
+#set-daily .check { margin-top:12px; }
+#set-advanced h3 { margin-top:16px; }
+.adv-save { align-items:center; margin-top:12px; }
+
+@media(max-width:600px) {
+  .calc-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .calc-row .calc-name { grid-column:1/-1; }
+  .calc-row .calc-remove { grid-column:1/-1; grid-row:auto; }
+  .calc-row .btn { min-height:44px; }
+  .imp-decisions .amount-link { min-height:44px; }
+}

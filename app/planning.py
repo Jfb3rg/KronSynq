@@ -6,11 +6,11 @@ import json
 from . import calc, db, money, subs
 
 
-def charges(conn, dst, existing):
+def charges(conn, dst, existing, *, only_id=None):
     start, end = subs.month_bounds(*dst)
     linked = {i["subscription_id"] for i in existing}
     for s in db.rows(conn.execute("SELECT * FROM subscriptions ORDER BY id")):
-        if s["id"] in linked:
+        if s["id"] in linked or (only_id is not None and s["id"] != only_id):
             continue
         prices = db.rows(
             conn.execute("SELECT * FROM sub_prices WHERE sub_id=?", (s["id"],))

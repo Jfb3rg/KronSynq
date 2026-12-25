@@ -152,7 +152,10 @@ def payment_state(item, debit):
 
 
 def booked(item, period, today=None):
-    return bool(item["paid"] or item["actual"] is not None or debit_status(item, period, today) == "automatic")
+    """För en manuell utbetalning anger utfall beloppet och bocken betalningen."""
+    if item["kind"] in OUTFLOW_KINDS and not is_credit_purchase(item):
+        return bool(item["paid"] or debit_status(item, period, today) in ("automatic", "recorded"))
+    return bool(item["paid"] or item["actual"] is not None)
 
 
 def summarize(month, items, accounts, weeks=4, *, projection=False):
@@ -305,6 +308,8 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
         "budget_bills": budget_bills,
         "actual_bills": sum(i["actual"] for i in actual_items), "actual_count": len(actual_items),
         "real": real, "cashflow": cashflow, "formulas": fx,
+        "cashflow_remaining": {k: cashflow[k] - real[k] for k in
+                               ("in", "out", "net", "payroll_net", "transfers", "direct")},
     }
 
 
@@ -719,12 +724,19 @@ def drill(conn, year, metric, month=None):
 
 # ---------- Kalkyler (egna parametrar, inga förinställda regler) ----------
 
+PARAM_NAMES = {
+    "monthly": "månadsbelopp", "deduction_per_day": "avdrag per dag",
+    "other_deduction": "övriga avdrag", "days": "antal dagar", "amount": "belopp",
+    "qty": "antal", "per_months": "antal månader", "share_pct": "andel i procent",
+}
+
+
 def _amt(params, key):
     v = params.get(key)
     try:
         return money.to_ore(v) or 0
     except money.AmountError:
-        raise ValueError(f"Ogiltigt belopp för {key}")
+        raise ValueError(f"Ogiltigt belopp för {PARAM_NAMES[key]}.")
 
 
 def _num(params, key, default=0):
@@ -734,9 +746,9 @@ def _num(params, key, default=0):
     try:
         value = float(str(v).replace(",", ".").replace(" ", ""))
     except ValueError:
-        raise ValueError(f"Ogiltigt tal för {key}")
+        raise ValueError(f"Ogiltigt tal för {PARAM_NAMES[key]}.")
     if not math.isfinite(value):
-        raise ValueError(f"Ogiltigt tal för {key}")
+        raise ValueError(f"Ogiltigt tal för {PARAM_NAMES[key]}.")
     return value
 
 

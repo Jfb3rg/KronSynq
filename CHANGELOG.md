@@ -1,4 +1,15 @@
 # Ändringslogg
+## 0.4.0-dev
+- Manuella utbetalningar kräver Betald även med angivet utfall. Kassaflödet visar hittills, återstående belopp och hela månaden.
+- Samla Rensa månad och Komplettera under Månadsval. Ångra även ändringar via snabbfälten för transport och skattereserv.
+- Visa obetalda poster via kvarvarande belopp. Flytta frivillig saldouppföljning in i reserven. Visa underskott tydligt i båda teman.
+- Markera rätt rad från år, lön och abonnemang. Håll årssumman synlig och undvik att jämföra ett år med sig självt.
+- Lägg in en aktuell debitering från ett nytt schema direkt i månaden. Visa uppehåll i historiken.
+- Skilj insättningar från saldon och fondvärden. Välj sparkonto direkt och återaktivera arkiverade lån.
+- Ge direktredigering en synlig kvittens. Skydda osparade ändringar och bekräfta arkivering av lån och borttagning av kalkyler.
+- Anpassa kalkyler till mobil och visa svenska fältnamn i felmeddelanden. Visa förväntat antal importerade poster inklusive avsättningar.
+- Samla vanliga inställningar som sparas direkt och håll avancerade val med egen sparknapp separat.
+
 ## 0.3.14-dev
 - Ångra upp till tio ändringar per startmånad. Vanliga månadsrader, månadsuppgifter, status och ändringar framåt kan återställas efter granskning.
 - Återställ en rensad månad med lösenord även när den är tom. Bevara övriga månaders poster.

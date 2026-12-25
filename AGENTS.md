@@ -73,3 +73,8 @@ Prova båda rensningsvalen enbart i isolerad testdatabas. Kräv aktuellt underla
 
 ## Kontroller från 0.3.14-dev
 Prova ångring med fiktiva uppgifter i båda månadsflikarna. Granska startmånad, direktinmatning med och utan mellanliggande ändring, senare prisperiod, ny debitering, passerat autogiro, dubbelt försök, separat återställning efter båda rensningsvalen och återanvända radnummer. Kontrollera status och ångring av kopiering efter återställning. Spara historiken i samma transaktion som ändringen. Stoppa hela ångringen vid konflikt. Historiken innehåller privata uppgifter och får bara finnas i den lokala databasen och dess säkerhetskopior.
+
+## Kontroller från 0.4.0-dev
+För en manuell utbetalning bestämmer Utfall beloppet och Betald när den räknas som betald. Testa både avbockning och borttagen bock mot kassaflöde, abonnemang, sparande, reserver och skuld. Skydda utfall, även noll, vid ändringar framåt. Behåll särreglerna för autogiro, kreditköp, interna avsättningar och inkomster.
+
+Prova Månadsval från Budget, Kassaflöde och Inkomster, ångring av snabbfält, varning för osparade dialoger och länkar till rätt post efter filterbyte. Kontrollera första betalningsrutan i kompakt mobilvy, negativa belopp i båda teman och att Året är synligt. Prova schemaläggning med och utan direkt debitering, dubblettskydd och återaktivering av arkiverade lån utan månadsrader. Jämför förhandsgranskade och sparade poster för alla importval inklusive avsättningar. Använd enbart fiktiva testfiler.

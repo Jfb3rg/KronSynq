@@ -18,7 +18,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, calc, db, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.14-dev"
+VERSION = "0.4.0-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -630,6 +630,7 @@ def set_salary(req, y, m):
             raise ApiError(409, "Lönen har ändrats. Ladda om månaden.")
         if not mo or len(rows) > 1 or any(row.get(k) != data.get(k) for k in ("id", "budget", "actual")):
             raise ApiError(409, "Löneunderlaget har ändrats. Kontrollera fliken Inkomster.")
+        before = history.snapshot(req.conn, (y, m))
         if not row:
             req.conn.execute("INSERT INTO items(month_id,kind,label,budget,recurring,series_key) "
                              "VALUES(?,'net_salary','Lön',?,1,?)", (mo["id"], value, db.new_series()))
@@ -637,6 +638,7 @@ def set_salary(req, y, m):
             req.conn.execute("UPDATE items SET actual=?,actual_fx=NULL WHERE id=?", (value, row["id"]))
         else:
             req.conn.execute("UPDATE items SET budget=?,budget_fx=NULL WHERE id=?", (value, row["id"]))
+        history.record(req.conn, [before], "edit" if row else "add", label=row["label"] if row else "Lön")
     return month_payload(req.conn, y, m)
 
 
@@ -659,11 +661,13 @@ def set_allocation(req,y,m):
             raise ApiError(409, "Avsättningen har ändrats. Ladda om månaden.")
         if row.get("id")!=d.get("item_id") or row.get("budget")!=d.get("before") or row.get("actual")!=d.get("actual"):
             raise ApiError(409,"Raden har ändrats. Ladda om månaden.")
+        before = history.snapshot(req.conn, (y, m))
         if row:
             req.conn.execute("UPDATE items SET budget=?,budget_fx=NULL WHERE id=?",(value,row["id"]))
         else:
             req.conn.execute("INSERT INTO items(month_id,kind,label,budget,account_id,series_key) "
                              "VALUES(?,'reserve_alloc',?,?,?,?)",(mo["id"],acc["name"],value,aid,db.new_series()))
+        history.record(req.conn, [before], "edit" if row else "add", label=row["label"] if row else acc["name"])
     return month_payload(req.conn,y,m)
 
 
@@ -1011,8 +1015,11 @@ def accounts(req):
                     "actual_as_of": led["actual_as_of"], "year_opening": rows[0]["actual_opening"],
                     "movement": sum(r["actual_net"] for r in rows), "ledger": rows})
     debts = []
+    archived_debts = []
     for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
         if not calc.visible_in_year(req.conn, d, year, debt=True):
+            if calc.archived_in_year(req.conn, d, year, debt=True) and not calc.starts_after(d, year):
+                archived_debts.append({"id": d["id"], "name": d["name"]})
             continue
         led = calc.debt_ledger(req.conn, d["id"], until)
         previous = calc.debt_ledger(req.conn, d["id"], (year - 1, 12))
@@ -1030,7 +1037,7 @@ def accounts(req):
                             investment=is_investment(row, out, labels),
                             budget=row["budget"], actual=row["actual"], debit_status=calc.debit_status(row, row),
                             booked=calc.eff(row) if calc.booked(row, row) else None))
-    return {"accounts": out, "debts": debts, "year": year, "savings": savings}
+    return {"accounts": out, "debts": debts, "archived_debts": archived_debts, "year": year, "savings": savings}
 
 
 def validate_investment(fields, previous=None):
@@ -1373,7 +1380,26 @@ def add_sub(req):
                                list(f.values())).lastrowid
         req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?)",
                          (sid, f["start_date"], amount, cur))
-    return list_subs(req)
+        included = 0
+        period = d.get("include_period")
+        if period is not None:
+            if not isinstance(period, dict):
+                raise ApiError(400, "Ogiltig månad.")
+            dst = v_ym(period.get("year"), period.get("month"))
+            mo, items = calc.load_month(req.conn, *dst)
+            if not mo:
+                raise ApiError(409, "Skapa månaden först eller spara enbart schemat.")
+            try:
+                charges = list(planning.charges(req.conn, dst, items, only_id=sid))
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from exc
+            for row in charges:
+                if planning.contract_match(row, items) or any(
+                        planning.signature(row) == planning.signature(i) for i in items):
+                    continue
+                planning.insert(req.conn, mo["id"], row)
+                included += 1
+    return dict(list_subs(req), included_count=included)
 
 
 @route("PATCH", r"/api/subscriptions/(\d+)")

@@ -1074,7 +1074,11 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         ex = {r["month"]: r["n"] for r in conn.execute(
             "SELECT mo.month, COUNT(i.id) n FROM months mo LEFT JOIN items i ON i.month_id=mo.id "
             "WHERE mo.year=? GROUP BY mo.id", (year,))}
-        preview["existing_months"] = [{"month": k, "items": v} for k, v in sorted(ex.items())]
+        # En tom månad har ingen historik att skydda och fylls även med valet Hoppa över.
+        blank = {r["month"] for r in conn.execute(
+            "SELECT month FROM months mo WHERE year=? AND COALESCE(gross,0)=0 AND COALESCE(living_budget,0)=0 "
+            "AND COALESCE(note,'')='' AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=mo.id)", (year,))}
+        preview["existing_months"] = [{"month": k, "items": v, "blank": k in blank} for k, v in sorted(ex.items())]
     preview["_sheets"] = sheets
     _set_link_keys(preview)
     preview["merge_plan"], preview["_links"] = [], None
@@ -1090,6 +1094,10 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         "months": sum(not m["empty"] for m in months), "items": sum(len(m["items"]) for m in months if not m["empty"]),
         "flags": len(flags), "unmapped": len(unmapped), "supplementary": len(supplementary),
     }
+    held = {x["month"] for x in preview["existing_months"] if not x["blank"]}
+    planned = [m["proposal"]["planned"] for m in months if m["month"] not in held]
+    preview["counts"]["allocations"] = sum(x["allocations"] for x in planned)
+    preview["counts"]["expected"] = sum(x["total"] for x in planned)  # befintliga månader hoppas över som förval
     return preview
 
 
@@ -1121,6 +1129,52 @@ def _resolve_items(month, decisions):
         if kind != "reserve_payment" and it.get("payment_class"):
             it = {**it, "payment_class": None}
         out.append((kind, it))
+    return out
+
+
+def _planned(preview, m, decisions):
+    """Vad commit() skulle skriva för månaden med aktuella val. Läser bara.
+
+    rows är raderna på bladet, removed de som valts bort, allocations avsättningarna i C22 och C23 och outside valda
+    belopp utanför summorna. total gäller en ny eller ersatt månad och merge en sammanfogad. open och open_merge är
+    frågor som skulle stoppa importen.
+    """
+    out = {"rows": 0, "removed": 0, "allocations": 0, "outside": 0, "debts": 0, "total": 0, "merge": 0,
+           "open": [], "open_merge": []}
+    if m["empty"] and decisions.get(f"empty_month:{m['sheet']}:A1") != "import":
+        return out
+    resolved = _resolve_items(m, decisions)
+    outside = [f["ref"] for f in preview["flags"] if f["type"] == "outside_sum" and f["sheet"] == m["sheet"]
+               and decisions.get(f["id"], f["default"]) in ("bill", "other_income")]
+    refs = [it["ref"] for _, it in resolved] + [x["ref"] for x in m["field_links"].values()] + outside
+    status = {r["ref"]: r["status"] for p in preview["merge_plan"] if p["month"] == m["month"] for r in p["rows"]}
+
+    def answer(cref):
+        return decisions.get(f"merge_conflict:{m['sheet']}:{cref}")
+
+    def adds(cref):
+        return status.get(cref, "new") == "new" or (status[cref] == "conflict" and answer(cref) == "add")
+
+    def open_choices(merge):
+        links = preview["_links"] or {}
+        rows = [*m["debts"], *(it for kind, it in resolved if kind == it["kind"] and (not merge or adds(it["ref"]))),
+                *(x for x in m["field_links"].values() if not merge or adds(x["ref"]))]
+        found = [links[x["link"]]["flag"]["id"] for x in rows
+                 if x.get("link") in links and (q := links[x["link"]]["flag"])
+                 and decisions.get(q["id"], q["default"]) == STOP]
+        kept = {r for r, st in status.items() if merge and (st == "same" or (st == "conflict" and answer(r) == "skip"))}
+        found += [f["id"] for f in preview["flags"] if f["sheet"] == m["sheet"]
+                  and f["type"] not in ("merge_conflict", *LINK_FLAGS) and decisions.get(f["id"], f["default"]) == STOP
+                  and not (f["type"] == "review" and f["ref"] in kept)]
+        if merge:
+            active = {*refs, *(m["field_refs"][k] for k in ALLOC_LABEL if k in m["given"])}
+            found += [f"merge_conflict:{m['sheet']}:{r}" for r, st in status.items()
+                      if st == "conflict" and r in active and answer(r) not in ("add", "skip")]
+        return list(dict.fromkeys(found))
+
+    out.update(rows=len(m["items"]), removed=len(m["items"]) - len(resolved), allocations=len(m["field_links"]),
+               outside=len(outside), debts=len(m["debts"]), total=len(refs), merge=sum(adds(r) for r in refs),
+               open=open_choices(False), open_merge=open_choices(True))
     return out
 
 
@@ -1164,6 +1218,7 @@ def _attach_comparison(preview, decisions):
             comp.append({**c, "proposal": prop, "diff": diff, "note": note})
         m["comparison"] = comp
         m["proposal"] = {k: s[k] for k in ("income_total", "bills_total", "left", "disposable", "extra")}
+        m["proposal"]["planned"] = _planned(preview, m, decisions)
 
 
 def public_preview(p):

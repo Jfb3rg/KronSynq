@@ -40,6 +40,7 @@ class Amounts(TempDataMixin, unittest.TestCase):
             "Skatt",
             kr(50),
             actual=kr(48),
+            paid=1,
             account_id=self.tax,
         )
         add(
@@ -97,6 +98,7 @@ class Amounts(TempDataMixin, unittest.TestCase):
             kr(600),
             account_id=save,
             actual=kr(300),
+            paid=1,
         )
         add(
             c,
@@ -175,6 +177,7 @@ class Amounts(TempDataMixin, unittest.TestCase):
             amort=kr(800),
             interest=kr(200),
             actual=kr(600),
+            paid=1,
         )
         self.assertEqual(
             calc.debt_ledger(c, loan, (2025, 1))["actual_balance"], kr(20000)

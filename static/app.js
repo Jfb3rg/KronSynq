@@ -27,7 +27,7 @@ async function boot() {
   $("#theme-btn").addEventListener("click", () => {
     const order = ["system", "light", "dark"];
     const next = order[(order.indexOf(currentTheme()) + 1) % 3];
-    writePreference("kronsynq-theme", next); applyTheme(next);
+    writePreference("kronsynq-theme", next); applyTheme(next); window.dispatchEvent(new Event("themechange"));
     toast({ system: "Tema: följer systemet", light: "Tema: ljust", dark: "Tema: mörkt" }[next]);
   });
   $("#logout-btn").addEventListener("click", async () => { await api("POST", "/api/logout", {}).catch(() => {}); S.csrf = null; showAuth(); });
@@ -63,7 +63,7 @@ async function showAuth(needsSetup) {
   h("button", { class: "btn primary", type: "submit" }, needsSetup ? "Skapa konto och logga in" : "Logga in"));
   main.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" },
     h("h1", null, needsSetup ? "Välkommen till KronSynq" : "Logga in"),
-    needsSetup ? h("p", { class: "muted" }, "Första start: skapa ditt lokala konto. Det finns inget standardlösenord. Lösenordet lagras som scrypt-hash.") : null,
+    needsSetup ? h("p", { class: "muted" }, "Första start: skapa ditt lokala konto. Det finns inget standardlösenord.") : null,
     form, h("p", {class:"version-label"}, "KronSynq · Version " + $("#version").textContent))));
   user.focus();
 }
@@ -86,6 +86,9 @@ async function route() {
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   const v = parts[0] || "manad";
   $$("#tabs a").forEach((a) => { if (a.dataset.v === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  if (v !== ST.view || (parts[1] && (+parts[1] !== ST.year || +parts[2] !== ST.month))) ST.filter = 0;
+  if (v !== ST.view) ST.mode = "budget";
+  ST.view = v;
   const fn = VIEWS[v] || VIEWS.manad;
   const tok = ++ROUTE_TOK;
   try { await fn(parts.slice(1), tok); } catch (e) { if (e.status !== 401) { console.error(e); $("#main").replaceChildren(h("div", { class: "warn" }, "Kunde inte visa sidan: " + e.message)); } }
@@ -115,7 +118,55 @@ VIEWS.inkomster = VIEWS.manad = async (args, tok) => {
   renderMonth(d);
 };
 
-function gotoMonth(y, m) { location.hash = `#/manad/${y}/${m}`; }
+function gotoMonth(y,m) { openBudgetRow(y,m); }
+
+let rowTarget;
+function openBudgetRow(year,month,target={}) {
+  const view = target.kind==="gross" || INCOME_KINDS.includes(target.kind) ? "inkomster" : "manad";
+  ST.filter=0;
+  ST.mode="budget";
+  const hash="#/"+view+"/"+year+"/"+month;
+  rowTarget={...target,hash};
+  if (location.hash===hash) route();
+  else location.hash=hash;
+}
+
+function revealTarget(d) {
+  const target=rowTarget;
+  rowTarget=null;
+  if (!target || target.hash!==location.hash) return;
+  const normalize=name=>name?.trim().toLocaleLowerCase("sv").replace(/\s+/g," ");
+  const row=d.items.find(i=>i.id===target.id) ||
+    (target.section==="subs" && d.items.find(i=>(i.kind==="card_sub" || i.subscription_id) &&
+      normalize(i.label)===normalize(target.label) && (i.paid || i.actual!=null || i.budget || i.subscription_id))) ||
+    d.items.find(i=>i.label===target.label && (!target.kind || i.kind===target.kind));
+  const shortcut=target.kind==="gross" ? "gross" : target.label==="Levnadsbudget" ? "living_budget" :
+    row?.kind==="reserve_alloc" && d.accounts.some(a=>a.id===row.account_id && a.simple_transport) ? "transport" : null;
+  const nodes=shortcut ? $$('[data-fk="'+shortcut+'"]') : row ? $$('#m-body [data-id="'+row.id+'"]') :
+    target.section ? $$('#m-body details[data-section="'+CSS.escape(target.section)+'"] summary') : [];
+  for (const node of nodes) {
+    for (let parent=node.closest("details");parent;parent=parent.parentElement?.closest("details")) parent.open=true;
+  }
+  const visible=nodes.find(el=>el.getClientRects().length);
+  if (!visible) return;
+  syncGroupButton();
+  visible.classList.add("found-row");
+  const focus=target.column ? $('[data-col="'+CSS.escape(target.column)+'"]',visible) || $(".open",visible) : null;
+  if (!visible.matches("input,summary")) visible.tabIndex=-1;
+  (focus || visible).focus({preventScroll:true});
+  visible.scrollIntoView({block:"center"});
+  setTimeout(()=>visible.classList.remove("found-row"),4000);
+}
+
+function monthOptions(d) {
+  const actions=h("div",{class:"month-options"});
+  const menu=dialog("Månadsval · "+periodName([d.year,d.month]), actions);
+  function add(label,action) {
+    actions.append(h("button",{class:"btn",onclick:()=>{menu.close(); action();}},label));
+  }
+  if (d.available.length>1) add("Komplettera",()=>createMonth(d.year,d.month,d.prev));
+  add("Rensa månad",()=>clearMonth(d));
+}
 
 function currentPeriod(d) {
   return ["inkomster", "manad"].includes(location.hash.split("/")[1]) && d.year === ST.year && d.month === ST.month;
@@ -134,6 +185,8 @@ function renderMonth(d) {
   if (!currentPeriod(d)) return;
   const incomes = incomeView();
   $("#main").classList.remove("compact");
+  const expandedAccounts=ST.data?.year===d.year && ST.data.month===d.month ?
+    $$(".reserve-card[open]").map(el=>el.dataset.account) : [];
   ST.data = d;
   const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
   const main = $("#main");
@@ -143,15 +196,19 @@ function renderMonth(d) {
       h("button", { class: "btn icon", "aria-label": "Föregående månad", disabled: d.prev.year < 1900, onclick: () => gotoPeriod(d.prev.year, d.prev.month) }, "◀"),
       h("h1", { class: "label", style: null }, title),
       h("button", { class: "btn icon", "aria-label": "Nästa månad", disabled: d.next.year > 2200, onclick: () => gotoPeriod(d.next.year, d.next.month) }, "▶")),
-    h("button", { class: "btn", onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
+    d.exists ? h("button",{class:"btn month-options-button",onclick:()=>monthOptions(ST.data)},"Månadsval") : null,
+    h("button", { class: "btn today", onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
     h("div", { class: "spacer" }),
     d.exists && !incomes ? h("div", { class: "seg", role: "group", "aria-label": "Visa" },
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
       h("button", { "aria-pressed": String(ST.mode === "cash"), onclick: () => { ST.mode = "cash"; renderMonth(ST.data); } }, "Kassaflöde")) : null,
-    !incomes && d.exists && d.available.length>1 ? h("button",{class:"btn",onclick:()=>createMonth(d.year,d.month,d.prev)},"Komplettera") : null,
     h("button",{id:"undo-change",class:"btn",hidden:true}),
     d.can_undo ? h("button",{class:"btn",onclick:()=>undoCopy(d).catch(()=>{})},"Ångra kopiering") : null,
-    d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)}${d.year<2200?" eller hela "+(d.year+1):""} →`) : null,
+    d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next",
+      "aria-label":"Kopiera "+(incomes?"hela månaden ":"")+"till "+monthName(d.next.month)+(d.year<2200?" eller hela "+(d.year+1):""),
+      onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) },
+      "Kopiera", h("span",{class:"copy-from"},incomes?" hela månaden":"")," till "+monthName(d.next.month),
+      h("span",{class:"copy-from"},d.year<2200?" eller hela "+(d.year+1):"")," →") : null,
     !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
@@ -168,11 +225,18 @@ function renderMonth(d) {
   const parts = [calendarBar(d),tb, h("div", { id: "m-sum" }), h("div", { id: "m-body" })];
   main.replaceChildren(...parts);
   renderSummary(d);
+  for (const card of $$(".reserve-card")) if (expandedAccounts.includes(card.dataset.account)) card.open=true;
   const body = $("#m-body");
   if (incomes) body.replaceChildren(...incomeSections(d));
   else if (ST.mode === "cash") body.replaceChildren(renderCashflow(d));
-  else body.replaceChildren(...SECTIONS.map((sec) => renderSection(d, sec)).filter(Boolean), renderMonthNote(d),
-    h("div",{class:"row"},h("button",{class:"btn ghost danger",onclick:()=>clearMonth(d)},"Rensa månad")));
+  else {
+    const groups=SECTIONS.map(sec=>renderSection(d,sec)).filter(Boolean);
+    if (!groups.length && ST.filter) groups.push(h("p",{class:"info",role:"status"},
+      ["","Inga obetalda poster.","Inga betalda poster.","Inga kommande autogiron."][ST.filter]," ",
+      h("button",{class:"btn",onclick:()=>{ST.filter=0;renderMonth(ST.data);}},"Visa alla poster")));
+    body.replaceChildren(...groups,renderMonthNote(d));
+  }
+  revealTarget(d);
   syncGroupButton();
   if (focusKey) { const el = $(`[data-fk="${CSS.escape(focusKey)}"]`); if (el) el.focus(); }
 }
@@ -201,15 +265,30 @@ function updateSummary(d) {
     $("#m-sum").replaceChildren(incomeSummary(d));
     return;
   }
+  if (ST.mode==="cash") {
+    $("#m-sum").replaceChildren(...sm.warnings.filter(w=>!w.acked && w.type!=="reserve_unknown").map(w=>renderWarning(d,w)));
+    return;
+  }
   const hero = h("div", { class: "hero" },
     tile("Kvar att betala själv", sm.remaining,
       sm.auto_pending ? "Dras automatiskt senare · "+fmt(sm.auto_pending) :
         sm.unpaid_count ? sm.unpaid_count+(sm.unpaid_count===1?" obetald post":" obetalda poster") : "Inget kvar att bocka av",
       f.remaining),
-    tile("Kvar att leva för", sm.disposable, `Disponibelt efter reserver · ${fmt(sm.disposable_per_week)}/vecka (${sm.weeks} v)`, f.disposable),
+    tile(sm.disposable<0?"Kvar att leva för · Underskott":"Kvar att leva för", sm.disposable, `Disponibelt efter reserver · ${fmt(sm.disposable_per_week)}/vecka (${sm.weeks} v)`, f.disposable),
     tile("Kan sparas extra", sm.extra, `Efter levnadsbudget ${fmt(sm.living_budget)} (${fmt(sm.per_week)}/vecka)`, f.extra));
+  if (sm.disposable>=0) hero.children[1].classList.add("surplus");
+  if (sm.unpaid_count) {
+    $(".t-value",hero).replaceWith(h("button",{class:"t-value amount-link",type:"button",
+      "aria-label":"Visa kvar att betala själv, "+fmt(sm.remaining), onclick:()=>{
+        ST.filter=1;
+        renderMonth(ST.data);
+        const first=$(".payment-tools [aria-pressed=true]");
+        first?.focus({preventScroll:true});
+        first?.scrollIntoView({block:"center"});
+      }},fmt(sm.remaining)));
+  }
   if (sm.auto_pending) hero.classList.add("has-upcoming");
-  const warns = sm.warnings.filter((w) => !w.acked).map((w) => renderWarning(d, w));
+  const warns = sm.warnings.filter(w=>!w.acked && (w.type!=="reserve_unknown" || !d.accounts.some(a=>a.id===w.account_id && a.overview))).map((w) => renderWarning(d, w));
   const cell = (k, v, fx, extra) => h("div", null, h("div", { class: "k" }, k, fx ? fxBtn(fx, "ƒ") : null), extra || h("div", { class: "v" }, amtSpan(v)));
   const compact = ST.mode==="budget" && compactMode();
   const grid = h("div", { class: "sumgrid", "aria-label": "Månadens summor" },
@@ -281,6 +360,10 @@ function openingDialog(acc, d) {
 }
 
 // Betalsättet är samma fält i månaden och i abonnemangets schema.
+function methodsFor(kind,current) {
+  return Object.entries(METHOD_LABEL).filter(([method])=>!INCOME_KINDS.includes(kind) ||
+    ["","manuell","swish","övrigt",current].includes(method));
+}
 function paymentField(f) {
   const fieldNode=field("Betalningssätt",f.method);
   const draw=()=>{
@@ -297,7 +380,7 @@ function paymentField(f) {
           ["kort","e-faktura","swish","övrigt"].map(value=>option([value,METHOD_LABEL[value]])),
           option(["","Ej valt · manuellt"])));
     } else {
-      f.method.replaceChildren(...Object.entries(METHOD_LABEL).map(option));
+      f.method.replaceChildren(...methodsFor(f.kind.value,method).map(option));
     }
     f.method.value=method;
   };
@@ -451,7 +534,7 @@ function itemRow(d, it, sec) {
   const due = isIncome ? h("input", { type: "number", min: 1, max: 31, value: it.pay_day ?? "", "aria-label": "Utbetalningsdag", "data-col": "due", "data-fk": fk("due"), placeholder: "dag" })
     : h("input", { type: "date", value: it.due_date || "", "aria-label": "Förfallodatum", "data-col": "due", "data-fk": fk("due") });
   if (!isIncome) due.classList.toggle("dated",!!it.due_date);
-  const method = select(Object.entries(METHOD_LABEL), it.method || "", { "aria-label": "Betalningssätt", "data-col": "method", "data-fk": fk("method") });
+  const method = select(methodsFor(it.kind,it.method), it.method || "", { "aria-label": "Betalningssätt", "data-col": "method", "data-fk": fk("method") });
   const note = h("input", { value: it.note || "", "aria-label": "Anteckning", "data-col": "note", "data-fk": fk("note") });
   const bind = (el, getPatch) => {
     el.addEventListener("change", async () => {
@@ -565,8 +648,24 @@ async function changePaid(it, box) {
 
 // Varje svar innehåller hela månaden. Spara i ordning så äldre svar inte ersätter nya summor.
 let pendingEdits = Promise.resolve();
+let clearSaveStatus;
 function queueEdit(save) {
-  const task=pendingEdits.then(save);
+  const task=pendingEdits.then(async()=>{
+    const status=$("#save-status");
+    clearTimeout(clearSaveStatus);
+    status.classList.remove("neg");
+    status.textContent="Sparar…";
+    let ok=false;
+    try {
+      const result=await save();
+      ok=result!==false;
+      return result;
+    } finally {
+      status.textContent=ok?"Sparat":"Kunde inte spara";
+      status.classList.toggle("neg",!ok);
+      clearSaveStatus=setTimeout(()=>{status.textContent="";},ok?3200:6500);
+    }
+  });
   pendingEdits=task.catch(()=>{});
   return task;
 }
@@ -855,9 +954,11 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       reserve_alloc: "Avsättning minskar disponibelt och ökar reserven (intern överföring).",
       reserve_payment: "Betalningen dras från vald reserv och påverkar inte disponibelt igen.",
       card_invoice: "Kreditkortsfaktura: köpen är redan bokförda, fakturan syns bara i kassaflödet.",
-      savings_transfer: auto?"Ange månadens sparande i Budget. Utfall ersätter budgeten, även vid 0 kr.":"För manuellt sparande anger du utfall eller markerar Betald när du har fört över pengarna.",
+      savings_transfer: auto?"Ange månadens sparande i Budget. Utfall ersätter budgeten, även vid 0 kr.":"Markera Betald när du har fört över pengarna. Utfall ändrar beloppet.",
       debt_payment: "Betalning = amortering + ränta. Vid ändrat utfall behöver du kontrollera fördelningen för att se rätt skuldsaldo.",
     }[k] || "";
+    if (!auto && !invoice && !INCOME_KINDS.includes(k) && !["card_sub","reserve_alloc","savings_transfer"].includes(k))
+      hint.textContent+=(hint.textContent?" ":"")+"Utfall ändrar beloppet. Markera Betald när du har betalat.";
     if (k==="reserve_alloc" && d.accounts.some(a=>a.id===+f.account_id.value && a.simple_transport))
       hint.textContent="Transport dras en gång från det du har kvar att leva för. Ange 0 om kostnaden redan ingår i en räkning.";
     if (k === "debt_payment" && (f.amort.value || f.interest.value)) {
@@ -1074,10 +1175,10 @@ function renderMonthNote(d) {
   ta.addEventListener("change", async () => {
     ta.readOnly = true;
     try {
-      const r = await api("PATCH", `/api/month/${d.year}/${d.month}`, {note:ta.value, before:{note:original}});
+      const r = await queueEdit(()=>api("PATCH", `/api/month/${d.year}/${d.month}`, {note:ta.value, before:{note:original}}));
       original = ta.value = r.data.note;
       if (currentPeriod(r)) { ST.data = r; paintCalendar(r); }
-      toast("Anteckning sparad");
+
     } catch { ta.value = original; }
     finally { ta.readOnly = false; }
   });
@@ -1089,16 +1190,23 @@ function renderCashflow(d) {
   const line = (label, v, sign, note) => h("tr", null, h("td", null, label, note ? h("div", { class: "muted small" }, note) : null), h("td", { class: "r" }, sign), h("td", { class: "r" }, amtSpan(v)));
   const pays = d.items.filter((i) => i.kind === "reserve_payment" || i.kind === "card_invoice");
   const credit = d.items.filter(i => i.credit_purchase);
+  const stages=["Hittills","Återstår","Hela månaden"];
+  const flow=(label,key,formula)=>h("tr",null,
+    h("th",{scope:"row"},label,formula?fxBtn(formula,"ƒ"):null),
+    [d.summary.real,d.summary.cashflow_remaining,cf].map((data,index)=>
+      h("td",{class:"r"},h("span",{class:"stage"},stages[index]),amtSpan(data[key]))));
   return h("div", null,
-    h("section",{class:"card"},h("h2",null,"Faktiskt kassaflöde ",fxBtn(f.real)),
-      h("p",null,"In "+fmt(d.summary.real.in)+" · Ut "+fmt(d.summary.real.out)+" · Netto "+fmt(d.summary.real.net)),
-      h("p",null,"Utfall gäller i första hand. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Övriga rader utan utfall kräver avbockning. Levnadsbudget räknas bara i planen."),
+    h("section",{class:"card"},h("h2",null,"Kassaflöde"),
+      h("table",{class:"flow"},h("thead",null,h("tr",null,h("th",null,"Samlat"),
+        stages.map(label=>h("th",{class:"r",scope:"col"},label)))),
+        h("tbody",null,flow("Inbetalningar","in"),flow("Utbetalningar","out"),
+          flow("Netto","net",f.real),flow("Till separata reserver","transfers"),
+          flow("Betalt ur separata reserver","direct"),flow("Kassaflöde lönekonto","payroll_net"))),
+      h("p",null,"Utfall ändrar beloppet. Markera manuella utgifter som betalda när pengarna har dragits. Autogiro räknas vid valt datum eller direkt vid registrerat utfall."),
+      h("p",{class:"muted small"},"Levnadsbudgeten ingår i Återstår. Överföringar till separata reserver minskar bara lönekontot. Betalningar därifrån ingår bara i det samlade kassaflödet."),
       d.summary.income_total && !d.summary.real.in ? h("p",{class:"warn"},"Inga inkomster är markerade som mottagna. Nettot här kan därför vara lägre än i budgeten."):null),
-    h("div", { class: "info" }, "Samlat kassaflöde tar med betalningar från separata reserver. Överföringar mellan lönekontot och dessa reserver påverkar bara respektive konto."),
-    h("section",{class:"card"},h("h2",null,"Kassaflöde lönekonto"),
-      h("p",null,"Bokfört netto "+fmt(d.summary.real.payroll_net)+" · Överfört till separata reserver "+fmt(d.summary.real.transfers)+" · Betalt direkt därifrån "+fmt(d.summary.real.direct)),
-      h("p",null,"Planerat netto "+fmt(cf.payroll_net)+" = samlat netto + betalningar från separata reserver − överföringar dit.")),
-    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Samlat kassaflöde · plan med utfall"), fxBtn(f.cashflow)),
+    h("details", { class: "card flow-detail" }, h("summary",null,"Så räknas hela månaden"),
+      fxBtn(f.cashflow),
       h("table", null, h("tbody", null,
         line("Inbetalningar (netto)", cf.in, "+"),
         line("Räkningar som dras från kontot", cf.bills_from_bank, MINUS),

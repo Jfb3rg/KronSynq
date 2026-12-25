@@ -19,7 +19,7 @@ class MonthlyRestart(ServerMixin, unittest.TestCase):
 
     def test_existing_and_missing(self):
         c = self.conn
-        add(c, 2032, 1, "card_sub", "Filmtest", kr(82), actual=kr(81))
+        add(c, 2032, 1, "card_sub", "Filmtest", kr(82), actual=kr(81), paid=1)
         add(c, 2032, 2, "card_sub", "Musiktest", kr(61), method="kreditkort", category="Ljud")
         rid = add(c, 2032, 8, "card_sub", "Filmtest", 0, source_ref="8!G6")
         add(c, 2032, 8, "card_sub", "Nytt", 0)
@@ -69,7 +69,7 @@ class MonthlyRestart(ServerMixin, unittest.TestCase):
                           "VALUES(?,'savings',0,2032,1)", (n,)).lastrowid for n in ("A", "B")]
         add(c, 2032, 8, "savings_transfer", "Plan", kr(40), account_id=a)
         add(c, 2032, 8, "savings_transfer", "Betald", kr(70), account_id=b, paid=1)
-        add(c, 2032, 8, "savings_transfer", "Utfall", kr(90), account_id=b, actual=kr(81))
+        add(c, 2032, 8, "savings_transfer", "Utfall", kr(90), account_id=b, actual=kr(81), paid=1)
         add(c, 2032, 8, "savings_transfer", "Noll", kr(36), account_id=b, paid=1, actual=0)
         add(c, 2032, 8, "savings_transfer", "Oplacerad", kr(12))
         month = calc.month_summary(c, 2032, 8)[2]

@@ -127,13 +127,21 @@ function dialog(title, body, buttons = [], opts = {}) {
   const d = h("dialog", { "aria-label": title, class: opts.wide ? "wide" : null });
   const close = () => { d.close(); d.remove(); };
   const foot = h("div", { class: "d-foot" });
+  let dirty = false;
+  if (buttons.some(b => /^(Spara|Lägg till|Skapa|Uppdatera)/.test(b.label))) {
+    for (const event of ["input","change"]) d.addEventListener(event, () => { dirty = true; });
+  }
+  async function dismiss() {
+    if (foot.querySelector("[aria-busy=true]")) return;
+    if (!dirty || await confirmDialog("Osparade ändringar", "Om du stänger nu försvinner dina ändringar.", "Stäng utan att spara", true)) close();
+  }
   for (const b of buttons) {
     foot.append(h("button", {
       class: "btn " + (b.cls || ""), type: b.submit ? "submit" : "button",
       onclick: async (e) => {
         e.preventDefault();
         const button=e.currentTarget;
-        button.disabled=true;
+        button.disabled=true; button.setAttribute("aria-busy","true");
         try {
           const r = b.onClick ? await b.onClick(close) : undefined;
           if (r !== false && !b.keepOpen) close();
@@ -141,13 +149,13 @@ function dialog(title, body, buttons = [], opts = {}) {
           let alert=$(".dialog-error",d);
           if(!alert){alert=h("p",{class:"dialog-error neg",role:"alert"});foot.prepend(alert);}
           alert.textContent=err.message;
-        } finally {button.disabled=false;}
+        } finally {button.disabled=false; button.removeAttribute("aria-busy");}
       },
     }, b.label));
   }
-  d.append(h("div", { class: "d-head" }, h("h2", null, title), h("button", { class: "btn ghost icon", "aria-label": "Stäng", onclick: close }, "✕")),
+  d.append(h("div", { class: "d-head" }, h("h2", null, title), h("button", { class: "btn ghost icon", "aria-label": "Stäng", onclick: dismiss }, "✕")),
     h("div", { class: "d-body" }, body), buttons.length ? foot : null);
-  d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+  d.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); });
   d.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") {
       const prim = $(".d-foot .primary", d); if (prim) { e.preventDefault(); prim.click(); }

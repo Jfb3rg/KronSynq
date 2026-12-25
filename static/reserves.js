@@ -58,9 +58,11 @@ function reservePanel(d) {
     accounts.map(a=>{
       const o=a.overview, c=o.current;
       const short=o.plan.find(r=>r.month>=d.month && r.closing!=null && r.closing<0);
-      const detail=h("details",{class:"reserve-card"},
+      const optional=d.summary.warnings.find(w=>w.account_id===a.id && !w.acked && w.type==="reserve_unknown");
+      const detail=h("details",{class:"reserve-card","data-account":a.id},
         h("summary",null,h("strong",null,a.name,a.archived?" (arkiverat)":""),h("span",null,"Avsättning "+fmt(c.added)),
-          a.budget_only?null:h("span",null,c.actual_closing==null?"Saldo ej angivet":"Bokfört saldo "+fmt(c.actual_closing))),
+          a.budget_only?null:h("span",{class:c.actual_closing==null?"balance-optional":null},c.actual_closing==null?"Saldo ej angivet":"Bokfört saldo "+fmt(c.actual_closing))),
+        optional?renderWarning(d,optional):null,
         h("p",null,a.separate?"Separat sparkonto. Överföringar går från lönekontot. Betalningar dras direkt härifrån.":"Öronmärkt på lönekontot. Avsättningen är en budgetpost."),
         h("p",null,h("strong",null,cap(MONTHS[d.month-1])+" "+d.year+" · Bokfört "),
           "Insatt ",amtSpan(c.actual_in,{plus:true})," · Uttag ",amtSpan(-c.actual_out),
@@ -74,7 +76,7 @@ function reservePanel(d) {
             h("button",{class:"btn",onclick:()=>itemDialog(d,i)},"Ändra avsättning · "+i.label)),
           !d.items.some(i=>i.kind==="reserve_alloc" && i.account_id===a.id)?
             h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_alloc",a.id)},"Lägg till avsättning"):null,
-          a.opening==null?h("button",{class:"btn",onclick:()=>openingDialog(a,d)},"Ange ingångssaldo"):null,
+          !optional && a.opening==null?h("button",{class:"btn",onclick:()=>openingDialog(a,d)},"Ange ingångssaldo"):null,
           h("button",{class:"btn",onclick:()=>reconcile(d,a)},"Stäm av saldo"),
           h("button",{class:"btn",onclick:()=>accountDialog(a)},"Ändra konto"),
           h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_payment",a.id)},"Ny betalning")),

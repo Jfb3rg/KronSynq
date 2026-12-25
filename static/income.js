@@ -42,7 +42,9 @@ function incomeSummary(d) {
   return h("div", {class:"income-grid sumgrid"},
     cell("Bruttolön (ingår ej)", monthInput(d, "gross", "Bruttolön")),
     cell("Nettoinkomster", amtSpan(sm.income_total), sm.formulas.income),
-    cell(salaries.length > 1 ? "Löner efter skatt" : "Lön efter skatt" + (key === "actual" ? " · utfall" : ""), amtSpan(sm.income.net_salary)),
+    cell(salaries.length > 1 ? "Löner efter skatt" : "Lön efter skatt" + (key === "actual" ? " · utfall" : ""), salaries.length===1 ?
+      h("button",{class:"amount-link","aria-label":"Gå till löneraden, "+fmt(sm.income.net_salary),
+        onclick:()=>openBudgetRow(d.year,d.month,{...salary,column:key})},fmt(sm.income.net_salary)) : amtSpan(sm.income.net_salary)),
     cell("Övriga inkomster",
       amtSpan(sm.other_income_total), sm.formulas.other_income));
 }

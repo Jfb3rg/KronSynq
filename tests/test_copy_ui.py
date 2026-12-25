@@ -107,6 +107,7 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(p.get_by_role("button", name="Ångra senaste", exact=True)).to_be_visible()
         for option, button in [("Behåll budgetraderna", "Nollställ betalningar"),
                                ("Ta bort hela månadsbudgeten", "Ta bort månadsbudgeten")]:
+            p.get_by_role("button", name="Månadsval", exact=True).click()
             p.get_by_role("button", name="Rensa månad", exact=True).click()
             clear = p.get_by_role("dialog", name="Rensa januari 2028")
             clear.get_by_label("Vad vill du göra?").select_option(label=option)
@@ -180,6 +181,7 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(p.locator("dialog")).to_have_count(0)
         expect(budget).to_have_value("8\u00a0300,00")
         p.get_by_role("checkbox", name="Betald: Provhyra", exact=True).check()
+        p.get_by_role("button", name="Månadsval", exact=True).click()
         p.get_by_role("button", name="Rensa månad", exact=True).click()
         clear = p.get_by_role("dialog", name="Rensa februari 2028")
         clear.get_by_label("Vad vill du göra?").select_option(label="Behåll budgetraderna")
@@ -189,6 +191,7 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(clear).to_have_count(0)
         expect(budget).to_have_value("8\u00a0300,00")
         expect(p.get_by_role("checkbox", name="Betald: Provhyra", exact=True)).not_to_be_checked()
+        p.get_by_role("button", name="Månadsval", exact=True).click()
         p.get_by_role("button", name="Rensa månad", exact=True).click()
         clear.get_by_label("Vad vill du göra?").select_option(label="Ta bort hela månadsbudgeten")
         remove = clear.get_by_role("button", name="Ta bort månadsbudgeten")
