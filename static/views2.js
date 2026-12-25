@@ -68,7 +68,7 @@ VIEWS.ar = async (args, tok) => {
     tiles,
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Månad för månad"), h("span", { class: "muted small" }, "Klicka på en månad för att öppna den")),
       yearChart(d, d.compare)),
-    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Alla tolv månader"), h("span", { class: "muted small" }, "Välj ett belopp för att se posterna. Välj en månad för att öppna hela budgeten.")),
+    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Alla tolv månader"), h("span", { class: "muted small" }, "Belopp i kronor. Välj ett belopp för att se posterna eller en månad för att öppna budgeten.")),
       h("div", { class: "tablewrap year-wrap" }, yearTable(d))),
     h("div", { class: "cards2" },
       h("section", { class: "card" }, h("h2", null, "Skatt och reserver"), h("table", null, h("tbody", null,
@@ -171,12 +171,14 @@ function yearTable(d) {
     const open = () => drillDialog(d.year, key, month, label);
     return h("td", { class: "cell" + cls, tabindex: 0, title: "Visa poster", onclick: open, onkeydown: onActivate(open) }, amount);
   };
+  // Visa ören när de finns. Valutaenheten står i tabellens rubrik.
+  const amount = value => amtSpan(value, {whole:true, unit:false});
   const rows = YEAR_ROWS.map(([k, label]) => {
     const total = d.months.reduce((a, m) => a + (val(m, k) || 0), 0);
     return h("tr", { class: YEAR_SUMS.includes(k) ? "sum-row" : null }, h("td", null, label), d.months.map((m) => {
       const v = val(m, k);
-      return v === null ? h("td", { class: "r muted" }, "–") : cell(k, m.month, label, amtSpan(v));
-    }), cell(k, null, label, h("strong", null, amtSpan(total)), " year-total"));
+      return v === null ? h("td", { class: "r muted" }, "–") : cell(k, m.month, label, amount(v));
+    }), cell(k, null, label, h("strong", null, amount(total)), " year-total"));
   });
   return h("table", { class: "year-table" }, thead, h("tbody", null, rows));
 }

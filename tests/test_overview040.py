@@ -41,7 +41,8 @@ class OverviewTest(ServerMixin, unittest.TestCase):
 
     def test_year_total_is_frozen_and_comparison_never_same_year(self):
         for year in (2031, 2032):
-            add(self.conn, year, 1, "net_salary", "Lön", kr(30000))
+            for month in range(1, 13):
+                add(self.conn, year, month, "net_salary", "Lön", kr(30000)+25)
         p = self.open("ar/2031/2032")
         test_ui.expect(p.get_by_role("heading", name="Jämförelse 2031 mot 2032")).to_be_visible()
         p.get_by_label("År", exact=True).select_option("2032")
@@ -65,7 +66,11 @@ class OverviewTest(ServerMixin, unittest.TestCase):
                 "e=>e.lastChild.getBoundingClientRect().left-e.firstChild.getBoundingClientRect().right")
             self.assertGreater(gap, 60, "minst en månad ska synas mellan de frysta kolumnerna")
             first = p.locator(".year-wrap tbody tr").first
+            test_ui.expect(first.locator(".year-total")).to_have_text("360 003")
+            test_ui.expect(first.locator(".cell").first).to_have_text("30 000,25")
             self.assertTrue(first.evaluate("""e => {
+                if ([...e.querySelectorAll(".amt")].some(a=>a.getClientRects().length!==1 ||
+                    getComputedStyle(a).whiteSpace!=="nowrap")) return false;
                 const [label, jan] = e.cells, total = e.lastElementChild;
                 return jan.getBoundingClientRect().left >= label.getBoundingClientRect().right-1 &&
                     jan.getBoundingClientRect().right <= total.getBoundingClientRect().left+1;
