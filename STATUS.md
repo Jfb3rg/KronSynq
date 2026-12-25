@@ -1,12 +1,17 @@
 # KronSynq 0.4.2-dev
 
+## Publicerad stabil version 2026-12-25
+
+[KronSynq 1.0.0](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) är publicerad under MIT på main, revision `56fcda8597ec9710f6379ff571ab2ca4cc024708`. Alla 630 tester godkändes lokalt och i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/51853961783). Vid utgivningen gav v1.0.0 och latest samma avbild `ghcr.io/jfb3rg/kronsynq@sha256:60d6a2f6d010c6130dab8053a73bea2cd41bcd1a758e75819b77e5c74209b0b1`. Anonym hämtning, avbildens 35 programfiler, LICENSE, Unraid-mallen och ikonen är verifierade. Listning i Unraid Apps återstår.
+
+Fortsätt utveckling och test på dev. Håll stabila data och utvecklingsdata åtskilda. Ingen automatisk synkronisering eller ny stabil publicering utan särskilt godkännande.
+
 ## Verifierad utvecklingsleverans 2026-12-25
 
 Revision `cd870eca3e3b011e2c8be8ee6be775a63e7166b0` körs som 0.4.2-dev. Samtliga 630 tester godkändes lokalt och i [GitHub Actions 51841530900](https://github.com/Jfb3rg/KronSynq/actions/runs/51841530900). Avbilden `ghcr.io/jfb3rg/kronsynq@sha256:94f0bcce66b362b1c780e5c57680dc27aedd00790d63f242e0f8b7d66f961b76` kunde hämtas anonymt. Både revisionsetiketten och dev pekade vid leveransen på samma digest. Alla 34 programfiler stämde med källan.
 
 Uppgradering från 0.4.1-dev och återgång med tidigare kopia provades med fiktiva uppgifter. Ett isolerat prov på Unraid bekräftade normal återställning, avvisad trasig kopia med bibehållen session, årsavgift och validering. Driftens säkerhetskopia verifierades före bytet. Ekonomitabellerna efter uppdateringen stämde med förkopian. Databas, hälsokontroll, nekad obehörig åtkomst, ikonfiler och inloggningsvy är kontrollerade. Lokal GUI-rapport under release-042 med 210 bilder från testsviten och en extra bild av valutavalet. Belopp sparat före periodbyte provades även efter omladdning i mobilbredd.
 
-Nästa steg är ägarens prov av utvecklingsversionen. Inga ändringar på main eller stabil publicering före godkännande. Listning i Unraid Apps och visuell kontroll av den inloggade Docker-vyn återstår.
 
 ## Rättningar efter releasegranskningen 2026-12-25
 

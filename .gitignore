@@ -22,3 +22,10 @@ sessions/
 secrets/
 testdata/
 !static/kronsynq.png
+isk-namn.txt
+*.sqlite-*
+*.xlsm
+*.csv
+*.jpeg
+*.bak
+.happier/
