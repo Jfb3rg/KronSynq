@@ -1,7 +1,10 @@
 # KronSynq 0.3.11-dev
 
+## Verifierad utvecklingsleverans 2026-12-25
+[GitHub Actions 51743191248](https://github.com/Jfb3rg/KronSynq/actions/runs/51743191248) godkände samtliga 418 prov för `05d1061e3a8dbe747e538a9e5600060981b750fc`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:28926ac88978ccab67d6bbf8928c23176c376ea9d53db7df30d1f8775aff62ea`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.10-dev på Unraid. Verifierat säkerhetskopior, 17 oförändrade tabeller, främmande nycklar och att bara schemaversionen ändrats i meta. Hälsa, revision, rättigheter, inloggningsvy och levererade filer godkända. Redigeringen provades lokalt med fiktiva uppgifter. Stabil version väntar på godkännande.
+
 ## Betalningsperiod på abonnemang
-Välj intervall direkt i Månad och Abonnemang. Vanliga månadsrader och engångsposter styrs av återkommandevalet. För längre intervall skapas betalningsschemat tillsammans med raden. Ett byte i en senare månad bevarar tidigare perioder. En befintlig Excel-rad med samma namn behåller belopp och betalmarkering vid synkning. Schemat sparas i databasen och ingår i SQLite-kopian.
+Välj intervall direkt i Månad och Abonnemang. Vanliga månadsrader följer med vid kopiering. Engångsposter hoppas över som standard. För längre intervall skapas betalningsschemat tillsammans med raden. Ett byte i en senare månad bevarar tidigare perioder. En befintlig Excel-rad med samma namn behåller belopp och betalmarkering vid synkning. Schemat sparas i databasen och ingår i SQLite-kopian.
 
 Claude Code granskade bland annat överlappande scheman, importerade rader och kopiering. 418 godkända lokala prov i fyra grupper (23, 16, 234 och 145). Provat nyinstallation, byte från 0.3.10-dev, automatisk kopia före schema 3, skottår, prisändringar, upprepad synkning och redigering i båda vyer med fiktiva uppgifter.
 
