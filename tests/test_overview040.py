@@ -50,6 +50,8 @@ class OverviewTest(ServerMixin, unittest.TestCase):
         test_ui.expect(p.get_by_role("heading", name="Jämförelse")).to_have_count(0)
         p.goto(self.base + "/#/ar/2031/2031")
         test_ui.expect(p).to_have_url(self.base + "/#/ar/2031")
+        # Adressen normaliseras före nätverksanropet. Mät först när tabellen för det nya året är på plats.
+        test_ui.expect(p.get_by_role("link", name="Öppna januari 2031")).to_be_visible()
         test_ui.expect(p.get_by_role("heading", name="Jämförelse")).to_have_count(0)
         self.fits(p)
         p.set_viewport_size(dict(width=390, height=850))
@@ -62,6 +64,12 @@ class OverviewTest(ServerMixin, unittest.TestCase):
             gap = p.locator(".year-table tbody tr").first.evaluate(
                 "e=>e.lastChild.getBoundingClientRect().left-e.firstChild.getBoundingClientRect().right")
             self.assertGreater(gap, 60, "minst en månad ska synas mellan de frysta kolumnerna")
+            first = p.locator(".year-wrap tbody tr").first
+            self.assertTrue(first.evaluate("""e => {
+                const [label, jan] = e.cells, total = e.lastElementChild;
+                return jan.getBoundingClientRect().left >= label.getBoundingClientRect().right-1 &&
+                    jan.getBoundingClientRect().right <= total.getBoundingClientRect().left+1;
+            }"""), f"Januaribeloppet ska synas i sin helhet vid {width} px")
         self.assertEqual(self.errors, [])
 
     def test_year_rows_with_keyboard(self):

@@ -27,3 +27,13 @@
   .year-wrap .year-table th, .year-wrap .year-table td { padding-inline:6px; font-size:13px; }
   .year-wrap .year-table td:first-child { min-width:92px; max-width:104px; overflow-wrap:anywhere; hyphens:auto; }
 }
+
+@media(max-width:420px) {
+  /* Reservera plats för en synlig månad även med breda siffror och långa årssummor. */
+  .card:has(> .year-wrap) {padding-inline:6px}
+  .year-wrap .year-table :is(th,td):first-child {min-width:80px;max-width:90px;padding-inline:4px}
+  .year-wrap .year-table .year-total {width:98px;max-width:98px;padding-inline:4px}
+  .year-wrap td.cell:not(.year-total) .amt {display:inline-block;max-width:calc(100vw - 248px);white-space:normal;overflow-wrap:anywhere}
+  .year-wrap .year-total .amt {display:inline-block;max-width:89px;white-space:normal;overflow-wrap:anywhere}
+  .year-wrap {scroll-padding-inline:90px 98px}
+}
