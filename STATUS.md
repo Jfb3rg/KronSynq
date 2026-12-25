@@ -1,5 +1,8 @@
 # KronSynq 0.3.13-dev
 
+## Verifierad utvecklingsleverans 2026-12-25
+[GitHub Actions 51748410031](https://github.com/Jfb3rg/KronSynq/actions/runs/51748410031) godkände samtliga 431 prov för `f43b411f172100df186b606e161d52a8de3eb0a4`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:37aad08511b5bc439ad8a1126b86f5f4ea0707a1b091c0c469046379c0f93781`. Båda etiketterna, anonym hämtning och alla 30 programfiler kontrollerade. Sex nya serverprov även godkända i den publicerade avbilden med fiktiva uppgifter. Uppgraderat från 0.3.12-dev med kontrollerad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Inloggad redigering och rensning provades i isolerad miljö. Stabil version väntar på godkännande.
+
 ## Ändra framåt och rensa månad
 Ändring framåt är frivillig per budgetrad. Kontrollera förhandsvisningen före sparning. Samma serie eller abonnemang krävs. Behåll tidigare månader, egna belopp och kurser, betalda poster, registrerade utfall, avstämda och klara månader. Prisscheman i SEK får en ny prisperiod. Direktinmatning sparar först den valda månaden. En ändring framåt saknar separat ångraknapp.
 
