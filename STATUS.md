@@ -1,5 +1,8 @@
 # KronSynq 0.3.14-dev
 
+## Verifierad utvecklingsleverans 2026-12-25
+[GitHub Actions 51755229670](https://github.com/Jfb3rg/KronSynq/actions/runs/51755229670) godkände samtliga 445 prov för `30f87e2133c3441b2bee5729fe2c900b6c5f5a35`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:57a3eb0a87329f461b0836be9aa67d6ef2f0f4084fbff83b83518188708fdb6b`. Båda etiketterna, anonym hämtning och alla 31 programfiler kontrollerade. 19 riktade prov godkända i den publicerade avbilden. Uppgraderat från 0.3.13-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Rensning och ångring provades i isolerad miljö. Knappen Rensa månad kontrollerad i kompakt och detaljerad budgetvy. Stabil version väntar på godkännande.
+
 ## Ångra månadsändringar
 Månad och Inkomster visar ångring för den senaste stödda ändringen. Historiken sparas i samma transaktion i lokal databas, upp till tio steg per startmånad. Vanliga rader, månadsuppgifter, status, ändring framåt och båda typerna av rensning ingår. Direktinmatning och omedelbar ändring framåt slås ihop. Ångra rensning kräver lösenord och återställer även tidigare möjlighet att ångra kopiering. Andra månaders rader lämnas kvar. Nya konton och ändrad betalningsperiod hanteras separat. Ingen historik byggs bakåt för äldre ändringar.
 
