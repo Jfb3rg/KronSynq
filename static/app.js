@@ -62,6 +62,7 @@ async function showAuth(needsSetup) {
   needsSetup ? field("Upprepa lösenord", pw2) : null, err,
   h("button", { class: "btn primary", type: "submit" }, needsSetup ? "Skapa konto och logga in" : "Logga in"));
   main.replaceChildren(h("div", { class: "auth" }, h("div", { class: "card" },
+    h("img", {class:"auth-mark", alt:"", width:56, height:56, src:"/icon.svg"}),
     h("h1", null, needsSetup ? "Välkommen till KronSynq" : "Logga in"),
     needsSetup ? h("p", { class: "muted" }, "Första start: skapa ditt lokala konto. Det finns inget standardlösenord.") : null,
     form, h("p", {class:"version-label"}, "KronSynq · Version " + $("#version").textContent))));
@@ -175,7 +176,10 @@ function currentPeriod(d) {
 async function syncSubscriptions(d) {
   const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {});
   const n = r.result.added;
-  toast(n ? `${n} ${n === 1 ? "debitering tillagd" : "debiteringar tillagda"}` : "Inga nya debiteringar att lägga till.");
+  if (r.result.warnings?.length) {
+    dialog("Kontrollera betalningsscheman",h("div",null,h("p",null,"Tillagda debiteringar – "+n),
+      r.result.warnings.map(text=>h("p",null,text))),[{label:"Stäng"}]);
+  } else toast(n ? `${n} ${n === 1 ? "debitering tillagd" : "debiteringar tillagda"}` : "Inga nya debiteringar att lägga till.");
   renderMonth(r);
 }
 
@@ -203,7 +207,7 @@ function renderMonth(d) {
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
       h("button", { "aria-pressed": String(ST.mode === "cash"), onclick: () => { ST.mode = "cash"; renderMonth(ST.data); } }, "Kassaflöde")) : null,
     h("button",{id:"undo-change",class:"btn",hidden:true}),
-    d.can_undo ? h("button",{class:"btn",onclick:()=>undoCopy(d).catch(()=>{})},"Ångra kopiering") : null,
+    d.can_undo ? h("button",{class:"btn",onclick:()=>undoCopy(ST.data).catch(()=>{})},"Ångra kopiering") : null,
     d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next",
       "aria-label":"Kopiera "+(incomes?"hela månaden ":"")+"till "+monthName(d.next.month)+(d.year<2200?" eller hela "+(d.year+1):""),
       onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) },

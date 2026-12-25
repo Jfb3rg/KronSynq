@@ -49,7 +49,11 @@ def links(conn, states):
     for table, ident in sorted(refs):
         fields = "id,file_sha256,created,undone" if table == "import_batches" else "*"
         row = conn.execute(f"SELECT {fields} FROM {table} WHERE id=?", (ident,)).fetchone()
-        linked.append([table, ident, dict(row) if row else None])
+        data = dict(row) if row else None
+        # Ett tomt nytt fält får inte göra ångersteg från före uppgraderingen ogiltiga.
+        if table == "subscriptions" and data and data.get("anchor_day") is None:
+            data.pop("anchor_day", None)
+        linked.append([table, ident, data])
     return planning.digest(linked)
 
 
@@ -59,7 +63,7 @@ def prices(conn, sid):
     return []
 
 
-def price_revision(conn, sid, start, stop):
+def price_revision(conn, sid, start, stop, original_ids=None):
     if not sid:
         return None
     # Även en ny synkad rad kan använda det ändrade schemapriset.
@@ -67,6 +71,10 @@ def price_revision(conn, sid, start, stop):
         "SELECT i.id,m.year,m.month FROM items i JOIN months m ON m.id=i.month_id "
         "WHERE i.subscription_id=? AND i.due_date>=? AND (? IS NULL OR i.due_date<?) ORDER BY i.id",
         (sid, start, stop, stop)))
+    if original_ids:
+        for row in rows:
+            row["id"] = original_ids.get(row["id"], row["id"])
+        rows.sort(key=lambda r: r["id"])
     return planning.digest([prices(conn, sid), rows])
 
 
@@ -164,7 +172,7 @@ def checked(conn, period, token):
     return entries
 
 
-def write_row(conn, table, row, update=False):
+def write_row(conn, table, row, update=False, reserved=0):
     # Kolumnnamn kommer från det lokala schemat, aldrig från en återläst kopia.
     cols = [c[1] for c in conn.execute(f"PRAGMA table_info({table})") if c[1] in row and c[1] != "id"]
     args = [row[c] for c in cols]
@@ -174,12 +182,64 @@ def write_row(conn, table, row, update=False):
         return iid
     # SQLite kan ha återanvänt det gamla numret i en helt annan månad.
     if conn.execute(f"SELECT 1 FROM {table} WHERE id=?", (iid,)).fetchone():
-        iid = None
+        # Håll även nummer i äldre ångersteg lediga vid flera borttagningar i rad.
+        largest = conn.execute(f"SELECT MAX(id) FROM {table}").fetchone()[0]
+        iid = max(largest, reserved) + 1
     return conn.execute(f"INSERT INTO {table}(id,{','.join(cols)}) VALUES(?," +
                         ",".join("?" for _ in cols)+")", [iid]+args).lastrowid
 
 
-def restore(conn, state, action):
+def moved_copy(copy, mid, ids):
+    if not copy:
+        return copy
+    data = json.loads(copy)
+    if data.get("month"):
+        data["month"]["id"] = mid
+    for row in data["rows"]:
+        row.update(month_id=mid, id=ids.get(row["id"], row["id"]))
+    return json.dumps(data)
+
+
+def moved_snapshot(original, mid, ids):
+    """Översätt bara identiteter, inte underlag eller kopplade uppgifter."""
+    if not original["month"]:
+        return original
+    rows = [dict(r, month_id=mid, id=ids.get(r["id"], r["id"])) for r in original["rows"]]
+    return dict(original, month=dict(original["month"], id=mid),
+                rows=sorted(rows, key=lambda r: (r["sort"], r["id"])),
+                copy=moved_copy(original["copy"], mid, ids))
+
+
+def rebase(conn, entries, restored, mid, ids):
+    """Spela de korta ändringslistorna bakåt i minnet efter en nummerkonflikt.
+
+    Kräv att varje ursprunglig kontrollsumma fortfarande stämmer. Andra
+    månaders versioner och kontroller för kopplade uppgifter lämnas orörda.
+    """
+    inverse = {new: old for old, new in ids.items()}
+    original = moved_snapshot(snapshot(conn, restored["period"]), restored["month"]["id"], inverse)
+    original["copy"] = restored["copy"]
+    for entry in reversed(entries):
+        state = entry["states"][0]
+        if state["after"] != planning.digest(original) or not original["month"]:
+            break
+        rows = {r["id"]: r for r in original["rows"] if r["id"] not in state["added"]}
+        rows.update((r["id"], r) for r in state["rows"])
+        before = dict(period=state["period"], month=state["month"], checks=state["checks"],
+                      rows=sorted(rows.values(), key=lambda r: (r["sort"], r["id"])),
+                      status=state["status"], copy=state.get("copy", original["copy"]))
+        new_state = changes(moved_snapshot(before, mid, ids), moved_snapshot(original, mid, ids))
+        if "copy" not in state:
+            new_state.pop("copy")
+        entry["states"][0] = new_state
+        if entry["sid"]:
+            args = (conn, entry["sid"], entry["start"], entry["stop"])
+            if entry["price_revision"] == price_revision(*args, original_ids=inverse):
+                entry["price_revision"] = price_revision(*args)
+        original = before
+
+
+def restore(conn, state, action, entries):
     period = state["period"]
     month = state["month"]
     if month is None:
@@ -190,23 +250,23 @@ def restore(conn, state, action):
         mid = write_row(conn, "months", month, update=action == "month")
     conn.executemany("DELETE FROM items WHERE id=? AND month_id=?", [(i, mid) for i in state["added"]])
     ids = {}
+    reserved = max((r["id"] for e in entries for r in e["states"][0]["rows"]), default=0)
+    reserved = max([reserved, *(r["id"] for r in state["rows"])])
     for row in state["rows"]:
-        ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), action not in ("remove", "delete"))
+        ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), action not in ("remove", "delete"), reserved)
     if action == "remove":
         conn.executemany("INSERT INTO reserve_checks(account_id,year,month,balance) "
                          "VALUES(:account_id,:year,:month,:balance)", state["checks"])
+    moved = mid != month["id"] or any(a != b for a, b in ids.items())
     if action in CLEAR or action == "delete":
         copy = state["copy"]
-        if copy and (mid != month["id"] or any(a != b for a, b in ids.items())):
-            data = json.loads(copy)
-            if data.get("month"):
-                data["month"]["id"] = mid
-            for row in data["rows"]:
-                row.update(month_id=mid, id=ids.get(row["id"], row["id"]))
-            copy = json.dumps(data)
+        if moved:
+            copy = moved_copy(copy, mid, ids)
         put(conn, planning.undo_key(period), copy)
     # Radutlösarna nollställer status vid ändring. Lägg tillbaka den sist.
     put(conn, f"month-status-{mid}", state["status"])
+    if action in ("remove", "delete") and moved and entries:
+        rebase(conn, entries, state, mid, ids)
 
 
 def undo(conn, period, entries):
@@ -220,6 +280,6 @@ def undo(conn, period, entries):
             elif prev != row:
                 write_row(conn, "sub_prices", prev, update=True)
     for state in entry["states"]:
-        restore(conn, state, entry["action"])
+        restore(conn, state, entry["action"], entries)
     put(conn, key(period), json.dumps(entries, ensure_ascii=False) if entries else None)
     db.audit(conn, "month_undo", (period, entry["action"]))

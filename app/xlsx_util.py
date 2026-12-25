@@ -20,7 +20,22 @@ META_COLUMNS = {
     "alloc_label": ("AJ", "Avsättning"), "alloc_amount": ("AK", "Avsatt belopp"), "alloc_type": ("AL", "Reservtyp"),
     "alloc_name": ("AM", "Reservkonto för avsättning"), "alloc_id": ("AN", "Reservkonto-id för avsättning"),
     "pay_account": ("AO", "Reservkonto-id för betalning"),
+    # AP–AR anger kontona för bladets egna celler (xlsx_import.MAIN_COLUMNS).
+    "year": ("AS", "Exportår"),
+    "rec_income": ("AT", "Återkommande inkomst eller avsättning"), "rec_fixed": ("AU", "Återkommande fast utgift"),
+    "rec_subs": ("AV", "Återkommande abonnemang"), "rec_autogiro": ("AW", "Återkommande autogiro"),
+    "rec_alloc": ("AX", "Återkommande avsättning per konto"), "rec_extra": ("AY", "Återkommande övrig betalning"),
+    # Rader som inte ryms i mallen summeras på en samlingsrad. Här finns varje delpost.
+    "merged": ("AZ", "Samlingsrad"), "part_of": ("BA", "Delpost till samlingsrad"), "part_label": ("BB", "Delpost"),
+    "part_amount": ("BC", "Delpostens belopp"), "part_kind": ("BD", "Delpostens typ"),
+    "part_method": ("BE", "Delpostens betalsätt"), "part_rec": ("BF", "Återkommande delpost"),
+    "part_amort": ("BG", "Delpostens amortering"), "part_interest": ("BH", "Delpostens ränta"),
+    "part_debt": ("BI", "Delpostens lån"), "part_debt_id": ("BJ", "Delpostens lån-id"),
+    "part_acc": ("BK", "Delpostens konto"), "part_acc_kind": ("BL", "Delpostens kontotyp"),
+    "part_acc_id": ("BM", "Delpostens konto-id"), "part_day": ("BN", "Delpostens dag"),
+    "part_marker": ("BO", "Delpostens symbol"), "part_note": ("BP", "Delpostens anteckning"),
 }
+YES, NO, MIXED = "Ja", "Nej", "Blandat"
 RESERVE_TYPES = {"other": "Övrig reserv", "transport": "Transport", "tax": "Fordonsskatt & linser"}
 MERGED = "Sammanslaget"
 
@@ -117,4 +132,4 @@ def col(c):
     return col_to_num(c)
 
 
-__all__ = ["META_COLUMNS", "MERGED", "RESERVE_TYPES", "clean_text", "save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]
+__all__ = ["META_COLUMNS", "MERGED", "YES", "NO", "MIXED", "RESERVE_TYPES", "clean_text", "save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]

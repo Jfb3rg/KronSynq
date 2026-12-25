@@ -13,8 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && mkdir -p /data && chown kronsynq /data
 
 COPY app/*.py ./app/
-COPY static/*.js static/*.css static/*.html static/*.svg ./static/
-RUN chmod -R a+rX app static
+COPY static/*.js static/*.css static/*.html static/*.svg static/kronsynq.png ./static/
+RUN chmod -R a+rX app static requirements.txt
 
 USER kronsynq
 VOLUME ["/data"]
@@ -24,4 +24,4 @@ HEALTHCHECK --start-period=5s --interval=15s --timeout=5s --retries=3 \
 CMD ["python", "-m", "app.server"]
 LABEL org.opencontainers.image.source="https://github.com/Jfb3rg/KronSynq" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="0.4.0-dev"
+      org.opencontainers.image.version="0.4.1-dev"

@@ -1,4 +1,16 @@
 # Ändringslogg
+## 0.4.1-dev
+- Visa vilka rader och månadsuppgifter Ångra kopiering påverkar. Stoppa ändrade underlag, klara månader och avlästa värden.
+- Behåll tidigare ångersteg när databasen återanvänder radnummer i en annan månad.
+- Skapa och kontrollera en säkerhetskopia före Ersätt. Kräv val av reserv vid registrering.
+- Behåll lönekontots flöden när saldot är okänt. Skydda befintliga extrakonton vid arkivering och låt användaren välja ett av dem som nytt lönekonto. Kontrollera avsättningar mot samma reserv även om namnet har ändrats.
+- Beräkna sista lånebetalningen vid kopiering och i prognosen, även över årsskiftet när månader saknas. Varna när underlaget saknas. Visa vilken budget som används efter en delvis ifylld månad.
+- Stoppa överlappande betalningsscheman. Behåll betalningsdagen vid periodbyte även efter en kort månad. Respektera prisets startdatum och visa saknat pris.
+- Visa missad uppsägningsfrist över årsskiftet och räkna frister från första förnyelsen. Samordna automatiska valutakurser med direktinmatning och avrundning i kalkyler med övriga belopp.
+- Förhandsgranska ändrade poster och förlorade detaljer innan du ersätter en månad. Granska avvikande år, okända belopp och olika värden på månadsfält. Ångra återställer även månadsfält och tidigare status när underlaget är oförändrat.
+- Bevara delposter, låneuppgifter och engångsval vid Excel-export. Undvik dubbelräkning av Övrigt. Redovisa skillnader för kompletterande blad och använd samma avrundning i Mappa som i importen.
+- Lägg till KronSynqs krona med bock i webbläsaren, vid inloggningen och i Unraid. Förbered en separat installationsmall för framtida stabil version.
+
 ## 0.4.0-dev
 - Manuella utbetalningar kräver Betald även med angivet utfall. Kassaflödet visar hittills, återstående belopp och hela månaden.
 - Samla Rensa månad och Komplettera under Månadsval. Ångra även ändringar via snabbfälten för transport och skattereserv.

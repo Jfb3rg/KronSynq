@@ -14,10 +14,10 @@ import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
 from . import history, money
-from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, payment_class, summarize
+from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, eff, payment_class, summarize
 from .db import new_series, reserve_id, audit
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, references, tokenize
-from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text
+from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text
 
 MAX_FILE = 15 * 1024 * 1024
 MAX_UNZIPPED = 150 * 1024 * 1024
@@ -77,6 +77,20 @@ METHOD_COLUMNS = {"fixed": ("AA", "Betalsätt fasta"), "subs": ("AB", "Betalsät
 STOP = "stop"
 # Besvaras bara när valet faktiskt påverkar det som ska skrivas.
 LINK_FLAGS = ("loan_link", "account_link", "replace_links")
+# Bekräftelser i gränssnittet. Ett uttryckligt "stop" stoppar. Äldre API-klienter som inte känner till frågan kan
+# utelämna den och får samma resultat som tidigare.
+CONFIRM_FLAGS = ("year_mismatch", "replace_loss")
+# Frågor om en enda rad. De faller bort när sammanfogning ändå behåller appens version av raden.
+ROW_FLAGS = ("review", "recurring_mixed", "unknown_value")
+YEAR_FLAG = "year_mismatch:Filen:år"
+EXPORT_HEAD = "Export från KronSynq, år "
+# Grupp på månadsbladet: nyckel på samlingsraden, kolumn för återkommande och tillåtna posttyper för delposter.
+GROUP_META = {"income": ("inkomst", "rec_income", INCOME_KINDS), "fixed": ("fast", "rec_fixed", ("bill", "debt_payment")),
+              "review": ("", "rec_fixed", ()), "subs": ("abonnemang", "rec_subs", ("card_sub",)),
+              "autogiro": ("autogiro", "rec_autogiro", ("autogiro", "savings_transfer"))}
+MERGED_RE = re.compile(r"(?:Övrigt|Övrigt sparande|Övriga kreditköp) \((\d+) poster\)")
+CATEGORY = {"income": "Inkomst", "fixed": "Fasta räkningar", "subs": "Abonnemang", "autogiro": "Autogiro", "review": "Granskad"}
+MONTH_FIELDS = (("gross", "gross"), ("living", "living_budget"))
 ALLOC_LABEL = {"transport": "Transport", "tax": "Fordonsskatt & linser"}
 SAVINGS_RE = re.compile(r"spar|fond|isk|buffert|pension|barn|aktie|kapital", re.I)
 EXTRA_TYPES = {"Kreditkortsfaktura": None, "Transport": ("transport", None), "Övrig reserv": ("other", None),
@@ -341,6 +355,26 @@ PAY_DAY_RE = re.compile(
     r"\s*:?\s*)*(?:den\s+)?(\d{1,2})(?:\s*:\s*[ea]|\.)?"
     rf"(?:\s*/\s*\d{{1,2}}|\s+{_MONTH}(?:\s+\d{{4}})?|\s+(?:varje|i)\s+(?:månad(?:en)?|mån))?", re.I)
 ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-(\d{2})")
+
+
+def merge_group(item, has_method):
+    """Poster som får dela samlingsrad: samma effekt på sparande, autogiro och kreditköp."""
+    saving = item.get("kind") == "savings_transfer"
+    if item.get("method") == "kreditkort":
+        return saving, "kreditkort"
+    if has_method and direct_debit(item):
+        return saving, "autogiro"
+    return saving, "manuell" if has_method else ""
+
+
+def _file_year(marked, filename, sheets):
+    """Året i en egen export: kolumnen på månadsbladen, exportens filnamn eller rubriken på bladet ÄNDRA!!."""
+    if marked:
+        return marked[0]
+    name = re.fullmatch(r"kronsynq-(\d{4})(?:\s*\(\d+\))?\.xlsx", filename or "", re.I)
+    head = sheets.get("ÄNDRA!!", {}).get("cells", {}).get((1, 1), {}).get("v")
+    text = re.match(re.escape(EXPORT_HEAD) + r"(\d{4})", head) if isinstance(head, str) else None
+    return int((name or text).group(1)) if name or text else None
 
 
 def pay_day_of(info):
@@ -613,6 +647,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
     book = Book(sheets)
     sha = hashlib.sha256(data).hexdigest()
     flags, unmapped, months = [], [], []
+    file_years, unsure = [], {}  # unsure: {blad: celler där det inte framgår om posten är återkommande}
+    any_recurring = False
     reserves = [] if conn is None else [dict(r) for r in conn.execute(
         "SELECT id, name, purpose FROM accounts WHERE kind='reserve' AND archived=0 ORDER BY id")]
 
@@ -660,10 +696,22 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             take(spec["label"], spec["row"])
             ci = take(spec["value"], spec["row"])
             amt, err = amount_of(ci)
-            if err:
-                flag("text_amount", sname, ci["ref"], f"Blad {sname} {ci['ref']}: {err}. Värdet räknas som 0.")
+            if err or ci["error"]:
+                metrics = {"living": ["extra"], "gross": []}.get(key, ["disposable", "extra"])
+                unknown[key] = flag(
+                    "unknown_value", sname, ci["ref"], f"Blad {sname} {ci['ref']}: {FIELD_NAME[key]} är okänd. "
+                    f"{unreadable(ci, err)} Ange beloppet i filen och läs in den igen, eller välj hantering.",
+                    [{"value": STOP, "label": "Välj… (stoppar importen)"},
+                     {"value": "zero", "label": "Räkna som 0 kr"},
+                     {"value": "skip", "label": f"Hoppa över hela blad {sname}"}], STOP, {"field": key, "metrics": metrics})
+                return None, ci
             return amt, ci
 
+        def unreadable(ci, err):
+            return (f"Formeln {ci['formula']} saknar sparat resultat och kan inte beräknas ({ci['error']})."
+                    if ci["error"] else f"{err}.")
+
+        unknown = {}  # fält på bladet som inte går att läsa. Okänt är inte samma sak som noll.
         fields = {}
         refs = {}
         given_fields = []  # angivna belopp, även 0
@@ -691,6 +739,73 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         def info_of(key, row):
             return text_of(book.cell(sname, meta[key], row)) if key in meta else ""
 
+        def recurring_of(key, row, cref, label, amount):
+            """Uppgifter om posten är återkommande: {} om det är okänt, annars recurring eller en fråga."""
+            nonlocal any_recurring
+            text = info_of(key, row)
+            any_recurring = any_recurring or key in meta
+            if text in (YES, NO):
+                return {"recurring": int(text == YES)}
+            if text == MIXED:
+                return {"rec_flag": flag(
+                    "recurring_mixed", sname, cref, f"Blad {sname} {cref} '{label}' ({money.fmt(amount)}): beloppet består av både "
+                    "återkommande poster och engångsposter. Välj hur den sammanlagda posten ska upprepas.",
+                    [{"value": STOP, "label": "Välj… (stoppar importen)"}, {"value": "1", "label": "Återkommande"},
+                     {"value": "0", "label": "Engångspost"}], STOP)}
+            unsure.setdefault(sname, []).append(cref)
+            return {}
+
+        # Delposter till samlingsrader i egen export: {nyckel: rader}
+        parts = {}
+        for c, r in sorted(sheets[sname]["cells"]):
+            if c == meta.get("part_of") and r > head:
+                parts.setdefault(info_of("part_of", r), []).append(r)
+        if re.fullmatch(r"\d{4}", info_of("year", head + 1)):
+            file_years.append(int(info_of("year", head + 1)))
+
+        def merged_key(group, row):
+            """Samlingsradens nyckel om den har delposter i filen."""
+            return next((k for k in info_of("merged", row).split(", ") if k.partition("#")[0] == group and k in parts), None)
+
+        def part_items(group, key):
+            """Delposterna och om någon av dem inte gick att läsa."""
+            out, broken = [], False
+            _, _, kinds = GROUP_META[group]
+            for r in parts[key]:
+                ci = book.cell(sname, meta["part_amount"], r) if "part_amount" in meta else None
+                amt, err = amount_of(ci) if ci else (None, "belopp saknas")
+                if err or amt is None:
+                    broken = True
+                    continue
+                kind = next((k for k in kinds if KIND_LABEL[k] == info_of("part_kind", r)), None)
+                label = info_of("part_label", r) or f"Utan etikett ({ci['ref']})"
+                it = {"ref": ci["ref"], "label": label, "amount": amt, "group": group, "marker": info_of("part_marker", r),
+                      "info": info_of("part_note", r), "empty": False, "kind": kind or kinds[0],
+                      **recurring_of("part_rec", r, ci["ref"], label, amt)}
+                if group == "income":
+                    day = info_of("part_day", r)
+                    it["pay_day"] = int(day) if re.fullmatch(r"\d{1,2}", day) and 1 <= int(day) <= 31 else None
+                else:
+                    method = info_of("part_method", r).lower()
+                    if method in METHODS:
+                        it["method"] = method
+                if it["kind"] == "savings_transfer" and (info_of("part_acc", r) or info_of("part_acc_id", r)):
+                    akind = info_of("part_acc_kind", r)
+                    it["account_ref"] = _account_ref(akind if akind in ("bank", "isk") else "savings",
+                                                     info_of("part_acc", r), info_of("part_acc_id", r), akind)
+                if it["kind"] == "debt_payment":
+                    it.update(loan_split(it, *(amount_of(book.cell(sname, meta[k], r))[0] if k in meta else None
+                                               for k in ("part_amort", "part_interest"))),
+                              debt=info_of("part_debt", r), debt_file_id=_file_id(info_of("part_debt_id", r), "L"))
+                out.append(it)
+            return out, broken
+
+        def loan_split(it, amort, interest):
+            if (amort or 0) + (interest or 0) != it["amount"]:
+                flag("loan_split", sname, it["ref"], "Betalningen avviker från amortering och ränta. Fördelningen utelämnas.")
+                amort = interest = None
+            return {"amort": amort, "interest": interest}
+
         def main_ref(purpose):
             """Kontot för bladets egna celler. Äldre filer saknar uppgiften."""
             rows = sorted(r for c, r in sheets[sname]["cells"] if c == meta.get("main_type") and r > head)
@@ -711,7 +826,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             if other_row and ("C", other_row) not in read:
                 read.add(("C", other_row))
                 take("B",other_row)
-                other_value, err = amount_of(take("C",other_row))
+                other_cell = take("C",other_row)
+                other_value, err = amount_of(other_cell)
                 if err:
                     flag("text_amount",sname,f"C{other_row}",err)
                 lines, broken = [], False
@@ -727,6 +843,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                             cls = next((k for k, v in RESERVE_TYPES.items() if v == info_of("alloc_type", r)), "other")
                             lines.append(dict(kind="reserve_alloc", label=label or name or "Övriga reserver", ref=ci["ref"],
                                               amount=amt, group="other", marker="", info="", empty=False,
+                                              **recurring_of("rec_alloc", r, ci["ref"], label, amt),
                                               account_ref=_account_ref(cls, name, info_of("alloc_id", r),
                                                                        purpose=_custom_purpose(info_of("alloc_type", r)))))
                 if lines:
@@ -741,7 +858,15 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 elif other_value:
                     items.append(dict(kind="reserve_alloc", label="Övriga reserver", ref=f"C{other_row}",
                                       amount=other_value, group="other", marker="", info="", empty=False,
+                                      **recurring_of("rec_alloc", 0, f"C{other_row}", "Övriga reserver", other_value),
                                       account_ref=_account_ref("other", None, "")))
+                elif other_cell["error"] or err:
+                    flag("unknown_value", sname, f"C{other_row}", f"Blad {sname} C{other_row}: övriga reserver är okända. "
+                         f"{unreadable(other_cell, err)}",
+                         [{"value": STOP, "label": "Välj… (stoppar importen)"},
+                          {"value": "zero", "label": "Importera utan avsättningen"},
+                          {"value": "skip", "label": f"Hoppa över hela blad {sname}"}], STOP,
+                         {"metrics": ["disposable", "extra"]})
 
         def add_rows(group, kind_fn):
             spec = mp[group]
@@ -755,16 +880,51 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 mark_ci = take(spec["marker"], r) if spec.get("marker") else None
                 label = text_of(lab_ci)
                 amt, err = amount_of(val_ci)
+                broken = val_ci["error"] is not None  # formel utan sparat resultat som inte går att beräkna
+                key = merged_key(GROUP_META[group][0], r)
+                lines, unread = part_items(group, key) if key else ([], False)
+                if lines:
+                    total = sum(i["amount"] for i in lines)
+                    if not unread and total == (amt or 0) and not (err or broken):
+                        items.extend(lines)  # samlingsraden är bara en summa av delposterna
+                        continue
+                    shown = "är okänt" if err or broken else f"är {money.fmt(amt or 0)}"
+                    fid = flag("merged_row", sname, val_ci["ref"], f"Blad {sname} {val_ci['ref']} '{label}': beloppet {shown} "
+                               f"men delposterna är tillsammans {money.fmt(total)}"
+                               + (" och alla kunde inte läsas" if unread else "") + ". Välj vilket som gäller.",
+                               [{"value": STOP, "label": "Välj… (stoppar importen)"},
+                                {"value": "parts", "label": f"Använd de {len(lines)} delposterna, {money.fmt(total)}"},
+                                *([] if err or broken else [
+                                    {"value": "total", "label": f"Använd en samlad post, {money.fmt(amt or 0)}"}])], STOP,
+                               {"parts": [i["ref"] for i in lines]})
+                    items.extend({**i, "role": "part", "merged_flag": fid} for i in lines)
+                    if err or broken:
+                        continue
                 if err:
                     flag("text_amount", sname, val_ci["ref"], f"Blad {sname} {val_ci['ref']}: {err}. Raden hoppas över.")
                     continue
-                if not label and amt is None:
+                if not label and amt is None and not broken:
                     continue
                 if group == "review" and not amt:
+                    if broken:
+                        flag("unknown_value", sname, val_ci["ref"], f"Blad {sname} {val_ci['ref']} '{label}': beloppet är okänt. "
+                             + unreadable(val_ci, err),
+                             [{"value": STOP, "label": "Välj… (stoppar importen)"},
+                              {"value": "ignore", "label": "Importera inte raden"},
+                              {"value": "skip", "label": f"Hoppa över hela blad {sname}"}], STOP, {"metrics": []})
                     continue  # tom/noll granskningsrad = ingen betalning denna månad
                 it = {"ref": val_ci["ref"], "label": label or f"Utan etikett ({val_ci['ref']})", "amount": amt or 0,
                       "group": group, "marker": text_of(mark_ci) if mark_ci else "",
                       "info": text_of(info_ci) if info_ci else "", "empty": amt is None}
+                if lines:
+                    it.update(role="total", merged_flag=fid, recurring=1)
+                elif not (key or extended and MERGED_RE.fullmatch(label)):
+                    it.update(recurring_of(GROUP_META[group][1], r, it["ref"], it["label"], it["amount"]))
+                if extended and not lines and (old := MERGED_RE.fullmatch(label)):
+                    it["merged"] = int(old.group(1))  # äldre export utan delposter
+                    flag("merged_old", sname, it["ref"], f"Blad {sname} {it['ref']} '{label}' ({money.fmt(it['amount'])}) är en "
+                         "samlingsrad utan delposter. Namn, konton samt lån, ränta och amortering framgår inte av filen. "
+                         "Exportera på nytt från den här versionen om uppgifterna finns kvar i KronSynq.")
                 if extended and group=="autogiro" and text_of(take("Q",r))=="Sparande":
                     it["kind"]="savings_transfer"
                     if info_of("sav_name", r) or info_of("sav_id", r):
@@ -774,13 +934,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 elif typed and group == "autogiro" and text_of(take("Q", r)) == "Autogiro":
                     it["kind"] = "autogiro"
                 elif extended and group=="fixed" and text_of(take("R",r))=="Lånebetalning":
-                    amort, _ = amount_of(take("S",r))
-                    interest, _ = amount_of(take("T",r))
-                    if (amort or 0)+(interest or 0) != amt:
-                        flag("loan_split",sname,it["ref"],"Betalningen avviker från amortering och ränta. Fördelningen utelämnas.")
-                        amort = interest = None
-                    it.update(kind="debt_payment", debt=text_of(take("U",r)), amort=amort, interest=interest,
-                              debt_file_id=_file_id(info_of("pay_debt", r), "L"))
+                    it.update(loan_split(it, amount_of(take("S",r))[0], amount_of(take("T",r))[0]),
+                              kind="debt_payment", debt=text_of(take("U",r)), debt_file_id=_file_id(info_of("pay_debt", r), "L"))
                 else:
                     it["kind"] = kind_fn(it)
                 if group == "income":
@@ -804,8 +959,18 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                                       f"någon hittad summa för {FIELD_NAME[group]}. Välj hur raden ska läsas.",
                                       [{"value": STOP, "label": "Välj… (stoppar importen)"}, *kinds,
                                        {"value": "ignore", "label": "Importera inte (t.ex. en summa)"}], STOP)
-                if amt is None:
-                    it["flag"] = flag("empty_value", sname, val_ci["ref"],
+                if broken:
+                    it["empty_flag"] = flag(
+                        "unknown_value", sname, val_ci["ref"], f"Blad {sname} {val_ci['ref']}: beloppet för '{it['label']}' är okänt. "
+                        + unreadable(val_ci, err),
+                        [{"value": STOP, "label": "Välj… (stoppar importen)"},
+                         {"value": "zero", "label": "Importera med 0 kr"}, {"value": "ignore", "label": "Hoppa över raden"},
+                         {"value": "skip", "label": f"Hoppa över hela blad {sname}"}], STOP,
+                        {"metrics": (["income_total"] if group == "income" else [group, "bills_total"])
+                         + ["left", "disposable", "extra"]})
+                elif amt is None:
+                    # Egen fråga. Posttypen avgörs fortfarande av sitt eget val.
+                    it["empty_flag"] = flag("empty_value", sname, val_ci["ref"],
                                       f"Blad {sname} {val_ci['ref']}: '{label}' saknar belopp.",
                                       [{"value": "zero", "label": "Importera med 0 kr"},
                                        {"value": "ignore", "label": "Hoppa över"}], "zero")
@@ -939,7 +1104,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     continue
                 kind="card_invoice" if typ=="Kreditkortsfaktura" else "reserve_payment"
                 it=dict(label=label or typ,amount=amount,group="review",ref=f"X{row}",
-                        marker="",info="",empty=False,kind=kind)
+                        marker="",info="",empty=False,kind=kind,
+                        **recurring_of("rec_extra", row, f"X{row}", label or typ, amount))
                 if kind=="reserve_payment":
                     cls, payment_class = ("other", None) if purpose else EXTRA_TYPES[typ]
                     it.update(account_ref=_account_ref(cls, name, info_of("pay_account", row), purpose=purpose),
@@ -965,7 +1131,13 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 flag("text_amount", sname, ci["ref"], f"Blad {sname} {ci['ref']}: {err}.")
                 continue
             if info_of("bal_debt", r) == MERGED:
-                if amt is not None:
+                rows = parts.get(merged_key("skuld", r), [])
+                split = [(book.cell(sname, meta["part_amount"], x)["ref"], amount_of(book.cell(sname, meta["part_amount"], x))[0], x)
+                         for x in rows] if "part_amount" in meta else []
+                if split and all(a is not None for _, a, _ in split) and sum(a for _, a, _ in split) == amt:
+                    debts.extend({"ref": cref, "label": info_of("part_label", x), "balance": a,
+                                  "file_id": _file_id(info_of("part_debt_id", x), "L")} for cref, a, x in split)
+                elif amt is not None:
                     flag("debt_incomplete", sname, ci["ref"], f"Blad {sname} {ci['ref']}: '{lab}' är flera lån som slagits "
                          "ihop i exporten. Saldot importeras inte.", data={"amount": amt})
             elif lab and amt is not None:
@@ -1020,17 +1192,19 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         # Ett blad utan ett enda angivet belopp är en tom mall. En skriven nolla räknas som underlag.
         mine = flags[first_flag:]
         empty = not (given_fields or debts or any(not i["empty"] for i in items) or any(
-            f["type"] in ("outside_sum", "text_amount", "layout") or f["data"].get("amount") for f in mine))
+            f["type"] in ("outside_sum", "text_amount", "layout", "unknown_value") or f["data"].get("amount") for f in mine))
         if empty:
             flags[first_flag:] = [f for f in mine if f["type"] in ("formula_no_cache", "method_check")]
             flag("empty_month", sname, "A1", f"Blad {sname} saknar angivna belopp och hoppas över.",
                  [{"value": "skip", "label": "Hoppa över bladet"},
                   {"value": "import", "label": "Skapa månaden ändå"}], "skip")
-        field_links = {k: {"ref": refs[k], "amount": fields[k], "account_ref": main_ref(k)} for k in ALLOC_LABEL
+            unsure.pop(sname, None)
+        field_links = {k: {"ref": refs[k], "amount": fields[k], "account_ref": main_ref(k),
+                           **recurring_of("rec_income", mp[k]["row"], refs[k], ALLOC_LABEL[k], fields[k])} for k in ALLOC_LABEL
                        if k in given_fields and (fields[k] or k == "transport")}
         months.append({"sheet": sname, "month": mnum, "fields": fields, "field_links": field_links,
                        "field_refs": refs, "items": items, "debts": debts, "controls": controls,
-                       "given": given_fields, "empty": empty})
+                       "given": given_fields, "unknown": unknown, "empty": empty})
 
     # ÅRS Ekonomi: formler som bara refererar en månad
     if YEAR_SHEET in sheets:
@@ -1057,6 +1231,20 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             if cell["v"] is None:
                 flag("formula_no_cache", YEAR_SHEET, ref(c, r), f"{YEAR_SHEET} {ref(c, r)}: formel utan sparat resultat.")
 
+    file_year = _file_year(file_years, filename, sheets)
+    if file_year and file_year != year:
+        flag("year_mismatch", "Filen", "år", f"Filen är en export för {file_year} men du har valt {year}. "
+             f"Kontrollera året. Månaderna 1–12 läses in i {year}.",
+             [{"value": STOP, "label": "Välj… (stoppar importen)"}, {"value": "accept", "label": f"Ja, läs in i {year}"}],
+             STOP, {"file_year": file_year, "year": year})
+    if unsure:
+        text = "Posterna läses in som återkommande, utom betalningar ur reserv och kortfakturor som blir engångsposter. " \
+               "Kontrollera engångsposter innan du kopierar till nästa månad."
+        cells = [f"{s}!{c}" for s, refs_ in unsure.items() for c in refs_]
+        shown = ", ".join(cells[:10]) + (f" och {len(cells) - 10} till" if len(cells) > 10 else "")
+        warnings.append((f"Det framgår inte om dessa poster är återkommande: {shown}. " if any_recurring else
+                         "Filen anger inte vilka poster som är återkommande. ") + text)
+
     supplementary = []
     for s in other:
         cells = sheets[s]["cells"]
@@ -1064,7 +1252,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
 
     preview = {"filename": filename, "sha256": sha, "year": year, "warnings": warnings, "months": months,
                "flags": flags, "unmapped": unmapped, "supplementary": supplementary, "mapping": mapping,
-               "duplicate_file": False, "existing_months": []}
+               "file_year": file_year, "duplicate_file": False, "existing_months": []}
     if conn is not None:
         dup = conn.execute("SELECT id, created FROM import_batches WHERE file_sha256=? AND undone=0",
                            (sha,)).fetchone()
@@ -1078,16 +1266,22 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         blank = {r["month"] for r in conn.execute(
             "SELECT month FROM months mo WHERE year=? AND COALESCE(gross,0)=0 AND COALESCE(living_budget,0)=0 "
             "AND COALESCE(note,'')='' AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=mo.id)", (year,))}
-        preview["existing_months"] = [{"month": k, "items": v, "blank": k in blank} for k, v in sorted(ex.items())]
+        status = _statuses(conn, year)
+        done = {r["month"] for r in conn.execute("SELECT id, month FROM months WHERE year=?", (year,))
+                if status.get(str(r["id"])) == "done"}
+        preview["existing_months"] = [{"month": k, "items": v, "blank": k in blank and k not in done, **({"done": True} if k in done else {})}
+                                      for k, v in sorted(ex.items())]
+        preview["_statuses"] = status
     preview["_sheets"] = sheets
     _set_link_keys(preview)
-    preview["merge_plan"], preview["_links"] = [], None
+    preview["merge_plan"], preview["_links"], preview["_existing"], preview["_pairs"] = [], None, {}, {}
     if conn is not None:
         links = preview["_links"] = _link_plan(conn, preview)
         for x in links.values():
             if x["flag"]:
                 flags.append(x["flag"])
         preview["merge_plan"] = _preview_merge(conn, preview, flag, links)
+        _preview_fields(conn, preview, flag)
         _preview_replace(conn, preview, flag, links)
     _attach_comparison(preview, {f["id"]: f["default"] for f in flags})
     preview["counts"] = {
@@ -1107,12 +1301,13 @@ def _resolve_items(month, decisions):
     for it in month["items"]:
         kind = it["kind"]
         fid = it.get("flag")
+        if it.get("role") and (it["role"] == "total") != (decisions.get(it["merged_flag"]) == "total"):
+            continue  # antingen samlingsraden eller dess delposter
+        if decisions.get(it.get("empty_flag")) == "ignore":
+            continue
         if fid:
             choice = decisions.get(fid)
-            if it.get("empty"):
-                if choice == "ignore":
-                    continue
-            elif choice and choice != STOP:
+            if choice and choice != STOP:
                 if choice == "ignore":
                     continue
                 kind, _, account = choice.partition(":")
@@ -1132,6 +1327,166 @@ def _resolve_items(month, decisions):
     return out
 
 
+def _left_out(preview, m, decisions):
+    """Bladet är en tom mall eller har valts bort på grund av ett okänt värde."""
+    if m["empty"]:
+        return decisions.get(f"empty_month:{m['sheet']}:A1") != "import"
+    return any(decisions.get(f["id"], f["default"]) == "skip" for f in preview["flags"]
+               if f["type"] == "unknown_value" and f["sheet"] == m["sheet"])
+
+
+def _blocking(preview, m, decisions, merge, kept):
+    """Obesvarade frågor på bladet som stoppar importen. kept är rader där appens version behålls."""
+    out = []
+    for f in preview["flags"]:
+        if (f["sheet"] != m["sheet"] or decisions.get(f["id"], f["default"]) != STOP
+                or f["type"] in ("merge_conflict", *LINK_FLAGS, *CONFIRM_FLAGS)):
+            continue
+        if f["type"] == "merge_field" and not merge:
+            continue
+        if f["type"] == "unknown_value" and merge and f["data"].get("field") in dict(MONTH_FIELDS):
+            continue  # appens bruttolön och levnadsbudget behålls
+        if f["type"] in ROW_FLAGS and f["ref"] in kept:
+            continue
+        if f["type"] == "merged_row" and set(f["data"]["parts"]) <= kept:
+            continue
+        out.append(f)
+    return out
+
+
+def _month_value(preview, m, key, decisions, current=0):
+    """Bruttolön eller levnadsbudget som skrivs vid ny eller ersatt månad."""
+    return current if decisions.get(m["unknown"].get(key)) == "keep" else m["fields"][key]
+
+
+def _recurring_value(kind, it, decisions):
+    """Filens uppgift om återkommande går före grundregeln för posttypen."""
+    choice = decisions.get(it.get("rec_flag"))
+    if choice in ("0", "1"):
+        return int(choice)
+    if it.get("recurring") is not None:
+        return it["recurring"]
+    return 0 if kind in ("reserve_payment", "card_invoice") else 1
+
+
+def _method_value(kind, it):
+    method = it.get("method")
+    return method if method is not None else "autogiro" if kind in ("autogiro", "savings_transfer") else ""
+
+
+def _day_value(it, decisions):
+    day = decisions.get(it.get("day_flag")) or it.get("pay_day")
+    return int(day) if day else None
+
+
+def _written(preview, m, decisions, resolved):
+    """Posterna som en ersättning skulle skriva, i en form som går att jämföra med appens rader."""
+    links = preview["_links"] or {}
+
+    def target(it, kind):
+        if it.get("account_id"):
+            return f"account:{it['account_id']}"
+        link = links.get(it.get("link")) if kind == it.get("kind", kind) else None
+        if not link:
+            return None
+        return decisions.get(link["flag"]["id"], link["flag"]["default"]) if link["flag"] else link["target"]
+
+    out = []
+    for kind, it in resolved:
+        out.append({"ref": it["ref"], "kind": kind, "label": it["label"], "budget": it["amount"], "note": it["info"],
+                    "marker": it["marker"], "category": CATEGORY.get(it["group"], ""), "pay_day": _day_value(it, decisions),
+                    "method": _method_value(kind, it), "recurring": _recurring_value(kind, it, decisions),
+                    "target": target(it, kind), "amort": it.get("amort"), "interest": it.get("interest"),
+                    "payment_class": it.get("payment_class")})
+    blank = {"note": "", "marker": "", "category": "", "pay_day": None, "method": "", "target": None, "amort": None,
+             "interest": None, "payment_class": None}
+    for key, x in m["field_links"].items():
+        out.append({**blank, "ref": x["ref"], "kind": "reserve_alloc", "label": ALLOC_LABEL[key], "budget": x["amount"],
+                    "recurring": _recurring_value("reserve_alloc", x, decisions), "target": target(x, "reserve_alloc")})
+    for f in preview["flags"]:
+        if f["type"] == "outside_sum" and f["sheet"] == m["sheet"]:
+            choice = decisions.get(f["id"], f["default"])
+            if choice in ("bill", "other_income"):
+                out.append({**blank, "ref": f["ref"], "kind": choice, "label": f["data"]["label"],
+                            "budget": f["data"]["amount"], "recurring": 0})
+    return out
+
+
+def _lost_details(old, new):
+    """Uppgifter på appens post som ändras eller försvinner. new är None när hela posten försvinner."""
+    out, gone = [], new is None
+    new = new or {}
+
+    def lost(text, key=None, show=str):
+        value = new.get(key) if key else None
+        out.append(text if gone else f"{text} försvinner" if value in (None, "") else f"{text} blir {show(value)}")
+
+    if not gone:
+        for key, what, show in (("label", "Namn", str), ("kind", "Typ", KIND_LABEL.get), ("budget", "Budget", money.fmt)):
+            if old[key] != new[key]:
+                lost(f"{what} {show(old[key])}", key, show)
+        if bool(old["recurring"]) != bool(new["recurring"]):
+            out.append("Återkommande post blir engångspost" if old["recurring"] else "Engångspost blir återkommande")
+    if old["actual"] is not None:
+        lost(f"Utfall {money.fmt(old['actual'])}")
+    if old["paid"]:
+        lost("Betalmarkeringen")
+    for key, what in (("note", "Anteckningen"), ("marker", "Symbolen"), ("category", "Kategorin"), ("method", "Betalsättet"),
+                      ("pay_day", "Utbetalningsdagen")):
+        if old[key] and old[key] != new.get(key):
+            lost(f"{what} '{old[key]}'", key, lambda v: f"'{v}'")
+    if old["due_date"]:
+        lost(f"Datumet {old['due_date']}")
+    for key, prefix, what in (("account", "account", "Kontot"), ("debt", "debt", "Lånet")):
+        if old[key] and (gone or new["target"] != f"{prefix}:{old[key + '_id']}"):
+            lost(f"{what} {old[key]}")
+    if (old["amort"] is not None or old["interest"] is not None) and (old["amort"], old["interest"]) != (
+            new.get("amort"), new.get("interest")):
+        lost(f"Amortering {money.fmt(old['amort'])} och ränta {money.fmt(old['interest'])}")
+    if old["sub"]:
+        lost(f"Betalningsschemat {old['sub']}")
+    if old["orig_currency"] not in (None, "", "SEK") or old["budget_fx"] or old["actual_fx"]:
+        lost("Valutaunderlaget")
+    if not gone and old["payment_class"] and new["kind"] == old["kind"] == "reserve_payment" and new["payment_class"] and (
+            old["payment_class"] != new["payment_class"]):
+        out.append("Betalningen byter mellan fordonsskatt och linser")
+    return out
+
+
+def _replace_diff(preview, m, decisions, resolved):
+    """Allt i appens månad som ändras eller försvinner med Ersätt. Läser bara förhandsgranskningens underlag."""
+    now = preview["_existing"].get(m["month"])
+    if not now:
+        return None
+    rows, pairs = {r["id"]: r for r in now["rows"]}, preview["_pairs"].get(m["month"], {})
+    out = {"removed": [], "changed": [], "added": [], "month": [], "losses": 0}
+
+    def show(r, details):
+        return {"label": r["label"] or KIND_LABEL.get(r["kind"], ""), "kind": r["kind"], "amount": r["budget"], "details": details}
+    for new in _written(preview, m, decisions, resolved):
+        old = next((rows.pop(i) for i in pairs.get(new["ref"], ()) if i in rows), None)
+        if old is None:
+            out["added"].append(show(new, []))
+        elif details := _lost_details(old, new):
+            out["changed"].append(show(old, details))
+    out["removed"] = [show(r, _lost_details(r, None)) for r in rows.values()]
+    for (key, col), what in zip(MONTH_FIELDS, ("Bruttolön", "Levnadsbudget")):
+        new = _month_value(preview, m, key, decisions, now[col])
+        if now[col] and new != now[col]:
+            out["month"].append(f"{what} {money.fmt(now[col])} blir {money.fmt(new)}")
+    links = preview["_links"] or {}
+    for d in m["debts"]:
+        link = links.get(d.get("link"))
+        value = link and (decisions.get(link["flag"]["id"], link["flag"]["default"]) if link["flag"] else link["target"])
+        old = now["balances"].get(value)
+        if old and old[1] != d["balance"]:
+            out["month"].append(f"Skuldsaldo {old[0]} {money.fmt(old[1])} blir {money.fmt(d['balance'])}")
+    if now["done"]:
+        out["month"].append("Statusen Klar tas bort. Granska månaden och markera den på nytt")
+    out["losses"] = len(out["removed"]) + len(out["changed"]) + len(out["month"])
+    return out
+
+
 def _planned(preview, m, decisions):
     """Vad commit() skulle skriva för månaden med aktuella val. Läser bara.
 
@@ -1140,8 +1495,8 @@ def _planned(preview, m, decisions):
     frågor som skulle stoppa importen.
     """
     out = {"rows": 0, "removed": 0, "allocations": 0, "outside": 0, "debts": 0, "total": 0, "merge": 0,
-           "open": [], "open_merge": []}
-    if m["empty"] and decisions.get(f"empty_month:{m['sheet']}:A1") != "import":
+           "open": [], "open_merge": [], "replace": None}
+    if _left_out(preview, m, decisions):
         return out
     resolved = _resolve_items(m, decisions)
     outside = [f["ref"] for f in preview["flags"] if f["type"] == "outside_sum" and f["sheet"] == m["sheet"]
@@ -1163,9 +1518,7 @@ def _planned(preview, m, decisions):
                  if x.get("link") in links and (q := links[x["link"]]["flag"])
                  and decisions.get(q["id"], q["default"]) == STOP]
         kept = {r for r, st in status.items() if merge and (st == "same" or (st == "conflict" and answer(r) == "skip"))}
-        found += [f["id"] for f in preview["flags"] if f["sheet"] == m["sheet"]
-                  and f["type"] not in ("merge_conflict", *LINK_FLAGS) and decisions.get(f["id"], f["default"]) == STOP
-                  and not (f["type"] == "review" and f["ref"] in kept)]
+        found += [f["id"] for f in _blocking(preview, m, decisions, merge, kept)]
         if merge:
             active = {*refs, *(m["field_refs"][k] for k in ALLOC_LABEL if k in m["given"])}
             found += [f"merge_conflict:{m['sheet']}:{r}" for r, st in status.items()
@@ -1174,7 +1527,7 @@ def _planned(preview, m, decisions):
 
     out.update(rows=len(m["items"]), removed=len(m["items"]) - len(resolved), allocations=len(m["field_links"]),
                outside=len(outside), debts=len(m["debts"]), total=len(refs), merge=sum(adds(r) for r in refs),
-               open=open_choices(False), open_merge=open_choices(True))
+               open=open_choices(False), open_merge=open_choices(True), replace=_replace_diff(preview, m, decisions, resolved))
     return out
 
 
@@ -1197,8 +1550,13 @@ def _attach_comparison(preview, decisions):
                 if ch in ("bill", "other_income"):
                     extra.append({"kind": ch, "budget": f["data"]["amount"], "actual": None, "paid": 0,
                                   "account_id": None, "label": f["data"]["label"]})
-        s = summarize({"gross": m["fields"]["gross"], "living_budget": m["fields"]["living"]}, items + extra,
+        existing = preview["_existing"].get(m["month"], {})
+        fields = {col: _month_value(preview, m, key, decisions, existing.get(col, 0)) for key, col in MONTH_FIELDS}
+        s = summarize(fields, items + extra,
                       accounts)
+        # En summa med ett okänt belopp är också okänd.
+        hidden = {x for f in preview["flags"] if f["type"] == "unknown_value" and f["sheet"] == m["sheet"]
+                  and decisions.get(f["id"], f["default"]) == STOP for x in f["data"]["metrics"]}
         comp = []
         for c in m["controls"]:
             if c["metric"] in ("fixed", "subs", "autogiro"):
@@ -1206,6 +1564,8 @@ def _attach_comparison(preview, decisions):
             elif c["metric"]:
                 prop = s[c["metric"]]
             else:
+                prop = None
+            if c["metric"] in hidden:
                 prop = None
             diff = None if (prop is None or c["legacy"] is None) else prop - c["legacy"]
             note = ""
@@ -1215,9 +1575,11 @@ def _attach_comparison(preview, decisions):
                     note = "Äldre kalkyl räknar betalning ur reserv/kreditkortsfaktura som räkning – dubbelbelastning."
                 else:
                     note = "Avvikelse mellan sparad summa och beräknade poster."
+            if c["metric"] in hidden:
+                note = "Okänt tills det saknade värdet är utrett."
             comp.append({**c, "proposal": prop, "diff": diff, "note": note})
         m["comparison"] = comp
-        m["proposal"] = {k: s[k] for k in ("income_total", "bills_total", "left", "disposable", "extra")}
+        m["proposal"] = {k: None if k in hidden else s[k] for k in ("income_total", "bills_total", "left", "disposable", "extra")}
         m["proposal"]["planned"] = _planned(preview, m, decisions)
 
 
@@ -1509,20 +1871,69 @@ def _lost_links(conn, m, month_id, resolved, targets):
     return list(lost)
 
 
+def _preview_fields(conn, preview, flag):
+    """Visar före Sammanfoga om filens bruttolön eller levnadsbudget skiljer sig från appens."""
+    blank = {x["month"] for x in preview["existing_months"] if x["blank"]}
+    for m in preview["months"]:
+        ex = conn.execute("SELECT * FROM months WHERE year=? AND month=?", (preview["year"], m["month"])).fetchone()
+        if not ex:
+            continue
+        for key, col in MONTH_FIELDS:
+            now, new = ex[col] or 0, m["fields"][key]
+            if key in m["unknown"]:
+                question = next(f for f in preview["flags"] if f["id"] == m["unknown"][key])
+                question["options"].insert(2, {"value": "keep", "label": f"Behåll {money.fmt(now)} från KronSynq"})
+            if key not in m["given"] or now == new or m["empty"] or m["month"] in blank:
+                continue
+            text = f"Blad {m['sheet']} {m['field_refs'][key]}: {FIELD_NAME[key]} är {money.fmt(now)} i KronSynq och {money.fmt(new)} i filen."
+            options = [{"value": "keep", "label": f"Behåll {money.fmt(now)}"}, {"value": "file", "label": f"Använd {money.fmt(new)}"}]
+            if not now:
+                text += " Nollan kan vara avsiktlig eller betyda att uppgiften saknas."
+                options.insert(0, {"value": STOP, "label": "Välj… (stoppar sammanfogning)"})
+            flag("merge_field", m["sheet"], m["field_refs"][key], text, options, "keep" if now else STOP,
+                 {"month": m["month"], "field": key})
+
+
+def _loss_summary(diff):
+    return f"{len(diff['removed'])} {'post' if len(diff['removed']) == 1 else 'poster'} försvinner och {len(diff['changed'])} ändras"
+
+
 def _preview_replace(conn, preview, flag, links):
-    """Visar före Ersätt vilka kopplingar som inte följer med."""
+    """Visar före Ersätt vad i månaden som ändras eller försvinner."""
     defaults = {f["id"]: f["default"] for f in preview["flags"]}
     for m in preview["months"]:
-        ex = conn.execute("SELECT id FROM months WHERE year=? AND month=?", (preview["year"], m["month"])).fetchone()
+        ex = conn.execute("SELECT * FROM months WHERE year=? AND month=?", (preview["year"], m["month"])).fetchone()
         if not ex or m["empty"]:
             continue
+        rows = [dict(r) for r in conn.execute(
+            "SELECT i.*, a.name account, d.name debt, s.name sub FROM items i LEFT JOIN accounts a ON a.id=i.account_id "
+            "LEFT JOIN debts d ON d.id=i.debt_id LEFT JOIN subscriptions s ON s.id=i.subscription_id "
+            "WHERE i.month_id=? ORDER BY i.sort, i.id", (ex["id"],))]
+        if not (rows or ex["gross"] or ex["living_budget"] or preview["_statuses"].get(str(ex["id"])) == "done"):
+            continue
+        preview["_existing"][m["month"]] = {
+            "rows": rows, "gross": ex["gross"] or 0, "living_budget": ex["living_budget"] or 0,
+            "done": preview["_statuses"].get(str(ex["id"])) == "done",
+            "balances": {f"debt:{r['debt_id']}": (r["name"], r["balance"]) for r in conn.execute(
+                "SELECT b.debt_id, b.balance, d.name FROM debt_balances b JOIN debts d ON d.id=b.debt_id "
+                "WHERE b.year=? AND b.month=?", (preview["year"], m["month"]))}}
+        diff = _replace_diff(preview, m, defaults, _resolve_items(m, defaults))
+        summary = _loss_summary(diff)
         lost = _lost_links(conn, m, ex["id"], _resolve_items(m, defaults), {k: v["target"] for k, v in links.items()})
         if lost:
             flag("replace_links", m["sheet"], "A1", f"Blad {m['sheet']}: om du väljer Ersätt följer dessa uppgifter inte "
-                 f"med automatiskt: {'; '.join(lost)}. Hoppa över och Sammanfoga påverkas inte.",
+                 f"med automatiskt: {'; '.join(lost)}. Totalt gäller: {summary}. Hela listan visas vid månaden. "
+                 "Hoppa över och Sammanfoga påverkas inte.",
                  [{"value": STOP, "label": "Välj… (stoppar Ersätt)"},
                   {"value": "accept", "label": "Jag har kontrollerat, ersätt ändå"}], STOP,
                  {"month": m["month"], "links": lost})
+        else:
+            # Även en oförändrad fil kan tappa poster vid senare val.
+            # Frågan visas bara när den aktuella jämförelsen visar en förlust.
+            flag("replace_loss", m["sheet"], "A1", f"Blad {m['sheet']}: granska uppgifterna som ändras eller försvinner "
+                 "i listan vid månaden innan du bekräftar Ersätt.",
+                 [{"value": STOP, "label": "Välj… (stoppar Ersätt)"},
+                  {"value": "accept", "label": "Jag har kontrollerat, ersätt ändå"}], STOP, {"month": m["month"]})
 
 
 def _debt_kind(label):
@@ -1543,7 +1954,9 @@ def _merge_entries(preview, m):
             "link": it.get("link") if it["kind"] == "reserve_alloc" else None,
             # H14 och H15 kan vara summan av flera betalningar i appen
             "pays": (it["link"], it["payment_class"]) if it["group"] == "review" and it.get("flag")
-            and it["kind"] == "reserve_payment" else None} for it in m["items"]]
+            and it["kind"] == "reserve_payment" else None,
+            "role": it.get("role"), "merged": it.get("merged"), "group": it["group"],
+            "method": it.get("method")} for it in m["items"]]
     for key, x in m["field_links"].items():
         out.append({"ref": x["ref"], "label": ALLOC_LABEL[key], "amount": x["amount"],
                     "kinds": {"reserve_alloc"}, "purpose": key, "link": x["link"]})
@@ -1554,12 +1967,14 @@ def _merge_entries(preview, m):
     return out
 
 
-def _merge_plan(conn, preview, m, month_id, links):
+def _merge_plan(conn, preview, m, month_id, links, pairs=None):
     """Parar ihop filens poster en och en med månadens befintliga poster.
 
     Returnerar {cell: (status, förklaring)} där status är new, same eller conflict. Importerade poster känns igen
     på både nuvarande namn och namnet vid importen, så en omdöpt post varken dubbleras eller skrivs över.
+    pairs fylls med {cell: radnummer i appen} för poster som finns på båda ställena.
     """
+    pairs = {} if pairs is None else pairs
     imported = {}
     for b in conn.execute("SELECT id, snapshot FROM import_batches WHERE undone=0 AND year=?", (preview["year"],)):
         for it in json.loads(b["snapshot"] or "{}").get("items", []):
@@ -1583,6 +1998,7 @@ def _merge_plan(conn, preview, m, month_id, links):
 
     def same(e, r):
         taken.add(r["id"])
+        pairs[e["ref"]] = [r["id"]]
         text = f"finns redan som '{r['label']}'"
         if r["budget"] != e["amount"]:
             text += f", {money.fmt(r['budget'])} i appen behålls ({money.fmt(e['amount'])} i filen)"
@@ -1632,6 +2048,21 @@ def _merge_plan(conn, preview, m, month_id, links):
                 else r["names"] & e["names"])]
             if match:
                 same(e, min(match, key=lambda r: r["budget"] != e["amount"]))
+    # Samlingsrader sist. Då återstår bara de poster som kan vara delar av dem.
+    for e in entries:
+        if e["ref"] in plan or not (e.get("merged") or e.get("role") == "total"):
+            continue
+        saving = "savings_transfer" in e["kinds"]
+        group = (saving, e["method"] or "")
+        kinds = GROUP_META[e["group"]][2]
+        own = [r for r in rows if r["id"] not in taken and r["kind"] in kinds and (r["kind"] == "savings_transfer") == saving
+               and (e["method"] is None or merge_group(r, True) == group)]
+        if e.get("merged") == len(own) and sum(eff(r) for r in own) == e["amount"]:
+            taken.update(r["id"] for r in own)
+            pairs[e["ref"]] = [r["id"] for r in own]
+            plan[e["ref"]] = ("same", "samlingsraden motsvarar " + ", ".join(f"'{r['label']}'" for r in own) + " i appen")
+        else:
+            plan[e["ref"]] = ("conflict", "raden är en summa av flera poster. Delarna kan redan finnas i månaden.")
     for e in entries:
         if e["ref"] in plan:
             continue
@@ -1653,6 +2084,8 @@ def _merge_plan(conn, preview, m, month_id, links):
             why = "posten importerades tidigare men har tagits bort eller ersatts i appen."
         elif e.get("pays") and any(r["kind"] == "reserve_payment" and _same_reserve(r, *e["pays"]) for r in free):
             why = "månaden har redan betalningar av samma typ ur reserven. Beloppet kan ingå i dem."
+        elif bundle := next((r for r in free if r["kind"] in e["kinds"] and MERGED_RE.fullmatch(r["label"])), None):
+            why = f"månaden har samlingsposten '{bundle['label']}', som kan innehålla beloppet."
         elif twin:
             why = f"beloppet är samma som för '{twin['label']}', som saknas i filen. Bytt namn eller ny post?"
         else:
@@ -1669,7 +2102,7 @@ def _preview_merge(conn, preview, flag, links):
         ex = conn.execute("SELECT id FROM months WHERE year=? AND month=?", (preview["year"], m["month"])).fetchone()
         if not ex or m["empty"] or not conn.execute("SELECT 1 FROM items WHERE month_id=?", (ex["id"],)).fetchone():
             continue
-        plan, entries = _merge_plan(conn, preview, m, ex["id"], links)
+        plan, entries = _merge_plan(conn, preview, m, ex["id"], links, preview["_pairs"].setdefault(m["month"], {}))
         rows = [{"ref": k, "label": entries[k]["label"], "amount": entries[k]["amount"], "status": st, "reason": why}
                 for k, (st, why) in plan.items()]
         out.append({"month": m["month"], "sheet": m["sheet"], "rows": rows})
@@ -1683,12 +2116,11 @@ def _preview_merge(conn, preview, flag, links):
     return out
 
 
-def _check_open_choices(preview, m, decisions, plan, active, extra=()):
+def _check_open_choices(preview, m, decisions, plan, active, merge, extra=()):
     """Stoppa innan något skrivs om månaden har obesvarade frågor."""
     kept = {cref for cref, (status, _) in plan.items() if status == "same" or (
         status == "conflict" and decisions.get(f"merge_conflict:{m['sheet']}:{cref}") == "skip")}
-    todo = [f["text"] for f in preview["flags"] if f["sheet"] == m["sheet"] and f["type"] not in ("merge_conflict", *LINK_FLAGS)
-            and decisions.get(f["id"]) == STOP and not (f["type"] == "review" and f["ref"] in kept)] + list(extra)
+    todo = [f["text"] for f in _blocking(preview, m, decisions, merge, kept)] + list(extra)
     for cref, (status, why) in plan.items():
         if status == "conflict" and cref in active and decisions.get(
                 f"merge_conflict:{m['sheet']}:{cref}") not in ("add", "skip"):
@@ -1701,14 +2133,18 @@ def _check_open_choices(preview, m, decisions, plan, active, extra=()):
 
 def commit(conn, preview, decisions=None, strategies=None):
     """Skriver importen i EN transaktion (anroparen håller tx). Returnerar batch-id och sammanfattning."""
-    decisions = {**{f["id"]: f["default"] for f in preview["flags"]}, **(decisions or {})}
+    given = decisions or {}
+    # En äldre klient som inte svarar om bruttolön och levnadsbudget behåller appens värden, som tidigare.
+    decisions = {**{f["id"]: "keep" if f["type"] == "merge_field" else f["default"] for f in preview["flags"]}, **given}
     strategies = strategies or {}
+    if given.get(YEAR_FLAG) == STOP:
+        raise ImportFailure("Importen stoppades. " + next(f["text"] for f in preview["flags"] if f["id"] == YEAR_FLAG))
     year = preview["year"]
     cur = conn.execute("INSERT INTO import_batches(file_sha256, filename, year) VALUES(?,?,?)",
                        (preview["sha256"], preview["filename"], year))
     batch = cur.lastrowid
     snapshot = {"months": [], "deleted_items": [], "debt_balances": [], "created_debts": [], "new_reserves": [],
-                "account_rows": []}
+                "account_rows": [], "statuses": {}, "basis": {}}
     summary = {"months_created": 0, "months_merged": 0, "months_replaced": 0, "months_skipped": [],
                "months_empty": [], "items": 0, "debt_balances": 0, "ignored": 0, "skipped_items": []}
     tr = reserve_id(conn, "transport")
@@ -1756,13 +2192,15 @@ def commit(conn, preview, decisions=None, strategies=None):
 
     for m in preview["months"]:
         mnum = m["month"]
-        if m["empty"] and decisions.get(f"empty_month:{m['sheet']}:A1") != "import":
-            summary["months_empty"].append(mnum)
+        if _left_out(preview, m, decisions):
+            summary["months_empty" if m["empty"] else "months_skipped"].append(mnum)
             continue
         ex = conn.execute("SELECT * FROM months WHERE year=? AND month=?", (year, mnum)).fetchone()
         n_items = conn.execute("SELECT COUNT(*) FROM items WHERE month_id=?", (ex["id"],)).fetchone()[0] if ex else 0
         strat = strategies.get(str(mnum)) or strategies.get(mnum) or "skip"
-        if ex and strat == "skip" and (n_items or ex["gross"] or ex["living_budget"] or ex["note"]):
+        filled = bool(ex and (n_items or ex["gross"] or ex["living_budget"] or ex["note"]
+                              or _statuses(conn, year).get(str(ex["id"])) == "done"))
+        if filled and strat == "skip":
             summary["months_skipped"].append(mnum)
             continue
         resolved = _resolve_items(m, decisions)
@@ -1792,7 +2230,12 @@ def commit(conn, preview, decisions=None, strategies=None):
         if replacing and decisions.get(f"replace_links:{m['sheet']}:A1") == STOP and _lost_links(
                 conn, m, ex["id"], resolved, {k: _choice(v, decisions) for k, v in links.items()}):
             todo["replace"] = next(f["text"] for f in preview["flags"] if f["id"] == f"replace_links:{m['sheet']}:A1")
-        _check_open_choices(preview, m, decisions, plan, active, todo.values())
+        loss = next((f for f in preview["flags"] if f["id"] == f"replace_loss:{m['sheet']}:A1"), None)
+        if ex and strat == "replace" and loss and given.get(loss["id"]) == STOP:
+            diff = _replace_diff(preview, m, decisions, resolved)
+            if diff and diff["losses"]:
+                todo["replace"] = f"{loss['text']} {_loss_summary(diff)}."
+        _check_open_choices(preview, m, decisions, plan, active, filled and strat == "merge", todo.values())
         chosen = {}
         for d in m["debts"]:
             value = _choice(links[d["link"]], decisions)
@@ -1814,6 +2257,11 @@ def commit(conn, preview, decisions=None, strategies=None):
             return False
 
         if ex:
+            status = _statuses(conn, year).get(str(ex["id"]))
+            if "_statuses" in preview and preview["_statuses"].get(str(ex["id"])) != status:
+                raise ImportFailure(f"Status för blad {m['sheet']} ändrades efter förhandsgranskningen. Läs in filen igen.")
+            snapshot["statuses"][str(ex["id"])] = status
+            snapshot["basis"][str(ex["id"])] = _month_basis(conn, ex["id"])
             snapshot["months"].append({"id": ex["id"], "gross": ex["gross"], "living_budget": ex["living_budget"],
                                        "note": ex["note"]})
             mid = ex["id"]
@@ -1826,14 +2274,18 @@ def commit(conn, preview, decisions=None, strategies=None):
                 summary["months_merged"] += 1
             else:
                 summary["months_created"] += 1
-            if strat == "merge":
-                for key, col in (("gross", "gross"), ("living", "living_budget")):
-                    if key in m["given"] and m["fields"][key] != (ex[col] or 0):
+            if filled and strat == "merge":
+                for key, col in MONTH_FIELDS:
+                    if key not in m["given"] or m["fields"][key] == (ex[col] or 0):
+                        continue
+                    if decisions.get(f"merge_field:{m['sheet']}:{m['field_refs'][key]}") == "file":
+                        conn.execute(f"UPDATE months SET {col}=? WHERE id=?", (m["fields"][key], mid))
+                    else:
                         skipped(m["field_refs"][key], FIELD_NAME[key].capitalize(), m["fields"][key],
                                 f"{money.fmt(ex[col] or 0)} i appen behålls")
             else:
                 conn.execute("UPDATE months SET gross=?, living_budget=? WHERE id=?",
-                             (m["fields"]["gross"], m["fields"]["living"], mid))
+                             (*(_month_value(preview, m, key, decisions, ex[col] or 0) for key, col in MONTH_FIELDS), mid))
         else:
             cur = conn.execute("INSERT INTO months(year, month, gross, living_budget, import_batch) VALUES(?,?,?,?,?)",
                                (year, mnum, m["fields"]["gross"], m["fields"]["living"], batch))
@@ -1844,9 +2296,7 @@ def commit(conn, preview, decisions=None, strategies=None):
             if kind in ("reserve_alloc", "reserve_payment") and not account:
                 raise ImportFailure(f"Blad {m['sheet']} {sref} saknar reservkonto. Skapa eller välj en reserv före import.")
             key = (kind, _norm(label))
-            method = (details or {}).get("method")
-            if method is None:
-                method = "autogiro" if kind in ("autogiro", "savings_transfer") else ""
+            method = _method_value(kind, details or {})
             # Lika namngivna poster på olika konton är skilda serier vid kopiering till nästa månad.
             sk = series.get((*key, account)) or (series.get((*key, None)) if account in (None, tr, tx_) else None)
             if not sk:
@@ -1870,16 +2320,13 @@ def commit(conn, preview, decisions=None, strategies=None):
             acc = it.get("account_id")
             if it.get("account_ref") and kind == it["kind"]:
                 acc = linked(it["link"])
-            day = decisions.get(it.get("day_flag")) or it.get("pay_day")
-            insert(kind, it["label"], it["amount"], it["ref"], it["marker"],
-                   it["info"], int(day) if day else None, acc,
-                   0 if kind in ("reserve_payment", "card_invoice") else 1,
-                   {"income": "Inkomst", "fixed": "Fasta räkningar", "subs": "Abonnemang",
-                    "autogiro": "Autogiro", "review": "Granskad"}.get(it["group"], ""), it)
+            insert(kind, it["label"], it["amount"], it["ref"], it["marker"], it["info"], _day_value(it, decisions), acc,
+                   _recurring_value(kind, it, decisions), CATEGORY.get(it["group"], ""), it)
         # En skriven nolla för transport bevaras som budgetrad. En tom cell ger ingen rad.
         for key, x in m["field_links"].items():
             if wanted(x["ref"], ALLOC_LABEL[key], x["amount"]):
-                insert("reserve_alloc", ALLOC_LABEL[key], x["amount"], x["ref"], account=linked(x["link"]))
+                insert("reserve_alloc", ALLOC_LABEL[key], x["amount"], x["ref"], account=linked(x["link"]),
+                       recurring=_recurring_value("reserve_alloc", x, decisions))
         for f in outside:
             if wanted(f["ref"], f["data"]["label"], f["data"]["amount"]):
                 insert(decisions[f["id"]], f["data"]["label"], f["data"]["amount"], f["ref"], recurring=0)
@@ -1910,14 +2357,17 @@ def commit(conn, preview, decisions=None, strategies=None):
         for (c, r), cell in sorted(sh["cells"].items(), key=lambda x: (x[0][1], x[0][0])):
             v = cell["v"]
             cells.append({"ref": ref(c, r), "c": c, "r": r, "v": v if isinstance(v, (int, float, str)) or v is None else str(v),
-                          "f": cell["f"]})
+                          "f": cell["f"], **_ore(v)})
         meta = {"cells": cells, "total": len(cells), "notes": [f["text"] for f in keep_notes if f["sheet"] == name]}
         conn.execute("INSERT INTO supplementary_sheets(import_batch, name, cells) VALUES(?,?,?)",
                      (batch, name, json.dumps(meta, ensure_ascii=False)))
     summary["transport_zero_preserved"] = True
     summary["unmapped"] = len(preview["unmapped"])
     summary["flags"] = len(preview["flags"])
+    if preview.get("file_year") not in (None, year):
+        summary["file_year"] = preview["file_year"]
     snapshot["after"] = import_state(conn, year)
+    snapshot["status_after"] = _statuses(conn, year)
     if snapshot["deleted_items"]:
         snapshot["replace_state"] = item_state(conn, year)
         snapshot["replace_links"] = history.links(conn, [{"rows": snapshot["deleted_items"], "checks": []}])
@@ -1927,6 +2377,28 @@ def commit(conn, preview, decisions=None, strategies=None):
     counts = {**summary, "skipped_items": len(summary["skipped_items"])}
     audit(conn, "import", f"batch {batch} {preview['filename']} {counts}")
     return batch, summary
+
+
+def _ore(value):
+    """Beloppet i ören för manuell mappning, avrundat med samma regel som i resten av appen."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return {"ore": money.to_ore(value)}
+        except money.AmountError:
+            pass
+    return {}
+
+
+def _statuses(conn, year):
+    """Användarens status per månad. Nycklarna är text för att överleva sparning som JSON."""
+    return {str(r["id"]): r["value"] for r in conn.execute(
+        "SELECT mo.id, s.value FROM months mo JOIN meta s ON s.key='month-status-'||mo.id WHERE mo.year=?", (year,))}
+
+
+def _month_basis(conn, mid):
+    from .planning import digest
+    return digest([[list(r) for r in conn.execute(sql, (mid,))] for sql in (
+        "SELECT gross, living_budget, note FROM months WHERE id=?", "SELECT * FROM items WHERE month_id=? ORDER BY id")])
 
 
 def item_state(conn, year):
@@ -1967,10 +2439,16 @@ def undo(conn, batch):
         actual = history.links(conn, [{"rows": deleted, "checks": []}])
         if actual != snap.get("replace_links", history.links(conn, [])):
             raise UndoConflict("En koppling från före importen kan inte verifieras. Inget har ångrats.")
+    status = _statuses(conn, b["year"])
     for old in snap["items"]:
         row = conn.execute("SELECT * FROM items WHERE id=? AND import_batch=?", (old["id"], batch)).fetchone()
         if row and all(row[k]==old.get(k) for k in row.keys()):
             conn.execute("DELETE FROM items WHERE id=?", (old["id"],))
+    # Kvar är importerade poster som har ändrats och egna poster i månader som importen skapade.
+    report = {"kept": [{"month": r["month"], "label": r["label"] or KIND_LABEL.get(r["kind"], ""), "amount": eff(dict(r)),
+                        "own": r["import_batch"] != batch} for r in conn.execute(
+        "SELECT i.*, mo.month FROM items i JOIN months mo ON mo.id=i.month_id "
+        "WHERE i.import_batch=? OR mo.import_batch=? ORDER BY mo.month, i.id", (batch, batch))], "cleared": [], "status": []}
     conn.execute("UPDATE items SET import_batch=NULL WHERE import_batch=?", (batch,))
     rows = {r["id"]: r for r in snap.get("account_rows", [])}
     for aid in snap.get("new_reserves",[]):
@@ -2001,11 +2479,36 @@ def undo(conn, batch):
         conn.execute("UPDATE months SET gross=?, living_budget=?, note=? WHERE id=?",
                      (m["gross"], m["living_budget"], m["note"], m["id"]))
     conn.execute("DELETE FROM months WHERE import_batch=? AND id NOT IN (SELECT month_id FROM items)", (batch,))
+    # Året är oförändrat sedan importen, så fälten i en kvarvarande månad kommer från filen och inte från användaren.
+    for m in conn.execute("SELECT * FROM months WHERE import_batch=? AND (gross<>0 OR living_budget<>0) ORDER BY month", (batch,)):
+        report["cleared"].append({"month": m["month"], "gross": m["gross"] or 0, "living": m["living_budget"] or 0})
+    conn.execute("UPDATE months SET gross=0, living_budget=0 WHERE import_batch=?", (batch,))
     conn.execute("UPDATE months SET import_batch=NULL WHERE import_batch=?", (batch,))
     for did in snap.get("created_debts", []):
         if not conn.execute("SELECT 1 FROM debt_balances WHERE debt_id=? UNION SELECT 1 FROM items WHERE debt_id=?",
                             (did, did)).fetchone():
             conn.execute("DELETE FROM debts WHERE id=?", (did,))
     conn.execute("DELETE FROM supplementary_sheets WHERE import_batch=?", (batch,))
-    conn.execute("UPDATE import_batches SET undone=1 WHERE id=?", (batch,))
+    _restore_statuses(conn, b["year"], snap, status, report)
+    summary = {**json.loads(b["summary"] or "{}"), "undo": report}
+    conn.execute("UPDATE import_batches SET undone=1, summary=? WHERE id=?", (json.dumps(summary), batch))
     audit(conn, "import_undo", f"batch {batch}")
+    return report
+
+
+def _restore_statuses(conn, year, snap, before, report):
+    """Körs sist, eftersom utlösarna tar bort status när rader ändras. Äldre importer saknar uppgiften."""
+    after = snap.get("status_after")
+    if after is None:
+        return
+    for r in conn.execute("SELECT id, month FROM months WHERE year=? ORDER BY month", (year,)).fetchall():
+        mid = str(r["id"])
+        if before.get(mid) != after.get(mid):
+            value = before.get(mid)  # användaren valde status efter importen
+            if value:
+                report["status"].append({"month": r["month"], "status": value})
+        elif mid in snap["statuses"] and _month_basis(conn, r["id"]) == snap["basis"][mid]:
+            value = snap["statuses"][mid]
+        else:
+            continue
+        history.put(conn, f"month-status-{mid}", value)

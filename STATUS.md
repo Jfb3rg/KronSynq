@@ -1,4 +1,22 @@
-# KronSynq 0.4.0-dev
+# KronSynq 0.4.1-dev
+
+## Lokalt verifierade rättningar 2026-12-25
+Alla 594 prov är godkända lokalt. Kontrollerna omfattade 320, 390, 768 och 1 440 pixlar i ljust och mörkt tema. Alla 34 programfiler i det lokala Docker-bygget stämde med källan. Uppgradering från 0.4.0-dev och återgång med tidigare kopia provades med fiktiva uppgifter.
+
+De 28 punkterna från granskningen av 0.4.0-dev har behandlats. Prov med fiktiva uppgifter finns i följande filer.
+
+| Område | Punkter | Prov |
+| --- | --- | --- |
+| Konton, lån, prognos, reserver och avrundning | 1–3, 9, 28 | `test_flow041.py`, `test_calendar.py`, `test_copy_ui.py` |
+| Import och export | 4–8, 14–18, 23–26 | `test_excel041.py`, `test_excel041_ui.py` |
+| Betalningsscheman, kurser och frister | 10, 13, 20–22, 27 | `test_subs041.py`, `test_subs041_ui.py` |
+| Ångra kopiering och tidigare ändringar | 11–12, 19 | `test_undo041.py`, `test_copy_ui.py` |
+
+KronSynqs ikon finns som SVG och PNG. `test_icon041.py` kontrollerar båda filerna och Unraid-mallarna. Stabil version och publicering på main inväntar godkännande. Ingen listning i Community Applications.
+
+Vid uppgradering från 0.4.0-dev sparas en säkerhetskopia före tillägget av den valfria betalningsdagen i abonnemangstabellen. Schema 3 behålls. Vid återgång används en kontrollerad kopia från före uppgraderingen. Äldre Excel-filer kan sakna detaljer om summerade poster. Prognosen uppskattar om en månad är delvis ifylld. Markering som Klar gäller alltid före den bedömningen.
+
+## KronSynq 0.4.0-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 

@@ -2,7 +2,7 @@
 import calendar
 import datetime as dt
 
-from . import money
+from . import fx_quote, money
 
 CYCLE_MONTHS = {"month": 1, "quarter": 3, "halfyear": 6, "year": 12}
 CYCLES = ("month", "quarter", "halfyear", "year", "once", "lifetime")
@@ -30,6 +30,14 @@ def month_bounds(year, month):
     return dt.date(year, month, 1), dt.date(year, month, calendar.monthrange(year, month)[1])
 
 
+def anchor_day(sub):
+    """Ursprunglig debiteringsdag. Den kan vara senare än startdagen när schemat börjar i en kort månad."""
+    first = parse_date(sub["start_date"])
+    day = sub.get("anchor_day") or 0
+    last = calendar.monthrange(first.year, first.month)[1]
+    return day if first.day == last < day <= 31 else first.day
+
+
 def charge_dates(sub, start, end):
     """Alla debiteringsdatum för abonnemanget i [start, end].
 
@@ -45,12 +53,13 @@ def charge_dates(sub, start, end):
             out.append(first)
         return out
     step = CYCLE_MONTHS[cycle]
+    anchor = anchor_day(sub)
     k = 0
     if first < start:  # hoppa fram utan att loopa genom århundraden
         months_between = (start.year - first.year) * 12 + (start.month - first.month)
         k = max(0, months_between // step - 1)
     while True:
-        d = add_months(first, k * step, first.day)
+        d = add_months(first, k * step, anchor)
         if d > end or (stop and d > stop):
             break
         if d >= start:
@@ -62,14 +71,29 @@ def charge_dates(sub, start, end):
 
 
 def price_at(prices, date):
-    """Pris som gäller på datum (senaste valid_from <= datum). prices: list av dict."""
+    """Pris som gäller på datum (senaste valid_from <= datum). prices: list av dict.
+
+    None betyder att pris saknas. Ett senare pris används aldrig bakåt i tiden.
+    """
     best = None
     for p in prices:
         if parse_date(p["valid_from"]) <= date and (best is None or p["valid_from"] > best["valid_from"]):
             best = p
-    if best is None and prices:
-        best = min(prices, key=lambda p: p["valid_from"])
     return best
+
+
+def active_period(sub):
+    """(första, sista) dag som schemat gäller, som text. Engång och livstid gäller bara sin enda debitering."""
+    if sub["cycle"] in ("once", "lifetime"):
+        return sub["start_date"], sub["start_date"]
+    return sub["start_date"], sub.get("end_date") or "9999-12-31"
+
+
+def overlap(a, b):
+    """Gemensam period för två scheman som (första, sista) dag, annars None."""
+    (a1, a2), (b1, b2) = active_period(a), active_period(b)
+    first, last = max(a1, b1), min(a2, b2)
+    return (first, last) if first <= last else None
 
 
 def comparable_monthly(cycle, amount):
@@ -86,17 +110,39 @@ def next_charge(sub, today):
     return ds[0] if ds else None
 
 
+def cancel_deadlines(sub, start, end):
+    """Alla dagar i [start, end] då en uppsägning senast måste göras inför en förnyelse.
+
+    Den första debiteringen är ingen förnyelse, och ingen frist kan ligga före starten.
+    """
+    if sub["cycle"] in ("once", "lifetime") or sub.get("cancelled_on"):
+        return []
+    first = parse_date(sub["start_date"])
+    notice = dt.timedelta(days=int(sub.get("notice_days") or 0))
+    renewals = charge_dates(sub, max(start, first) + notice, end + notice)
+    return [d - notice for d in renewals if d > first]
+
+
 def cancel_deadline(sub, today):
     """Nästa dag, från och med today, då en uppsägning hinner före en förnyelse.
 
     Om fristen för närmaste förnyelse har passerat gäller den första förnyelse som går att hinna med.
     """
+    until = add_months(max(today, parse_date(sub["start_date"])), 25)
+    return next(iter(cancel_deadlines(sub, today, until)), None)
+
+
+def missed_deadline(sub, today):
+    """(frist, förnyelse) när fristen för den närmaste förnyelsen redan har passerat, annars None."""
     if sub["cycle"] in ("once", "lifetime") or sub.get("cancelled_on"):
         return None
-    notice = dt.timedelta(days=int(sub.get("notice_days") or 0))
-    earliest = today + notice
-    renewals = charge_dates(sub, earliest, add_months(earliest, 25))
-    return renewals[0] - notice if renewals else None
+    first = parse_date(sub["start_date"])
+    since = max(today, first + dt.timedelta(days=1))
+    renewal = next(iter(charge_dates(sub, since, add_months(since, 25))), None)
+    if not renewal:
+        return None
+    deadline = renewal - dt.timedelta(days=int(sub.get("notice_days") or 0))
+    return (deadline, renewal) if first <= deadline < today else None
 
 
 # ---------- Valuta ----------
@@ -136,19 +182,11 @@ def lock_rate_used(conn, currency, date, rate_micro, rate_id):
     return r["id"]
 
 
-def parse_auto_rates(payload):
-    """Tolka svar från en kurs-tjänst i formatet {"date": "...", "rates": {"EUR": 11.5, ...}} (SEK per enhet)
-    eller Frankfurter-format med base=SEK ({"base":"SEK","rates":{"EUR":0.087}}).
-    Returnerar (datum, {valuta: rate_micro}). Annan angiven bas ger ValueError."""
-    base = payload.get("base")
-    if base not in (None, "", "SEK"):
-        raise ValueError("Kurstjänsten använder en annan basvaluta än SEK. Inga kurser sparades.")
-    rates = payload.get("rates") or {}
-    out = {}
-    for c in ("EUR", "USD", "GBP"):
-        v = rates.get(c)
-        if not isinstance(v, (int, float)) or v <= 0:
-            continue
-        sek_per = (1 / v) if base == "SEK" else v
-        out[c] = int(round(sek_per * 1_000_000))
-    return payload.get("date"), out
+def parse_auto_rates(payload, today=None):
+    """Tolka ett kurssvar med samma kontroller och avrundning som vid direktinmatning (fx_quote).
+
+    Returnerar (datum som text eller None, {valuta: rate_micro}). Ett ogiltigt svar ger ValueError.
+    Med today avvisas även kurser med framtida datum.
+    """
+    date, rates = fx_quote.parse_payload(payload, today)
+    return date.isoformat() if date else None, rates

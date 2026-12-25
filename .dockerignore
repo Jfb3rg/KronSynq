@@ -9,3 +9,4 @@ static/**
 !static/*.css
 !static/*.js
 !static/*.svg
+!static/kronsynq.png

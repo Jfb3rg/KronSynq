@@ -83,7 +83,8 @@ def parse_payload(payload, today):
     """Tolka kurssvar exakt med Decimal. Returnerar (datum eller None, {valuta: rate_micro}).
 
     base=SEK (Frankfurter): värdet är utländsk valuta per 1 SEK och inverteras.
-    Utan base: värdet är SEK per 1 enhet utländsk valuta. Annan bas avvisas."""
+    Utan base: värdet är SEK per 1 enhet utländsk valuta. Annan bas avvisas.
+    Används både vid direktinmatning och av Hämta automatiskt. today=None hoppar över framtidskontrollen."""
     if not isinstance(payload, dict):
         raise PayloadError("Ogiltigt svar från kurstjänsten.")
     base = payload.get("base")
@@ -99,7 +100,7 @@ def parse_payload(payload, today):
             date = dt.date.fromisoformat(str(raw_date))
         except ValueError:
             raise PayloadError("Ogiltigt kursdatum i svaret.") from None
-        if date > today:
+        if today is not None and date > today:
             raise PayloadError("Kursdatumet ligger i framtiden.")
     out = {}
     for c in CURRENCIES:

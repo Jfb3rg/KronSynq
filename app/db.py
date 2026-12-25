@@ -168,9 +168,12 @@ def init_db(path=None):
             if version > SCHEMA_VERSION:
                 raise ValueError("Databasen kräver en nyare version av KronSynq.")
             upgrade = 0 < version < 3
-            if upgrade:
+            # Tillägget läses inte av äldre versioner och kräver därför ingen ny schemaversion.
+            add_anchor = "anchor_day" not in {r["name"] for r in conn.execute("PRAGMA table_info(subscriptions)")}
+            if version and (upgrade or add_anchor):
                 from .backup import create_backup
-                create_backup("foreschema3", path=path)
+                create_backup("foreschema3" if upgrade else "foredebiteringsdag", path=path)
+            if upgrade:
                 # Byt CHECK-villkoret utan att ON DELETE tar bort priser eller länkar.
                 # Denna anslutning används enbart vid uppstart och stängs nedan.
                 conn.execute("PRAGMA foreign_keys=OFF")
@@ -193,6 +196,9 @@ def init_db(path=None):
                     conn.execute("ALTER TABLE subscriptions_new RENAME TO subscriptions")
                     if conn.execute("PRAGMA foreign_key_check").fetchone():
                         raise ValueError("Avbröt uppgradering på grund av en bruten databaskoppling.")
+                if add_anchor:
+                    # Ursprunglig debiteringsdag när ett schema börjar i en kortare månad. NULL = startdagen.
+                    conn.execute("ALTER TABLE subscriptions ADD COLUMN anchor_day INTEGER")
                 if version < 3:
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
                 # Äldre versioner lät odaterade saldon börja vid första registrerade

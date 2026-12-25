@@ -64,7 +64,7 @@ VIEWS.ar = async (args, tok) => {
   const main = $("#main");
   main.replaceChildren(
     h("div", { class: "toolbar" }, h("h1", null, "Årsöversikt"), h("div", { class: "spacer" }), ysel, csel,
-      h("a", { class: "btn", href: `/api/export/${y}.xlsx`, download: `kronsynq-${y}.xlsx` }, "Exportera XLSX")),
+      h("button", { class: "btn", onclick: async () => download(await api("GET", `/api/export/${y}.xlsx`), `kronsynq-${y}.xlsx`) }, "Exportera XLSX")),
     tiles,
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Månad för månad"), h("span", { class: "muted small" }, "Klicka på en månad för att öppna den")),
       yearChart(d, d.compare)),
@@ -316,7 +316,7 @@ function accountSection(title, rows, y) {
     const purpose = a.purpose.startsWith("other:") ? a.purpose.slice(6) : isk ? "" : PURPOSE[a.purpose];
     return h("tr", null,
       h("td", null, a.name, a.archived ? h("span", { class: "badge" }, "Arkiverat") : null,
-        a.kind !== "reserve" && !isk ? h("div", { class: "muted small" }, ACC_KIND[a.kind]) : null,
+        a.kind !== "reserve" && !isk ? h("div", { class: "muted small" }, a.payroll ? "Lönekonto" : ACC_KIND[a.kind]) : null,
         a.purpose && purpose ? h("div", { class: "muted small" }, purpose) : null,
         a.owner ? h("div", { class: "muted small" }, a.owner) : null),
       h("td", { class: "r" }, amtSpan(a.year_opening)),
@@ -325,6 +325,11 @@ function accountSection(title, rows, y) {
       goals ? h("td", null, a.goal ? goalBar(a) : h("span", { class: "muted" }, "—")) : null,
       h("td", { class: "r" }, isk && !a.archived && y <= Number(todayISO().slice(0, 4)) ?
         h("button", { class: "btn", onclick: () => valuationDialog(a) }, "Marknadsvärde") : null,
+        a.can_payroll ? h("button", { class: "btn", onclick: async () => {
+          if (!await confirmDialog("Välj lönekonto", "Räkna löner och räkningar på "+a.name+" från januari "+y+"? Tidigare år behålls.", "Välj lönekonto")) return;
+          await api("POST", "/api/accounts/"+a.id+"/payroll", {year:y, name:a.name});
+          route();
+        }}, "Använd som lönekonto") : null,
         h("button", { class: "btn ghost", onclick: () => ledgerDialog(a) }, "Månad för månad"),
         h("button", { class: "btn ghost", onclick: () => accountDialog(a) }, "Ändra")));
   };
@@ -642,7 +647,9 @@ VIEWS.abonnemang = async (args, tok) => {
   const active = d.subscriptions.filter((x) => x.active);
   const byMonth = {};
   for (const e of cal.events) (byMonth[e.date.slice(0, 7)] ||= []).push(e);
-  const yearCharges = cal.events.filter((e) => e.type === "charge").reduce((a, e) => a + (e.sek || 0), 0);
+  const charges = cal.events.filter((e) => e.type === "charge");
+  const yearCharges = charges.reduce((a, e) => a + (e.sek || 0), 0);
+  const unknown = charges.filter((e) => e.sek === null).length;
   $("#main").replaceChildren(...[
     calendarBar(month),
     h("h1", null, "Abonnemang och prenumerationer"),
@@ -650,7 +657,7 @@ VIEWS.abonnemang = async (args, tok) => {
     d.subscriptions.length ? [
     h("div", { class: "hero" },
       tile("Schemalagt per månad", d.monthly_comparable_total, `${active.length} aktiva scheman · jämförelse`, null),
-      tile("Schemalagda betalningar "+month.year, yearCharges, `${cal.from} – ${cal.to}`, null),
+      tile("Schemalagda betalningar "+month.year, yearCharges, `${cal.from} – ${cal.to}` + (unknown ? ` · ${unknown} utan känt belopp ingår inte` : ""), null),
       tile("Nästa debitering", 0, "", null)),
     h("section", { class: "card sub-schedules" }, h("h2", null, "Betalningsschema · "+period([month.year,month.month])),
       h("p", {class:"muted small"}, "Pris och intervall för vald månad. Betalningen bockas av i Månad."),
@@ -666,13 +673,13 @@ VIEWS.abonnemang = async (args, tok) => {
         h("h3", null, `${monthName(Number(ym.slice(5)))} ${ym.slice(0, 4)}`),
         h("table", null, h("tbody", null, evs.map((e) => h("tr", null, h("td", { style: null }, e.date), h("td", null, e.name),
           h("td", null, e.type === "charge" ? CYCLE[e.cycle] : e.type === "cancel_deadline" ? h("span", { class: "badge warn" }, "sista uppsägningsdag") : h("span", { class: "badge" }, "upphör")),
-          h("td", { class: "r" }, e.type === "charge" ? [e.currency !== "SEK" ? h("span", { class: "muted small" }, fmtCur(e.amount, e.currency) + " · ") : null, e.sek === null ? "kurs saknas" : amtSpan(e.sek)] : "")))))))
+          h("td", { class: "r" }, e.type === "charge" ? e.price_missing ? "pris saknas" : [e.currency !== "SEK" ? h("span", { class: "muted small" }, fmtCur(e.amount, e.currency) + " · ") : null, e.sek === null ? "kurs saknas" : amtSpan(e.sek)] : "")))))))
         : h("p", { class: "muted" }, "Inga händelser."))] : null,
     fxCard(fx)].flat(Infinity).filter(Boolean));
   paintCalendar(month);
   const nxt = d.subscriptions.filter((x) => x.next_charge && x.next_charge<=cal.to).sort((a, b) => a.next_charge.localeCompare(b.next_charge))[0];
   const t3 = $$(".hero .tile")[2];
-  if (t3) t3.replaceChildren(h("div", { class: "t-label" }, "Nästa debitering"), h("div", { class: "t-value" }, nxt ? nxt.next_charge : "—"), h("div", { class: "t-sub" }, nxt ? `${nxt.name} · ${nxt.next_sek !== null ? fmt(nxt.next_sek) : "kurs saknas"}` : "Inga kommande"));
+  if (t3) t3.replaceChildren(h("div", { class: "t-label" }, "Nästa debitering"), h("div", { class: "t-value" }, nxt ? nxt.next_charge : "—"), h("div", { class: "t-sub" }, nxt ? `${nxt.name} · ${nxt.next_price_missing ? "pris saknas" : nxt.next_sek !== null ? fmt(nxt.next_sek) : "kurs saknas"}` : "Inga kommande"));
 };
 
 function scheduleRow(x, all, month) {
@@ -685,11 +692,11 @@ function scheduleRow(x, all, month) {
     h("td", null, x.name, h("div",{class:"muted small"},x.start_date+" – "+(x.end_date||"tills vidare")), x.category ? h("div", { class: "muted small" }, x.category) : null),
     h("td", null, x.next_charge || h("span", { class: "muted" }, x.cycle === "lifetime" ? "förnyas aldrig" : "—"),
       x.cancel_deadline ? h("div", { class: "muted small" }, "Säg upp senast " + x.cancel_deadline) : null,
-      x.missed_deadline ? h("div", {class:"muted small"}, "Fristen för nästa debitering gick ut " + x.missed_deadline) : null),
-    h("td", { class: "r" }, !x.active || !x.current ? "—" : x.current_sek == null ? "kurs saknas" : amtSpan(x.current_sek),
+      x.missed_deadline ? h("div", {class:"muted small"}, "Fristen för förnyelsen " + x.missed_renewal + " gick ut " + x.missed_deadline) : null),
+    h("td", { class: "r" }, !x.active ? "—" : !x.current ? "pris saknas" : x.current_sek == null ? "kurs saknas" : amtSpan(x.current_sek),
       x.active && foreign ? h("div", { class: "muted small" }, fmtCur(x.current.amount, x.current.currency) + (x.rate_source ? " · " + (x.rate_source === "reserv" ? "reservkurs" : "kurs " + x.rate_source) : "")) : null),
     h("td", null, CYCLE[x.cycle]),
-    h("td", { class: "r muted" }, !x.active ? "—" : single ? "ingen löpande" : fmt(x.monthly_comparable)),
+    h("td", { class: "r muted" }, !x.active || x.monthly_comparable == null ? "—" : single ? "ingen löpande" : fmt(x.monthly_comparable)),
     h("td", null, h("span", { class: "badge" + status[0] }, status[1])),
     h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: () => subDialog(x) }, "Ändra"),
       restartable ? h("button",{class:"btn",onclick:()=>subDialog(null,x,month)},"Starta igen"):null));
@@ -728,9 +735,10 @@ function subDialog(x, previous=null, month=null) {
   const pAmount = amountInput(null), pCur = select(CUR.map((c) => [c, c]), cur.currency), pDate = h("input", { type: "date", value: todayISO() });
   const priceInfo=currencyInput(f.amount), newPriceInfo=currencyInput(pAmount);
   const priceHist = !isNew ? h("div", null, h("h3", null, "Prishistorik"),
-    h("p", { class: "muted small" }, "En prisändring gäller från datumet. Redan bokförda månader behåller sitt belopp."),
-    h("table", null, h("tbody", null, x.prices.map((p) => h("tr", null, h("td", null, `från ${p.valid_from}`), h("td", { class: "r" }, fmtCur(p.amount, p.currency)),
-      h("td", { class: "r" }, x.prices.length > 1 ? h("button", { class: "btn ghost danger", onclick: async () => { await api("DELETE", `/api/sub-prices/${p.id}`); $$("dialog").forEach((z) => z.remove()); route(); } }, "✕") : null))))),
+    h("p", { class: "muted small" }, "En prisändring gäller från datumet. Redan bokförda månader behåller sitt belopp. Spara ett nytt pris med samma datum om startpriset är fel."),
+    h("table", null, h("tbody", null, x.prices.map((p, i) => h("tr", null, h("td", null, `från ${p.valid_from}`), h("td", { class: "r" }, fmtCur(p.amount, p.currency)),
+      h("td", { class: "r" }, x.prices.length > 1 && !i && x.prices[1].valid_from > x.start_date ? h("span", { class: "muted small" }, "startpris")
+        : x.prices.length > 1 ? h("button", { class: "btn ghost danger", "aria-label": `Ta bort priset från ${p.valid_from}`, onclick: async () => { await api("DELETE", `/api/sub-prices/${p.id}`); $$("dialog").forEach((z) => z.remove()); route(); } }, "✕") : null))))),
     h("div", { class: "grid2" }, field("Nytt pris", pAmount), field("Valuta", pCur), field("Gäller från", pDate)),newPriceInfo,
     h("button", { class: "btn", type: "button", onclick: async () => { const price=await convertedPrice(pAmount,pCur); if(!price)return; await api("POST", `/api/subscriptions/${x.id}/prices`, { valid_from: pDate.value, ...price }); toast("Prisändring sparad"); $$("dialog").forEach((z) => z.remove()); route(); } }, "Lägg till prisändring")) : null;
   const target = isNew && month?.exists ? periodName([month.year, month.month]) : null;

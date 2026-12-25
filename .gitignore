@@ -21,3 +21,4 @@ uploads/
 sessions/
 secrets/
 testdata/
+!static/kronsynq.png

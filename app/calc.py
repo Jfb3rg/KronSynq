@@ -8,6 +8,7 @@ Alla belopp är heltal i ören. Principer:
 import datetime as dt
 import math
 import re
+from decimal import Decimal, InvalidOperation
 
 from . import money, subs
 from .db import get_or_create_month, reserve_id
@@ -337,6 +338,18 @@ def opening_period(conn, table, row):
     return None
 
 
+def payroll_id(conn, year, accounts):
+    """Ett befintligt extra bankkonto ska aldrig ärva lönekontots flöden."""
+    roles = dict(conn.execute(
+        "SELECT a.id,m.value FROM accounts a JOIN meta m ON m.key='secondary-bank-'||a.id WHERE a.kind='bank'"))
+    # Ett uttryckligt val gäller från valt år. Äldre år räknas med sin ursprungliga roll.
+    active = [a["id"] for a in accounts.values() if a["kind"] == "bank" and not archived_in_year(conn, a, year)]
+    chosen = [aid for aid in active if aid in roles and roles[aid] != "extra" and int(roles[aid]) <= year]
+    if chosen:
+        return max(chosen, key=lambda aid: int(roles[aid]))
+    return min((aid for aid in active if aid not in roles), default=None)
+
+
 def account_ledger(conn, account_id, until=None, *, calendar_year=None):
     """Månad för månad: in, avsättning/insättning, betalning, ut. Saldo None = okänt."""
     acc = conn.execute("SELECT * FROM accounts WHERE id=?", (account_id,)).fetchone()
@@ -381,10 +394,10 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
     accounts = accounts_by_id(conn) if acc["kind"] == "bank" else {}
     primary = {}
     if accounts:
+        # Lönekontot är samma konto även före första kända saldot. Saldot är då
+        # okänt, men ett annat bankkonto får inte ta över löner och räkningar.
         for year in {k[0] for k in keys}:
-            primary[year] = min((a["id"] for a in accounts.values() if a["kind"] == "bank"
-                                 and not archived_in_year(conn, a, year)
-                                 and not starts_after(a, year)), default=None)
+            primary[year] = payroll_id(conn, year, accounts)
     for k in sorted(keys):
         if k == start and acc["opening"] is not None:
             bal = actual = acc["opening"]
@@ -485,10 +498,11 @@ def debt_split(item):
     return amort or 0, interest or 0, known
 
 
-def debt_ledger(conn, debt_id, until=None):
+def debt_ledger(conn, debt_id, until=None, *, planned=()):
     """Skuldens historik. Saldo None = okänt, till exempel efter ett utfall utan känd fördelning.
 
     Rader med split_mismatch har amort och interest None. Ett avläst saldo gäller alltid.
+    planned är föreslagna betalningar som ännu inte är sparade.
     """
     d = conn.execute("SELECT * FROM debts WHERE id=?", (debt_id,)).fetchone()
     if not d:
@@ -497,9 +511,9 @@ def debt_ledger(conn, debt_id, until=None):
     snaps = {(r["year"], r["month"]): r["balance"] for r in conn.execute(
         "SELECT year, month, balance FROM debt_balances WHERE debt_id=?", (debt_id,))}
     pays = {}
-    for r in conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual, i.paid, i.kind, i.method, i.due_date FROM items i "
-                          "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,)):
-        r = dict(r)
+    saved = conn.execute("SELECT mo.year, mo.month, i.amort, i.interest, i.budget, i.actual, i.paid, i.kind, i.method, i.due_date FROM items i "
+                         "JOIN months mo ON mo.id=i.month_id WHERE i.debt_id=? AND i.kind='debt_payment'", (debt_id,))
+    for r in [*map(dict, saved), *(p for p in planned if p["kind"] == "debt_payment" and p["debt_id"] == debt_id)]:
         p = pays.setdefault((r["year"], r["month"]), {"amort": 0, "interest": 0, "paid": 0, "mismatch": False})
         amort, interest, known = debt_split(r)
         if booked(r, r):
@@ -551,6 +565,22 @@ def debt_payment_amount(amort, interest):
     return (amort or 0) + (interest or 0)
 
 
+def debt_before_payment(conn, debt_id, period, planned=()):
+    """Planerat saldo när månadens redan sparade betalningar är dragna. None = okänt.
+
+    Ett saldo som är avläst i samma månad är ett slutsaldo och används därför inte.
+    """
+    ledger = debt_ledger(conn, debt_id, period, planned=planned)
+    if not ledger:
+        return None
+    last = ledger["rows"][-1] if ledger["rows"] else None
+    if not last or (last["year"], last["month"]) != tuple(period):
+        return ledger["balance"]
+    if last["opening"] is None or last["split_mismatch"]:
+        return None
+    return last["opening"] - last["amort"]
+
+
 # ---------- Månadshantering ----------
 
 def shift_date(datestr, months):
@@ -569,15 +599,16 @@ COPY_FIELDS = ("kind", "label", "category", "budget", "pay_day", "method", "note
 
 def copy_month(conn, src, dst):
     from . import planning
-    return planning.apply(conn, planning.preview(conn, src, dst, "recurring"))
+    plan = planning.preview(conn, src, dst, "recurring")
+    return {**planning.apply(conn, plan), "warnings": plan["notes"]}
 
 
-def sync_subscriptions(conn, year, month):
+def sync_subscriptions(conn, year, month, *, warnings=None):
     from . import planning
     mid, _ = get_or_create_month(conn, year, month)
     _, items = load_month(conn, year, month)
     names = {planning.signature(i) for i in items}
-    rows = [r for r in planning.charges(conn, (year, month), items) if planning.signature(r) not in names and not planning.contract_match(r, items)]
+    rows = [r for r in planning.charges(conn, (year, month), items, warnings=warnings) if planning.signature(r) not in names and not planning.contract_match(r, items)]
     for row in rows:
         planning.insert(conn, mid, row)
     return len(rows)
@@ -744,11 +775,22 @@ def _num(params, key, default=0):
     if v in (None, ""):
         return default
     try:
-        value = float(str(v).replace(",", ".").replace(" ", ""))
-    except ValueError:
+        value = Decimal(str(v).replace(",", ".").replace(" ", ""))
+    except InvalidOperation:
         raise ValueError(f"Ogiltigt tal för {PARAM_NAMES[key]}.")
-    if not math.isfinite(value):
+    if not math.isfinite(value) or not math.isfinite(float(value)):
         raise ValueError(f"Ogiltigt tal för {PARAM_NAMES[key]}.")
+    return value
+
+
+def _calc_ore(num, den, label):
+    """Exakta decimaltal och en enda avrundning, med samma regel som övriga belopp."""
+    try:
+        value = money.div_round(num, den)
+    except ArithmeticError:
+        value = None
+    if value is None or abs(value) > 10**15:
+        raise ValueError(f"Beloppet är för stort för {label}.")
     return value
 
 
@@ -765,13 +807,13 @@ def calc_preview(ctype, params):
                 raise ValueError(f"Antal dagar kan inte vara negativt för {name}.")
             per_day = _amt(p, "deduction_per_day")
             other = _amt(p, "other_deduction")
-            ded = int(round(days * per_day)) + other
+            ded = _calc_ore(days * per_day, 1, name) + other
             res = base - ded
             if params.get("floor_zero", True) and res < 0:
                 res = 0
             total += res
             lines.append({"label": name, "amount": res,
-                          "text": f"{name}: {_f(base)} − ({days:g} dagar × {_f(per_day)} + {_f(other)}) = {_f(res)}"})
+                          "text": f"{name}: {_f(base)} − ({float(days):g} dagar × {_f(per_day)} + {_f(other)}) = {_f(res)}"})
         return {"lines": lines, "total": total, "text": f"Underhåll totalt = {_f(total)}"}
     if ctype in ("boende", "parkering", "fordon", "fri"):
         total = 0
@@ -782,10 +824,10 @@ def calc_preview(ctype, params):
                 raise ValueError(f"Antal månader måste vara större än 0 för {r.get('label') or 'Rad'}.")
             qty = _num(r, "qty", 1)
             share = _num(r, "share_pct", 100)
-            val = int(round(amount * qty / per * share / 100))
+            val = _calc_ore(amount * qty * share, per * 100, r.get("label") or "Rad")
             total += val
             lines.append({"label": r.get("label") or "Rad", "amount": val,
-                          "text": f"{r.get('label') or 'Rad'}: {_f(amount)} × {qty:g} / {per:g} mån × {share:g} % = {_f(val)}"})
+                          "text": f"{r.get('label') or 'Rad'}: {_f(amount)} × {float(qty):g} / {float(per):g} mån × {float(share):g} % = {_f(val)}"})
         return {"lines": lines, "total": total, "text": f"Per månad = {_f(total)}"}
     raise ValueError("Okänd kalkyltyp")
 

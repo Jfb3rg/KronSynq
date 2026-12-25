@@ -172,6 +172,9 @@ const FLAG_TITLE = {
   formula_no_cache: "Formler utan sparat resultat", empty_value: "Tomma värden", autogiro_savings: "Sparande i autogiro", moved_row: "Flyttade rader",
   layout: "Osäker radplacering – måste väljas", extra_row: "Belopp utan säker summa – måste väljas", merge_conflict: "Sammanfoga: osäkra poster – måste väljas",
   empty_month: "Tomma månadsblad", label_check: "Oväntad etikett", method_check: "Betalsätt att kontrollera",
+  year_mismatch: "Kontrollera året – måste väljas", unknown_value: "Okända belopp – måste väljas", merge_field: "Bruttolön och levnadsbudget vid Sammanfoga",
+  replace_loss: "Uppgifter som ändras eller försvinner vid Ersätt", merged_row: "Samlingsrader som inte stämmer – måste väljas",
+  merged_old: "Samlingsrader utan delposter", recurring_mixed: "Återkommande eller engångspost – måste väljas",
   text_amount: "Text i beloppsceller", no_label: "Belopp utan etikett", debt_incomplete: "Ofullständiga skuldrader",
 };
 function fileField(label, input) {
@@ -292,7 +295,7 @@ VIEWS.import = async (args, tok) => {
     result,
     h("div", { class: "cards2" },
       h("section", { id: "export-card", class: "card" }, h("h2", null, "Exportera till Excel"),
-        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Betalmarkeringar, dragningsdatum, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq."),
+        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Betalmarkeringar, dragningsdatum, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq. Bladet ÄNDRA!! i filen listar blad som saknas, formler som har ersatts med värden och rader som har slagits ihop."),
         h("div", { class: "row" }, field("År", exYear), h("button", { class: "btn", onclick: async () => { const b = await api("GET", `/api/export/${exYear.value}.xlsx`); download(b, `kronsynq-${exYear.value}.xlsx`); } }, "Ladda ned XLSX"))),
       h("section", { id: "backup-card", class: "card" }, h("h2", null, "Säkerhetskopia av allt"),
         h("p", { class: "muted small" }, "Hela databasen med alla år, betalmarkeringar, historik och inställningar. Det är den här kopian som behövs för att återställa KronSynq."),
@@ -301,13 +304,17 @@ VIEWS.import = async (args, tok) => {
       hist.imports.length ? h("div", { class: "tablewrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Fil"), h("th", null, "År"), h("th", null, "Tid"), h("th", null, "Resultat"), h("th", null, "Sparade blad"), h("th"))),
         h("tbody", null, hist.imports.map((b) => h("tr", { class: b.undone ? "paid" : null },
-          h("td", null, b.id), h("td", null, b.filename, h("div", { class: "muted small" }, b.file_sha256.slice(0, 12) + "…")), h("td", null, b.year), h("td", null, b.created),
+          h("td", null, b.id), h("td", null, b.filename, h("div", { class: "muted small" }, b.file_sha256.slice(0, 12) + "…")), h("td", null, b.year, b.summary.file_year ? h("div", { class: "muted small" }, `filen gällde ${b.summary.file_year}`) : null), h("td", null, b.created),
           h("td", { class: "small" }, b.undone ? "ångrad" : `${b.summary.items || 0} poster, ${b.summary.months_created || 0} nya månader${(b.summary.months_skipped || []).length ? `, ${b.summary.months_skipped.length} överhoppade` : ""}${(b.summary.months_empty || []).length ? `, ${b.summary.months_empty.length} tomma blad` : ""}`,
-            (b.summary.skipped_items || []).length ? h("button", { class: "btn ghost small", onclick: () => skippedDialog(b.summary) }, `${b.summary.skipped_items.length} rader lades inte till`) : null),
+            (b.summary.skipped_items || []).length ? h("button", { class: "btn ghost small", onclick: () => skippedDialog(b.summary) }, `${b.summary.skipped_items.length} rader lades inte till`) : null,
+            undoReport(b) ? h("button", { class: "btn ghost small", onclick: () => undoDialog(b) }, "Visa vad som behölls") : null),
           h("td", null, b.sheets.map((sn) => h("button", { class: "btn ghost small", onclick: () => sheetDialog(b.id, sn, b.year) }, sn))),
           h("td", { class: "r" }, b.undone ? null : h("button", { class: "btn", onclick: async () => {
-            if (!(await confirmDialog("Ångra import", "Importerade poster som du inte har ändrat tas bort. Ändrade poster behålls. Om något inte går att återställa säkert avbryts ångringen.", "Ångra import", true))) return;
-            await api("POST", `/api/imports/${b.id}/undo`, {}); toast("Importen ångrades"); route();
+            if (!(await confirmDialog("Ångra import", "Importerade poster som du inte har ändrat tas bort. Ändrade och egna poster behålls och visas efteråt. Bruttolön och levnadsbudget från filen tas bort. Om något inte går att återställa säkert avbryts ångringen.", "Ångra import", true))) return;
+            const after = await api("POST", `/api/imports/${b.id}/undo`, {});
+            toast("Importen ångrades"); await route();
+            const done = after.imports.find((x) => x.id === b.id);
+            if (done && undoReport(done)) undoDialog(done);
           } }, "Ångra"))))))) : h("p", { class: "muted" }, "Inga importer ännu.")));
 };
 
@@ -330,10 +337,15 @@ function importPlan() {
     for (const id of how === "merge" ? n.open_merge : n.open) out.open.add(id);
   }
   for (const f of IMP.preview.flags) {
-    if (f.type === "replace_links" && importStrategy(f.data.month) === "replace" && IMP.decisions[f.id] === "stop") out.open.add(f.id);
+    if (IMP.decisions[f.id] !== "stop") continue;
+    if (f.type === "year_mismatch") out.open.add(f.id);
+    if (["replace_links", "replace_loss"].includes(f.type) && importStrategy(f.data.month) === "replace" && replaceNeedsAnswer(f)) out.open.add(f.id);
   }
   return out;
 }
+
+/* Dina andra val kan ha gjort att inget längre försvinner. */
+const replaceNeedsAnswer = (f) => f.type === "replace_links" || !!IMP.planned[f.data.month]?.replace?.losses;
 
 const importPosts = (n) => `${n} ${n === 1 ? "post" : "poster"}`;
 
@@ -342,8 +354,8 @@ function importQuestions() {
   const groups = new Map();
   for (const f of IMP.preview.flags) {
     if (!f.options.length) continue;
-    if (f.type === "merge_conflict" && importStrategy(f.data.month) !== "merge") continue;
-    if (f.type === "replace_links" && importStrategy(f.data.month) !== "replace") continue;
+    if (["merge_conflict", "merge_field"].includes(f.type) && importStrategy(f.data.month) !== "merge") continue;
+    if (["replace_links", "replace_loss"].includes(f.type) && (importStrategy(f.data.month) !== "replace" || !replaceNeedsAnswer(f))) continue;
     if (!groups.has(f.type)) groups.set(f.type, []);
     groups.get(f.type).push(f);
   }
@@ -371,14 +383,15 @@ function drawImportOverview() {
   box.replaceChildren(
     h("p", { id: "imp-expected", class: "imp-expected" }, h("strong", null, importPosts(plan.total)), " läggs till"),
     h("p", { id: "imp-left", class: left ? "imp-left open" : "imp-left" }, left
-      ? `${left} beslut återstår innan importen kan genomföras.` : "Inga beslut återstår. Du kan ändra förvalen innan du importerar."),
+      ? `${left} beslut återstår innan importen kan genomföras.` : groups.length ? "Inga beslut återstår. Du kan ändra förvalen innan du importerar."
+        : "Inga beslut återstår. Filen gav inga frågor."),
     groups.length ? h("ul", { class: "imp-decisions" }, groups.map(([type, fl]) => {
       const open = fl.filter((f) => plan.open.has(f.id)).length;
       const changed = fl.filter((f) => IMP.decisions[f.id] !== f.default).length;
       return h("li", { dataset: { decision: type } },
         h("button", { class: "amount-link", type: "button", onclick: () => showImportGroup(type) }, `${FLAG_TITLE[type] || type} (${fl.length})`),
         h("span", { class: "badge " + (open ? "bad" : changed ? "good" : "") }, open ? `${open} att välja` : fl.some((f) => f.default === "stop" && IMP.decisions[f.id] === "stop") ? "Behövs inte" : changed ? "Valt" : "Förval"));
-    })) : null,
+    })) : "",  // replaceChildren skriver ut null som text
     h("details", { class: "imp-count", open: opened }, h("summary", null, "Så räknas antalet"),
       h("table", { class: "small" }, h("tbody", null,
         line("Rader på månadsbladen", plan.rows, ""),
@@ -404,8 +417,8 @@ function drawImportQuestions() {
   if (!box || !IMP.preview) return;
   const before = new Map($$("details[data-type]", box).map((el) => [el.dataset.type, el.open]));
   const cards = importQuestions().map(([type, fl]) => {
-    // Koppling till lån och konton väljs rad för rad.
-    const single = ["loan_link", "account_link", "replace_links", "pay_day", "reserve_sum"].includes(type);
+    // Koppling till lån och konton samt frågor med egna belopp väljs rad för rad.
+    const single = ["loan_link", "account_link", "replace_links", "replace_loss", "pay_day", "reserve_sum", "year_mismatch", "unknown_value", "merge_field", "merged_row", "recurring_mixed"].includes(type);
     const bulk = !single && fl.length > 1 ? select([["", "Sätt alla till…"], ...fl[0].options.filter((o) => o.value !== "stop").map((o) => [o.value, o.label])], "", { "aria-label": `Sätt alla: ${FLAG_TITLE[type] || type}` }) : null;
     const rows = fl.map(importQuestion);
     if (bulk) bulk.addEventListener("change", () => {
@@ -433,21 +446,39 @@ function importNotes(p) {
   const types = Object.keys(groups);
   if (!types.length) return null;
   // Rader som inte kunde läsas ska synas utan att användaren letar.
-  const lost = types.some((t) => ["text_amount", "method_check", "label_check", "moved_row", "debt_incomplete", "loan_split", "pay_day"].includes(t));
+  const lost = types.some((t) => ["text_amount", "method_check", "label_check", "moved_row", "debt_incomplete", "loan_split", "pay_day", "merged_old"].includes(t));
   return h("details", { class: "card", id: "imp-notes", open: lost }, h("summary", null, h("strong", null, `Upplysningar om filen (${types.reduce((n, t) => n + groups[t].length, 0)})`)),
     types.map((t) => h("div", null, h("h3", null, FLAG_TITLE[t] || t), h("ul", { class: "small" }, groups[t].map((f) => h("li", null, f.text))))));
+}
+
+/* Exakt vad Ersätt gör med månaden. Serverns jämförelse räknas om efter varje val. */
+function replaceDetails(month) {
+  const d = IMP.planned[month]?.replace;
+  if (!d) return null;
+  const rows = (items, what) => items.map((r) => h("tr", null, h("td", null, what), h("td", { class: "file-name" }, h("strong", null, r.label), h("div", { class: "muted small" }, KINDS[r.kind] || r.kind),
+    r.details.map((t) => h("div", null, t))), h("td", { class: "r" }, amtSpan(r.amount))));
+  return h("details", { open: true, dataset: { replace: month } }, h("summary", null, `Ersätt ${monthName(month)}: ${d.removed.length} försvinner, ${d.changed.length} ändras, ${d.added.length} läggs till`),
+    d.month.map((t) => h("p", { class: "small" }, t + ".")),
+    d.losses ? null : h("p", { class: "muted small" }, "Inga befintliga uppgifter ändras eller försvinner."),
+    h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null,
+      rows(d.removed, "Försvinner"), rows(d.changed, "Ändras"), rows(d.added, "Läggs till")))));
 }
 
 function importExisting(p) {
   const held = p.existing_months.filter((m) => !m.blank), blank = p.existing_months.filter((m) => m.blank);
   if (!p.existing_months.length) return null;
   const plans = h("div");
-  const drawPlans = () => plans.replaceChildren(...p.merge_plan.filter((x) => IMP.strategies[x.month] === "merge").map((x) => {
-    const n = (st) => x.rows.filter((r) => r.status === st).length;
-    return h("details", null, h("summary", null, `Sammanfoga ${monthName(x.month)}: ${n("new")} nya, ${n("same")} finns redan, ${n("conflict")} att välja`),
-      h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, x.rows.map((r) => h("tr", null, h("td", { class: "muted" }, r.ref), h("td", null, r.label), h("td", { class: "r" }, amtSpan(r.amount)),
-        h("td", null, r.status === "new" ? "läggs till" : r.reason)))))));
-  }));
+  const drawPlans = () => {
+    const closed = new Set($$("details[data-replace]:not([open])", plans).map((el) => el.dataset.replace));
+    plans.replaceChildren(...held.filter((x) => IMP.strategies[x.month] === "replace").map((x) => replaceDetails(x.month)).filter(Boolean), ...p.merge_plan.filter((x) => IMP.strategies[x.month] === "merge").map((x) => {
+      const n = (st) => x.rows.filter((r) => r.status === st).length;
+      return h("details", null, h("summary", null, `Sammanfoga ${monthName(x.month)}: ${n("new")} nya, ${n("same")} finns redan, ${n("conflict")} att välja`),
+        h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, x.rows.map((r) => h("tr", null, h("td", { class: "muted" }, r.ref), h("td", null, r.label), h("td", { class: "r" }, amtSpan(r.amount)),
+          h("td", null, r.status === "new" ? "läggs till" : r.reason)))))));
+    }));
+    for (const el of $$("details[data-replace]", plans)) if (closed.has(el.dataset.replace)) el.open = false;
+  };
+  IMP.drawPlans = drawPlans;
   const update = () => { drawPlans(); drawImportQuestions(); drawImportOverview(); };
   const choices = [["skip", "Hoppa över"], ["merge", "Sammanfoga"], ["replace", "Ersätt"]];
   const fields = held.map((em) => {
@@ -464,19 +495,21 @@ function importExisting(p) {
   return h("section", { class: "card", id: "imp-existing" }, h("h2", null, `Månader som redan finns för ${p.year}`),
     held.length ? [h("ul", { class: "muted small" },
       h("li", null, h("strong", null, "Hoppa över"), " lämnar månaden som den är."),
-      h("li", null, h("strong", null, "Sammanfoga"), " lägger bara till rader som saknas."),
-      h("li", null, h("strong", null, "Ersätt"), " tar bort månadens poster och läser in filens. Ångra import återställer dem.")),
+      h("li", null, h("strong", null, "Sammanfoga"), " lägger bara till rader som saknas. Skiljer sig bruttolön eller levnadsbudget får du välja vilken som gäller."),
+      h("li", null, h("strong", null, "Ersätt"), " tar bort månadens poster och läser in filens. Ändringarna visas här innan du importerar. En säkerhetskopia sparas och kontrolleras först. Ångra import återställer posterna om inget har ändrats efteråt.")),
       all ? h("div", { class: "row" }, all) : null,
-      h("div", { class: "grid2" }, fields.map(([em, sel]) => field(`${cap(monthName(em.month))} (${em.items} poster)`, sel))), plans] : null,
+      h("div", { class: "grid2" }, fields.map(([em, sel]) => field(`${cap(monthName(em.month))} (${em.items} poster${em.done ? ", Klar" : ""})`, sel))), plans] : null,
     blank.length ? h("p", { class: "muted small" }, `Tomma i KronSynq och fylls från filen: ${blank.map((m) => monthName(m.month)).join(", ")}.`) : null);
 }
 
 function renderImportPreview(box) {
   const p = IMP.preview;
   const months = p.months.filter((m) => !m.empty), empty = p.months.filter((m) => m.empty);
+  IMP.drawPlans = null;
   box.replaceChildren(
     h("section", { class: "card", id: "imp-overview" }, h("h2", null, `Förhandsgranskning: ${p.filename}`),
       p.duplicate_file ? h("div", { class: "warn" }, h("strong", null, "Dubblett: "), `Samma fil importerades redan (#${p.duplicate_of.id}, ${p.duplicate_of.created}). Ångra den tidigare importen eller fortsätt med Importera ändå.`) : null,
+      p.file_year ? h("p", { class: "muted small", id: "imp-year" }, `Filens år ${p.file_year}. Läses in i ${p.year}.`) : null,
       p.warnings.map((w) => h("div", { class: "warn" }, w)),
       h("div", { id: "imp-overview-body" }),
       empty.map((m) => h("p", { class: "muted small" }, `Blad ${m.sheet}: inga angivna belopp.`))),
@@ -485,7 +518,7 @@ function renderImportPreview(box) {
     h("details", { class: "card", open: true }, h("summary", null, h("h2", null, "Äldre kalkyl och förslag sida vid sida")), h("div", { id: "imp-compare" })),
     ...[importNotes(p)].filter(Boolean),
     h("details", { class: "card", id: "imp-months" }, h("summary", null, h("h2", null, `Poster per månad (${months.length} månader)`)), months.map((m) => h("details", null,
-      h("summary", null, `Blad ${m.sheet}: ${m.items.length} rader, brutto ${fmt(m.fields.gross)}, levnad ${fmt(m.fields.living)}, transport ${fmt(m.fields.transport)}, skattereserv ${fmt(m.fields.tax)}`),
+      h("summary", null, `Blad ${m.sheet}: ${m.items.length} rader` + [["brutto", "gross"], ["levnad", "living"], ["transport", "transport"], ["skattereserv", "tax"]].map(([t, k]) => `, ${t} ${m.unknown[k] ? "okänt" : fmt(m.fields[k])}`).join("")),
       h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, m.items.map((i) => h("tr", null, h("td", { class: "muted" }, i.ref), h("td", null, i.label), h("td", null, KINDS[i.kind] || i.kind), h("td", null, i.marker), h("td", { class: "r" }, amtSpan(i.amount)))),
         Object.entries(m.field_links).map(([key, x]) => h("tr", null, h("td", { class: "muted" }, x.ref), h("td", null, key === "transport" ? "Transport" : "Fordonsskatt & linser"), h("td", null, KINDS.reserve_alloc), h("td"), h("td", { class: "r" }, amtSpan(x.amount)))),
         m.debts.map((x) => h("tr", null, h("td", { class: "muted" }, x.ref), h("td", null, x.label), h("td", null, "Skuldsaldo"), h("td"), h("td", { class: "r" }, amtSpan(x.balance)))))))))),
@@ -507,17 +540,35 @@ async function refreshCompare() {
   const p = IMP.preview;
   if (!p || !$("#imp-compare")) return;
   const mine = ++IMP.serial;
+  const submit = $("#imp-result .imp-actions .primary");
+  if (submit) submit.disabled = true;
   let r;
   try { r = await api("POST", "/api/import/compare", { token: p.token, decisions: IMP.decisions }); }
   catch { return; } // api visar felet
   const box = $("#imp-compare");
   if (mine !== IMP.serial || IMP.preview !== p || !box) return;
-  for (const m of r.months) IMP.planned[m.month] = m.proposal.planned;
+  let redraw = false;
+  for (const m of r.months) {
+    const next = m.proposal.planned, prev = IMP.planned[m.month];
+    if (JSON.stringify(prev?.replace) !== JSON.stringify(next.replace)) {
+      // Ett tidigare godkännande gäller bara den granskade listan.
+      for (const f of p.flags) {
+        if (["replace_links", "replace_loss"].includes(f.type) && f.data.month === m.month) {
+          IMP.decisions[f.id] = f.default;
+          redraw = true;
+        }
+      }
+    }
+    IMP.planned[m.month] = next;
+  }
+  if (redraw) drawImportQuestions();
+  if (submit) submit.disabled = false;
+  IMP.drawPlans?.();
   drawImportOverview();
   const empty = new Set(p.months.filter((m) => m.empty).map((m) => m.month));
   box.replaceChildren(h("div", { class: "tablewrap" }, h("table", { class: "side-by-side small" },
     h("thead", null, h("tr", null, h("th", null, "Blad"), h("th", null, "Cell"), h("th", null, "Kontrollvärde"), h("th", { class: "r" }, "Äldre kalkyl"), h("th", { class: "r" }, "Förslag"), h("th", { class: "r" }, "Skillnad"), h("th", null, "Kommentar"))),
-    h("tbody", null, r.months.filter((m) => !empty.has(m.month)).flatMap((m) => m.comparison.filter((c) => c.diff || c.metric === "disposable" || c.error).map((c) => h("tr", null,
+    h("tbody", null, r.months.filter((m) => !empty.has(m.month)).flatMap((m) => m.comparison.filter((c) => c.diff || c.metric === "disposable" || c.error || (c.metric && c.proposal === null)).map((c) => h("tr", null,
       h("td", null, m.month), h("td", null, c.ref, c.computed ? h("span", { class: "badge", title: "Formel utan sparat resultat – säkert beräknad" }, "beräknad") : null), h("td", null, c.label),
       h("td", { class: "r" }, c.legacy === null ? "—" : amtSpan(c.legacy)), h("td", { class: "r" }, c.proposal === null ? "—" : amtSpan(c.proposal)),
       h("td", { class: "r diff" }, c.diff ? amtSpan(c.diff, { plus: true }) : "0"), h("td", { class: "small muted" }, c.error || c.note))))))),
@@ -557,21 +608,108 @@ function skippedDialog(summary) {
   [{ label: "Stäng", cls: "primary" }], { noFocus: true });
 }
 
+/* Vad en ångrad import lämnade kvar och återställde. Äldre ångringar saknar uppgiften. */
+function undoReport(b) {
+  const u = b.undone && b.summary.undo;
+  return u && (u.kept.length || u.cleared.length || u.status.length) ? u : null;
+}
+
+function undoDialog(b) {
+  const u = undoReport(b), labels = { new: "Ej påbörjad", started: "Påbörjad", done: "Klar" };
+  dialog("Efter ångrad import", h("div", null,
+    u.kept.length ? [h("p", null, "Dessa poster finns kvar:"), h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, u.kept.map((x) => h("tr", null,
+      h("td", null, cap(monthName(x.month))), h("td", null, x.label), h("td", { class: "r" }, amtSpan(x.amount)), h("td", null, x.own ? "Egen post" : "Ändrad efter importen"))))))] : null,
+    u.cleared.map((x) => h("p", null, `${cap(monthName(x.month))}: bruttolön ${fmt(x.gross)} och levnadsbudget ${fmt(x.living)} kom från filen och togs bort.`)),
+    u.status.map((x) => h("p", null, `${cap(monthName(x.month))}: din status ${labels[x.status] || x.status} behölls. Kontrollera att den fortfarande stämmer.`))),
+  [{ label: "Stäng", cls: "primary" }], { noFocus: true });
+}
+
 async function sheetDialog(batch, name, year) {
   const d = await api("GET", `/api/imports/${batch}/sheets/${encodeURIComponent(name)}`);
   excelSheet(d, name, year);
 }
 
-function manualMap(cell, sheet, year) {
-  const y = h("input", { type: "number", value: year || ST.year }), m = select(MONTHS.map((n, i) => [i + 1, cap(n)]), ST.month);
-  const kinds = KINDS;
-  const kind = select(Object.entries(kinds), "bill"), label = h("input", { value: `${sheet}!${cell.ref}` }), amt = amountInput(Math.round(cell.v * 100));
-  dialog("Mappa cell manuellt", h("div", { class: "grid2" }, field("År", y), field("Månad", m), field("Typ", kind), field("Benämning", label), field("Belopp", amt)), [
+/* Servern räknar om cellen till ören. Äldre importer saknar uppgiften och tolkas som inskriven text, aldrig med flyttal. */
+function cellOre(cell) {
+  if (Number.isSafeInteger(cell.ore)) return cell.ore;
+  try { return parseKr(String(cell.v).replace(".", ",")); } catch { return null; }
+}
+
+async function manualMap(cell, sheet, year) {
+  const y = h("input", { type: "number", min: 1900, max: 2200, value: year || ST.year }), m = select(MONTHS.map((n, i) => [i + 1, cap(n)]), ST.month);
+  const kind = select(Object.entries(KINDS), "bill"), label = h("input", { value: `${sheet}!${cell.ref}` }), amt = amountInput(cellOre(cell));
+  const links = h("div", { class: "map-links" });
+  let data = null, account = null, debt = null, cls = null, amort = null, interest = null, serial = 0;
+
+  async function load() {
+    const mine = ++serial, wanted = Number(y.value);
+    data = null;
+    if (!Number.isInteger(wanted) || wanted < 1900 || wanted > 2200) return draw();
+    try {
+      const got = await api("GET", `/api/accounts?year=${wanted}`, undefined, { quiet: true });
+      if (mine === serial) data = got;
+    } catch { /* draw visar att uppgiften saknas */ }
+    if (mine === serial) draw();
+  }
+
+  /* Visar bara de val som posttypen behöver. Inget konto eller lån väljs åt användaren. */
+  function draw() {
+    const before = { account: account?.value, debt: debt?.value };
+    account = debt = cls = amort = interest = null;
+    const k = kind.value, reserve = ["reserve_alloc", "reserve_payment"].includes(k), saving = k === "savings_transfer";
+    if (!reserve && !saving && k !== "debt_payment") return links.replaceChildren();
+    if (!data) return links.replaceChildren(h("p", { class: "muted small", role: "status" }, "Konton och lån kunde inte läsas ännu. Kontrollera året."));
+    const keep = (el, value) => { if (Array.from(el.options).some((o) => o.value === value)) el.value = value; return el; };
+    if (k === "debt_payment") {
+      const debts = data.debts.filter((d) => !d.archived);
+      debt = keep(select([["", "Välj lån…"], ...debts.map((d) => [d.id, d.name])], ""), before.debt);
+      amort = amountInput(null); interest = amountInput(null);
+      return links.replaceChildren(debts.length ? "" : h("p", { class: "warn" }, "Det finns inget aktivt lån. Lägg först till lånet under Skulder & sparande."),
+        h("div", { class: "grid2" }, field("Lån", debt), field("Amortering (valfritt)", amort), field("Ränta (valfritt)", interest)));
+    }
+    const list = data.accounts.filter((a) => !a.archived && (reserve ? a.kind === "reserve" : a.kind !== "reserve"));
+    const name = (a) => a.name + (list.filter((x) => x.name === a.name).length > 1 ? ` (nr ${a.id})` : "") + (saving ? ` · ${ACC_KIND[a.purpose === "isk" ? "isk" : a.kind]}` : "");
+    account = keep(select([["", reserve ? "Välj reserv…" : "Välj konto…"], ...list.map((a) => [a.id, name(a)]), ...(saving ? [["none", "Utan konto"]] : [])], ""), before.account);
+    const extra = h("div");
+    const drawClass = () => {
+      const tax = k === "reserve_payment" && list.find((a) => String(a.id) === account.value)?.purpose === "tax";
+      cls = tax ? select([["", "Välj…"], ["tax", "Fordonsskatt"], ["lenses", "Linser"]], "") : null;
+      extra.replaceChildren(cls ? field("Betalningen gäller", cls) : "");
+    };
+    account.addEventListener("change", drawClass);
+    links.replaceChildren(list.length ? "" : h("p", { class: "warn" }, reserve ? "Det finns ingen aktiv reserv. Skapa den först under Skulder & sparande." : "Det finns inget aktivt sparkonto."),
+      h("div", { class: "grid2" }, field(reserve ? "Reserv" : "Konto", account), extra));
+    drawClass();
+  }
+
+  function need(el, text) {
+    if (el && !el.value) { el.focus(); throw new Error(text); }
+  }
+
+  kind.addEventListener("change", draw);
+  y.addEventListener("change", load);
+  dialog("Mappa cell manuellt", h("div", null, h("div", { class: "grid2" }, field("År", y), field("Månad", m), field("Typ", kind), field("Benämning", label), field("Belopp", amt)), links), [
     { label: "Avbryt" },
     { label: "Skapa post", cls: "primary", onClick: async () => {
-      await api("POST", "/api/items", { year: Number(y.value), month: Number(m.value), kind: kind.value, label: label.value, budget: readAmount(amt, { allowEmpty: false }), recurring: false, note: `Manuellt mappad från ${sheet}!${cell.ref}` });
+      const k = kind.value, body = { year: Number(y.value), month: Number(m.value), kind: k, label: label.value, budget: readAmount(amt, { allowEmpty: false }), recurring: false, note: `Manuellt mappad från ${sheet}!${cell.ref}` };
+      if (["reserve_alloc", "reserve_payment", "savings_transfer", "debt_payment"].includes(k) && !account && !debt) throw new Error("Konton och lån har inte lästs in. Kontrollera året och försök igen.");
+      need(account, k === "savings_transfer" ? "Välj konto eller Utan konto." : "Välj vilken reserv beloppet gäller.");
+      need(debt, "Välj vilket lån betalningen gäller.");
+      need(cls, "Välj om betalningen gäller fordonsskatt eller linser.");
+      if (account && account.value !== "none") body.account_id = Number(account.value);
+      if (cls) body.payment_class = cls.value;
+      if (debt) {
+        body.debt_id = Number(debt.value);
+        const parts = [readAmount(amort), readAmount(interest)];
+        if (parts.some((v) => v !== null)) {
+          if ((parts[0] || 0) + (parts[1] || 0) !== body.budget) { amort.focus(); throw new Error("Amortering och ränta ska tillsammans bli beloppet. Lämna båda tomma om fördelningen är okänd."); }
+          body.amort = parts[0] || 0; body.interest = parts[1] || 0;
+        }
+      }
+      await api("POST", "/api/items", body, { quiet: true });
       toast("Post skapad");
     } }]);
+  load();
 }
 
 /* ---------- inställningar ---------- */

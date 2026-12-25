@@ -49,6 +49,9 @@ header.top { position: sticky; top: 0; z-index: 20; background: var(--surface); 
 .top-inner { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
 .brand { font-weight: 700; font-size: 17px; letter-spacing: -.01em; white-space: nowrap; }
 .brand span { color: var(--accent); }
+.brand-mark { vertical-align: middle; margin-right: 7px; }
+@media (max-width: 520px) { .brand-mark { display: none; } }
+.auth-mark { display: block; margin: 0 0 12px; }
 nav.tabs { max-width: 1400px; margin: 0 auto; display: flex; gap: 2px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
 nav.tabs::-webkit-scrollbar { display: none; }
 nav.tabs a { padding: 10px 12px; text-decoration: none; color: var(--text-2); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }

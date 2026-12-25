@@ -6,8 +6,9 @@ from openpyxl.styles import Font, PatternFill
 
 from . import calc, money
 from .db import reserve_id
-from .xlsx_import import LENSES, MAIN_COLUMNS, OWN_LABELS, VEHICLE_TAX, payment_type
-from .xlsx_util import MERGED, META_COLUMNS, RESERVE_TYPES, clean_text, save_with_cache
+from .formula import Evaluator, FormulaError
+from .xlsx_import import EXPORT_HEAD, LENSES, MAIN_COLUMNS, OWN_LABELS, VEHICLE_TAX, merge_group, payment_type
+from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, save_with_cache
 
 SHEET_ORDER = ["ÄNDRA!!"] + [str(i) for i in range(1, 13)] + ["Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd",
                                                               "Unerhåll uträkning avdrag", "Blad1"]
@@ -28,6 +29,9 @@ def kr(ore):
 
 
 CLEANED = "Osynliga tecken togs bort i exporten"
+NOTE = "Skillnad i exporten: "
+RESERVE_HELP = "H14:H15 är betalningar ur reserv/kreditkortsfaktura och ingår inte i H33."
+MAX_LISTED = 30  # celler per blad som räknas upp i bladet ÄNDRA!!
 META = {key: col for key, (col, _) in META_COLUMNS.items()}
 
 
@@ -42,17 +46,23 @@ def _text(ws, cref, value, bad=None):
         ws[cref].data_type = "s"
 
 
-def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None, bad=None):
-    """Fyll rader; överskott slås ihop i sista raden så att summan alltid stämmer."""
+def _recurring(values):
+    """Ja, Nej eller Blandat för en cell som kan vara summan av flera poster."""
+    values = {bool(v) for v in values}
+    return None if not values else MIXED if len(values) > 1 else YES if values.pop() else NO
+
+
+def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None, bad=None,
+          group="", rec=None, parts=None):
+    """Fyll rader. Överskott slås ihop på samlingsrader så att summan alltid stämmer.
+
+    Varje samlingsrad får en nyckel. Delposterna läggs i parts och skrivs i egna kolumner, så att lån, konton och
+    övriga uppgifter finns kvar vid återimport.
+    """
     if len(entries) > len(rows):
         # En summerad rad måste ha samma effekt på sparande, autogiro och kreditköp.
         def group_key(e):
-            saving = e.get("kind") == "savings_transfer"
-            if e.get("method") == "kreditkort":
-                return saving, "kreditkort"
-            if method_col and calc.direct_debit(e):
-                return saving, "autogiro"
-            return saving, "manuell" if method_col else ""
+            return merge_group(e, bool(method_col))
 
         split = len(rows) - 1
         while split + len({group_key(e) for e in entries[split:]}) > len(rows):
@@ -61,12 +71,19 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
         groups = {}
         for e in entries[split:]:
             groups.setdefault(group_key(e), []).append(e)
-        for (saving, method), group in groups.items():
+        number = 0
+        for (saving, method), members in groups.items():
+            if len(members) == 1:
+                head.append(members[0])  # en ensam post ryms på raden som den är
+                continue
+            number += 1
+            key = f"{group}#{number}"
+            parts.extend((key, e) for e in members)
             label = "Övrigt sparande" if saving else "Övriga kreditköp" if method == "kreditkort" else "Övrigt"
             kind = "savings_transfer" if saving else "autogiro" if method_col == "AC" else ""
-            head.append({"label": f"{label} ({len(group)} poster)", "amount": sum(e["amount"] for e in group),
-                         "method": method, "kind": kind, "marker": "", "info": "",
-                         "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in group) else {}})
+            head.append({"label": f"{label} ({len(members)} poster)", "amount": sum(e["amount"] for e in members),
+                         "method": method, "kind": kind, "marker": "", "info": "", "key": key,
+                         "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in members) else {}})
         entries = head
     for r, e in zip(rows, entries):
         if e.get("kind") == "savings_transfer":
@@ -82,6 +99,11 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
                 ws[f"{META[key]}{r}"] = value
             elif value:
                 _text(ws, f"{META[key]}{r}", value, bad)
+        if e.get("key"):
+            cell = ws[f"{META['merged']}{r}"]  # fasta räkningar och abonnemang kan ha samlingsrad på samma rad
+            cell.value = ", ".join(filter(None, (cell.value, e["key"])))
+        elif rec and e.get("recurring") is not None:
+            ws[f"{META[rec]}{r}"] = _recurring([e["recurring"]])
         _text(ws, f"{lab_col}{r}", e["label"], bad)
         ws[f"{val_col}{r}"] = kr(e["amount"])
         if method_col and e.get("method"):
@@ -90,6 +112,87 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             _text(ws, f"{marker_col}{r}", e["marker"], bad)
         if info_col and e.get("info"):
             _text(ws, f"{info_col}{r}", e["info"], bad)
+
+
+def _write_parts(ws, parts, bad):
+    for row, (key, e) in enumerate(parts, 2):
+        meta = e.get("meta", {})
+        for name, value in (("part_of", key), ("part_label", e["label"]), ("part_kind", calc.KIND_LABEL.get(e.get("kind"))),
+                            ("part_method", e.get("method")), ("part_debt", e.get("debt")),
+                            ("part_debt_id", meta.get("pay_debt") or meta.get("bal_debt")),
+                            ("part_acc", meta.get("sav_name")), ("part_acc_kind", meta.get("sav_kind")),
+                            ("part_acc_id", meta.get("sav_id")), ("part_marker", e.get("marker")),
+                            ("part_note", e.get("note"))):
+            if value:
+                _text(ws, f"{META[name]}{row}", value, bad)
+        for name, value in (("part_amount", kr(e["amount"])), ("part_amort", kr(e.get("amort"))),
+                            ("part_interest", kr(e.get("interest"))), ("part_day", meta.get("pay_day"))):
+            if value is not None:
+                ws[f"{META[name]}{row}"] = value
+        if e.get("recurring") is not None:
+            ws[f"{META['part_rec']}{row}"] = _recurring([e["recurring"]])
+
+
+def _merged_note(sheet, title, parts):
+    loans = sum(e.get("kind") == "debt_payment" for _, e in parts)
+    text = f"Blad {sheet}, {title}: {len(parts)} poster ryms inte på egna rader och visas som samlingsrad"
+    if loans:
+        text += f", varav {loans} {'lånebetalning' if loans == 1 else 'lånebetalningar'} med lån, ränta och amortering"
+    return text + f". Delposterna finns i kolumn {META['part_of']}–{META['part_note']}."
+
+
+def _supplementary(wb, supp, bad):
+    """Återskapar kompletterande blad med värden. Returnerar vad som skiljer sig från underlaget."""
+    notes = []
+    left = [f"'{name}' ({len(sh['cells'])} celler)" for name, sh in supp.items() if name not in SHEET_ORDER]
+    if left:
+        notes.append(f"Dessa blad följer inte med: {', '.join(left)}. De finns kvar i appen under Importhistorik.")
+    for name in ("Spar1", "ÅRS Ekonomi"):
+        if supp.get(name, {}).get("cells"):
+            notes.append(f"Bladet {name} är uppbyggt på nytt från appens uppgifter. Det importerade underlaget finns i appen.")
+    index = {name: {(c["c"], c["r"]): c for c in sh["cells"]} for name, sh in supp.items()}
+
+    def raw(sheet, c, r):
+        if sheet not in index:
+            raise FormulaError(f"Bladet {sheet} hör inte till underlaget")
+        cell = index[sheet].get((c, r))
+        if not cell:
+            return None
+        return cell["f"] if cell["f"] and cell["v"] in (None, cell["f"]) else cell["v"]
+    evaluator = Evaluator(raw)  # läser bara sparade celler, aldrig länkar eller andra filer
+
+    for name in ("ÄNDRA!!", "Blad2", "Underhållstöd", "Unerhåll uträkning avdrag", "Blad1"):
+        ws, computed, unknown = wb[name], [], []
+        for cell in supp.get(name, {}).get("cells", ()):
+            value = cell["v"]
+            if cell["f"]:
+                if value in (None, cell["f"]):
+                    try:
+                        value = evaluator.cell_value(name, cell["c"], cell["r"])
+                    except (FormulaError, RecursionError, TypeError):
+                        value = cell["f"]
+                    if isinstance(value, float) and value.is_integer():
+                        value = int(value)
+                shown = cell["f"] if len(cell["f"]) <= 60 else cell["f"][:57] + "…"
+                if value == cell["f"]:
+                    unknown.append(f"{cell['ref']} ({shown[1:]})")
+                else:
+                    computed.append(f"{cell['ref']} ({shown[1:]} = {value})")
+            if isinstance(value, str):
+                if name == "ÄNDRA!!" and value.startswith((CLEANED, NOTE, EXPORT_HEAD, RESERVE_HELP)):
+                    continue  # texter från en tidigare export skrivs på nytt
+                if clean_text(value) != value:
+                    bad.append(f"{name}!{cell['ref']}")
+                    value = clean_text(value)
+            entry = ws.cell(row=cell["r"], column=cell["c"], value=value)
+            if entry.data_type == "f":
+                entry.data_type = "s"
+        for cells, text in ((computed, "formler är ersatta med sina värden"),
+                            (unknown, "formler saknar känt resultat och visas som text")):
+            if cells:
+                more = f" och {len(cells) - MAX_LISTED} till" if len(cells) > MAX_LISTED else ""
+                notes.append(f"Blad {name}, {text}: {', '.join(cells[:MAX_LISTED])}{more}.")
+    return notes
 
 
 def _reserve_type(purpose):
@@ -125,8 +228,13 @@ def build(conn, year):
 
 
 def build_with_warnings(conn, year):
-    """Returnerar (filens innehåll, varningar). Varningarna står även på bladet ÄNDRA!!."""
-    bad = []
+    """Returnerar (filens innehåll, varningar om borttagna tecken). Varningarna står även på bladet ÄNDRA!!."""
+    return build_report(conn, year)[:2]
+
+
+def build_report(conn, year):
+    """Returnerar (filens innehåll, varningar, skillnader mot appen och underlaget). Allt står på bladet ÄNDRA!!."""
+    bad, notes = [], []
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     for name in SHEET_ORDER:
@@ -167,6 +275,7 @@ def build_with_warnings(conn, year):
             for col, title in [*META_COLUMNS.values(), *MAIN_COLUMNS.values()]:
                 ws[f"{col}1"] = title
                 ws.column_dimensions[col].width = 24
+            ws[f"{META['year']}2"] = year
             # C22 respektive C23, H14 och H15 gäller dessa konton.
             for row, (purpose, aid) in enumerate(primary.items(), 2):
                 if aid:
@@ -188,21 +297,36 @@ def build_with_warnings(conn, year):
                 return [{"kind":i["kind"], "method":i["method"], "amort":i["amort"], "interest":i["interest"],
                          "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i),
                          "label": _label(i), "amount": calc.eff(i), "marker": i["marker"] or "",
+                         "recurring": i["recurring"], "note": i["note"] or "",
                          "info": i["note"] or (f"{i['pay_day']}:e" if i["pay_day"] else "")}
                         for i in items if i["kind"] in kinds]
-            _fill(ws, INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D", bad=bad)
-            _fill(ws, FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA", bad=bad)
-            _fill(ws, SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB", bad=bad)
-            _fill(ws, AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC", bad=bad)
+            parts = []
+
+            def fill(title, *args, **kw):
+                mine = []
+                _fill(ws, *args, bad=bad, parts=mine, **kw)
+                if mine:
+                    notes.append(_merged_note(m, title, mine))
+                    parts.extend(mine)
+            fill("inkomster", INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D", group="inkomst", rec="rec_income")
+            fill("fasta räkningar", FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA",
+                 group="fast", rec="rec_fixed")
+            fill("abonnemang", SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB",
+                 group="abonnemang", rec="rec_subs")
+            fill("autogiro", AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC",
+                 group="autogiro", rec="rec_autogiro")
             tax_pay = lenses = 0
+            repeats = {14: [], 15: [], 22: [], 23: []}  # H14, H15, C22 och C23 kan vara summor
             extra = []
             for i in items:
                 acc = accounts.get(i["account_id"]) or {}
                 if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"] and _in_main_cells(i):
                     if calc.payment_class(i) == "lenses":
                         lenses += calc.eff(i)
+                        repeats[15].append(i["recurring"])
                     else:
                         tax_pay += calc.eff(i)
+                        repeats[14].append(i["recurring"])
                 elif i["kind"] in ("reserve_payment","card_invoice"):
                     extra.append((i,acc))
             ws["H14"] = kr(tax_pay) if tax_pay else None
@@ -213,6 +337,7 @@ def build_with_warnings(conn, year):
                 for row,(i,acc) in enumerate(extra,2):
                     _text(ws, f"W{row}", _label(i), bad)
                     ws[f"X{row}"] = kr(calc.eff(i))
+                    ws[f"{META['rec_extra']}{row}"] = _recurring([i["recurring"]])
                     if i["kind"]=="card_invoice":
                         ws[f"Y{row}"] = "Kreditkortsfaktura"
                     else:
@@ -234,14 +359,17 @@ def build_with_warnings(conn, year):
                     acc = accounts.get(i["account_id"])
                     if acc and acc["id"] == primary["tax"]:
                         tax += calc.eff(i)
+                        repeats[23].append(i["recurring"])
                     elif acc and acc["id"] == primary["transport"]:
                         tr = (tr or 0) + calc.eff(i)
+                        repeats[22].append(i["recurring"])
                     else:
                         other.append((i, acc))
             if other:
                 for row, (i, acc) in enumerate(other, 2):
                     _text(ws, f"{META['alloc_label']}{row}", i["label"], bad)
                     ws[f"{META['alloc_amount']}{row}"] = kr(calc.eff(i))
+                    ws[f"{META['rec_alloc']}{row}"] = _recurring([i["recurring"]])
                     if acc:
                         _text(ws, f"{META['alloc_type']}{row}", _reserve_type(acc["purpose"]), bad)
                         _text(ws, f"{META['alloc_name']}{row}", acc["name"], bad)
@@ -249,12 +377,15 @@ def build_with_warnings(conn, year):
                 col = META["alloc_amount"]
                 ws["B25"], ws["C25"] = "Övriga reserver", f"=SUM({col}2:{col}{max(60, len(other) + 1)})"
             ws["C22"], ws["C23"] = kr(tr), kr(tax)
+            for row, values in repeats.items():
+                ws[f"{META['rec_fixed' if row < 20 else 'rec_income']}{row}"] = _recurring(values)
             drow = []
             for d in debts:
                 row = next((r for r in ledgers[d["id"]]["rows"] if (r["year"], r["month"]) == (year, m)), None)
                 if row and row["closing"] is not None:
                     drow.append({"label": d["name"], "amount": row["closing"], "meta": {"bal_debt": f"L{d['id']}"}})
-            _fill(ws, DEBT_ROWS, "N", "O", drow, bad=bad)
+            fill("skuldsaldon", DEBT_ROWS, "N", "O", drow, group="skuld")
+            _write_parts(ws, parts, bad)
             if mo["note"]:
                 _text(ws, "B35", "Anteckning: " + mo["note"], bad)
         # Summaformler. H14:H15 är betalningar ur reserv/kreditkort och ingår inte i H33 (ingen dubbelbelastning).
@@ -312,29 +443,17 @@ def build_with_warnings(conn, year):
         sp.cell(row=r, column=4, value=kr(led["balance"]) if led["balance"] is not None else "okänt")
         r += 1
 
-    for name in ("ÄNDRA!!", "Blad2", "Underhållstöd", "Unerhåll uträkning avdrag", "Blad1"):
-        ws = wb[name]
-        if name in supp:
-            for cell in supp[name]["cells"]:
-                value = cell["f"] or cell["v"]
-                if isinstance(value, str):
-                    if value.startswith(CLEANED):
-                        continue  # varning från en tidigare export
-                    if clean_text(value) != value:
-                        bad.append(f"{name}!{cell['ref']}")
-                        value = clean_text(value)
-                entry = ws.cell(row=cell["r"], column=cell["c"], value=value)
-                if entry.data_type == "f":
-                    entry.data_type = "s"
-        elif name == "ÄNDRA!!":
-            ws["A1"] = f"Export från KronSynq, år {year}. Månadsbladen 1–12 följer referensstrukturen."
-            ws["A2"] = "H14:H15 är betalningar ur reserv/kreditkortsfaktura och ingår inte i H33."
+    notes += _supplementary(wb, supp, bad)
+    changes = wb["ÄNDRA!!"]
+    if changes["A1"].value is None and changes["A2"].value is None:
+        changes["A1"] = f"{EXPORT_HEAD}{year}. Månadsbladen 1–12 följer referensstrukturen."
+        changes["A2"] = RESERVE_HELP
     if "ÅRS Ekonomi" in supp:
         ys["J1"] = "Ursprungligt underlag finns i appen (Import → Underlag)."
     warnings = []
     if bad:
         cells = ", ".join(bad[:10]) + (f" och {len(bad) - 10} till" if len(bad) > 10 else "")
         warnings.append(f"{CLEANED}: {cells}. Beloppen påverkas inte. Rätta namnen i appen.")
-        ws = wb["ÄNDRA!!"]
-        ws.cell(row=ws.max_row + 1, column=1, value=warnings[0]).data_type = "s"
-    return save_with_cache(wb), warnings
+    for text in warnings + [NOTE + n for n in notes]:
+        changes.cell(row=changes.max_row + 1, column=1, value=text).data_type = "s"
+    return save_with_cache(wb), warnings, notes

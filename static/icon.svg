@@ -1,5 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<rect width="128" height="128" rx="28" fill="#103953"/>
-<path d="M33 31v66m3-30 47-37M46 59l53 39" stroke="#edf9ff" stroke-width="13" stroke-linecap="round" fill="none"/>
-<circle cx="92" cy="33" r="13" fill="#50dfb1"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">KronSynq</title>
+  <defs>
+    <linearGradient id="navy" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#154572"/>
+      <stop offset="1" stop-color="#081932"/>
+    </linearGradient>
+    <linearGradient id="mint" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#8fffe1"/>
+      <stop offset=".52" stop-color="#38efd0"/>
+      <stop offset="1" stop-color="#12bcd6"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="126" height="126" rx="30" fill="url(#navy)" stroke="#337196" stroke-width="2"/>
+  <path fill="url(#mint)" d="M28 82 17 40Q16 34 22 37L43 48 61 24Q64 20 67 24L85 48 106 37Q112 34 111 40L100 82Q99 86 95 86H33Q29 86 28 82Z"/>
+  <path d="m49 62 10 10 18-19" fill="none" stroke="#0c2747" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="33" y="93" width="62" height="10" rx="5" fill="#eafffb"/>
 </svg>

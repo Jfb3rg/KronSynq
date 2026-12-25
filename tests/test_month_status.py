@@ -86,7 +86,7 @@ class MonthStatusTest(ServerMixin, unittest.TestCase):
         self.assertEqual(self.request()["month_states"][-1], "done")
         d = self.request("POST", self.path + "/apply", revision=plan["revision"], **src)
         self.assertEqual(d["month_states"][-1], "started")
-        self.assertEqual(self.request("POST", self.path + "/undo")["month_states"][-1], "started")
+        self.assertEqual(self.request("POST", self.path + "/undo", revision=d["undo_copy"]["revision"])["month_states"][-1], "started")
 
     def test_removing_contract_keeps_monthly_amount_and_status(self):
         d = self.request("POST", "subscriptions", name="Musik", kind="card_sub",

@@ -61,7 +61,8 @@ class PlanningTest(ServerMixin, unittest.TestCase):
             "PATCH", "/api/items/" + str(result["items"][0]["id"]), {"budget": 111}
         )
         self.post("items", year=2028, month=3, label="Ny")
-        undo = self.post(path + "undo")
+        review = self.c.req("GET", "/api/" + path.rstrip("/"))[1]["undo_copy"]
+        undo = self.post(path + "undo", revision=review["revision"])
         self.assertEqual([i["label"] for i in undo["items"]], ["Hyra", "Ny"])
         self.assertEqual(before, calc.load_month(self.conn, 2027, 12))
         args = dict(year=2027, month=12)
@@ -88,7 +89,8 @@ class PlanningTest(ServerMixin, unittest.TestCase):
         )
         self.post("items", year=2027, month=1, kind="bill", budget=10000)
         self.post(
-            "items", year=2027, month=1, kind="reserve_payment", budget=2000, paid=True
+            "items", year=2027, month=1, kind="reserve_payment", budget=2000, paid=True,
+            account_id=db.reserve_id(self.conn, "tax"),
         )
         self.post(
             "subscriptions",

@@ -118,6 +118,19 @@ class Calendar(TempDataMixin, unittest.TestCase):
         self.assertEqual(calc.debt_ledger(self.conn, did)["actual_balance"], kr(2000))
         self.assertIsNone(self.account()["opening_year"])
 
+    def test_existing_buffer_never_becomes_payroll(self):
+        buffer = self.conn.execute("INSERT INTO accounts(name,kind,opening,opening_year,opening_month) "
+                                   "VALUES('Buffert','bank',20000,2032,1)").lastrowid
+        add(self.conn, 2032, 12, "net_salary", "Prov", kr(500), paid=1)
+        self.req.query["year"] = "2033"
+        server.delete_account(self.req, 1)
+        add(self.conn, 2033, 1, "net_salary", "Prov", kr(700), paid=1)
+        self.assertEqual(calc.account_ledger(self.conn, buffer, (2033, 1))["actual_balance"], kr(200))
+        new = self.conn.execute("INSERT INTO accounts(name,kind,opening,opening_year,opening_month) "
+                                "VALUES('Ersättare','bank',10000,2033,1)").lastrowid
+        self.assertEqual(calc.account_ledger(self.conn, new, (2033, 1))["actual_balance"], kr(800))
+        self.assertEqual(calc.account_ledger(self.conn, buffer, (2033, 1))["actual_balance"], kr(200))
+
     def test_archive_payroll_preserves_old_year_with_or_without_replacement(self):
         self.conn.execute("UPDATE accounts SET opening=?,opening_year=2032,opening_month=12 WHERE id=1", (kr(300),))
         add(self.conn, 2032, 12, "net_salary", "Prov", kr(500), paid=1)

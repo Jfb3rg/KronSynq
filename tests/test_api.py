@@ -220,7 +220,12 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         s, p3, _ = self._upload(xl, 2031, "export.xlsx")
         self.assertEqual(s, 200)
         s, r3, _ = self.c.req("POST", "/api/import/commit", {"token": p3["token"]})
-        self.assertEqual(s, 200)
+        self.assertEqual(s, 400)
+        self.assertIn("2025", r3["error"])
+        year_flag, = [f for f in p3["flags"] if f["type"] == "year_mismatch"]
+        s, r3, _ = self.c.req("POST", "/api/import/commit",
+                               {"token": p3["token"], "decisions": {year_flag["id"]: "accept"}})
+        self.assertEqual(s, 200, r3)
         a = self.c.req("GET", "/api/year/2025")[1]["totals"]
         b = self.c.req("GET", "/api/year/2031")[1]["totals"]
         # Excel kopierar planen. Framtida autogiro har ännu inte räknats som sparat.

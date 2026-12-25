@@ -217,11 +217,15 @@ class LoanTest(Base):
         for n in range(16):
             self.debt(f"Lån {n}", kr(100 + n))
         self.add("bill", "Hyra", kr(5000))
-        p = self.preview(self.export(), 2030)
-        self.assertEqual(len(p["months"][0]["debts"]), 13)
-        self.assertTrue(any("flera lån" in f["text"] for f in self.flags(p, "debt_incomplete")))
-        self.commit(p)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0], 16)
+        def older(wb):  # exporter före 0.4.1 saknar delposter
+            wb["1"].delete_cols(openpyxl.utils.column_index_from_string(COL["merged"]), 20)
+        for year, edit, balances in ((2030, older, 13), (2031, None, 16)):
+            p = self.preview(self.export(edit=edit), year)
+            self.assertEqual(len(p["months"][0]["debts"]), balances)
+            self.assertEqual(any("flera lån" in f["text"] for f in self.flags(p, "debt_incomplete")), edit is older)
+            self.commit(p)
+            self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0], 16)
+            self.assertEqual(len(self.balances(year)), balances)
 
 
 class AccountTest(Base):

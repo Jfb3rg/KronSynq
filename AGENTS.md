@@ -78,3 +78,14 @@ Prova ångring med fiktiva uppgifter i båda månadsflikarna. Granska startmåna
 För en manuell utbetalning bestämmer Utfall beloppet och Betald när den räknas som betald. Testa både avbockning och borttagen bock mot kassaflöde, abonnemang, sparande, reserver och skuld. Skydda utfall, även noll, vid ändringar framåt. Behåll särreglerna för autogiro, kreditköp, interna avsättningar och inkomster.
 
 Prova Månadsval från Budget, Kassaflöde och Inkomster, ångring av snabbfält, varning för osparade dialoger och länkar till rätt post efter filterbyte. Kontrollera första betalningsrutan i kompakt mobilvy, negativa belopp i båda teman och att Året är synligt. Prova schemaläggning med och utan direkt debitering, dubblettskydd och återaktivering av arkiverade lån utan månadsrader. Jämför förhandsgranskade och sparade poster för alla importval inklusive avsättningar. Använd enbart fiktiva testfiler.
+
+## Kontroller från 0.4.1-dev
+Prova att ångra en kopiering med gammal flik och efter statusbyte, ny avstämning, ny kopiering och passerat autogiro. Bekräftelsen gäller bara granskad version. Följ flera steg bakåt efter att en borttagen post och månad har fått nya nummer. Kontrollera samtidigt att en verklig konflikt fortfarande avbryter ångringen.
+
+Verifiera att Ersätt avbryts om säkerhetskopian inte går att skapa och kontrollera. Jämför poster och manuella månadsval före och efter ångrad import. Använd fler autogiron och lån än vad som ryms i Excel-mallen och kontrollera summorna efter två sammanfogningar. Prova gammal och ny export med samma fiktiva innehåll.
+
+Schema 3 får en valfri kolumn `subscriptions.anchor_day`. Testa säkerhetskopian före tillägget och ångersteg från tiden före uppgraderingen. Kontrollera pris före första giltiga datum, månadsbyte från den 31:a genom februari, uppsägningsfrister över nyår, återstart och överlappande scheman. Kör valutaprov med simulerade svar, inklusive framtida datum.
+
+Jämför lönekonto och extrakonto före och efter ingångssaldo och arkivering. Prova ett ersättningskonto som skapats både före och efter arkiveringen. Följ sista amorteringen genom månads- och årskopiering och prognos, även med luckor över flera år och ett nytt avläst saldo. Kontrollera att en delvis ifylld månad står kvar med egna belopp och att prognosen för följande månader visar sitt underlag.
+
+Kontrollera ikonen med båda Unraid-mallarna. Vid ändring av `static/icon.svg`, kör `python -m tools.render_icon` och granska `static/kronsynq.png` före publicering. PNG-filen är den enda bilden som undantas från filtret. Kontrollera vald gren, datakatalog och kanal för respektive mall. Stabil publicering kräver separat godkännande.

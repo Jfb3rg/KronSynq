@@ -87,27 +87,46 @@ function yearCopySummary(plan) {
 
 async function undoCopy(d) {
   const path="/api/month/"+d.year+"/"+d.month+"/";
-  const info="Oförändrade kopior tas bort. Ändrade och senare tillagda rader samt autogiron som dragits sedan kopieringen behålls. Avstämda månader är skyddade.";
-  if (!d.year_copy) {
-    if (await confirmDialog("Ångra senaste kopieringen",info,"Ångra"))
-      renderMonth(await api("POST",path+"undo",{}));
-    return;
+  const review=d.undo_copy;
+  const single=h("div",null,h("p",{class:"info"},review.blocked ||
+    (review.delete_month ? "Hela månaden tas bort, inklusive månadsuppgifter och anteckning." :
+      "Ändrade och senare tillagda rader behålls. Autogiron som dragits sedan kopieringen behålls.")));
+  if (!review.blocked) {
+    if (review.fields.length) single.append(h("p",null,"Nollställs även – ",
+      review.fields.map(k=>k==="gross"?"bruttolön":"levnadsbudget").join(" och ")));
+    if (review.rows.length) single.append(h("strong",null,"Poster som tas bort"),
+      h("ul",null,review.rows.map(r=>h("li",null,r.label+" · "+fmt(r.budget)))));
+    else if (!review.delete_month && !review.fields.length)
+      single.append(h("p",null,"Alla poster behålls. Endast möjligheten att ångra kopieringen tas bort."));
   }
-  const plan=await api("POST",path+"copy-year/undo-preview",{});
-  const all=h("input",{type:"checkbox",disabled:!plan.months.length});
-  const detail=h("p",{class:"info"},info);
-  const names=plan.months.map(monthName).join(", ");
-  all.onchange=()=>{detail.textContent=all.checked ?
-    "Följande månader tas bort i sin helhet under "+d.year+" – "+names+". Övriga månader behålls." : info;};
-  dialog("Ångra kopiering",h("div",null,
-    h("p",null,"Gäller "+periodName([d.year,d.month])+" om du inte väljer hela kopieringen."),
-    h("label",{class:"check"},all,"Ångra årskopieringen för alla orörda månader ("+plan.months.length+")"),
-    detail),[{label:"Avbryt"},{label:"Ångra",cls:"danger",onClick:async()=>{
-      if (!all.checked) return renderMonth(await api("POST",path+"undo",{}));
+  const plan=d.year_copy ? await api("POST",path+"copy-year/undo-preview",{}) : null;
+  const all=h("input",{type:"checkbox",disabled:!plan?.months.length});
+  const detail=h("p",{class:"info",hidden:true});
+  const toggle=plan ? h("label",{class:"check"},all,"Ångra årskopieringen för alla orörda månader ("+plan.months.length+")") : null;
+  const box=h("div",null,h("p",null,periodName([d.year,d.month])),toggle,single,detail);
+  const canAct=!review.blocked || plan?.months.length;
+  const buttons=[{label:canAct?"Avbryt":"Stäng"}];
+  if (canAct) buttons.push({label:"Ångra",cls:"danger",onClick:async()=>{
+    if (!all.checked) {
+      if (review.blocked) return false;
+      renderMonth(await api("POST",path+"undo",{revision:review.revision}));
+    } else {
       const result=await api("POST",path+"copy-year/undo",{revision:plan.revision});
       await route();
       toast("Tog bort "+monthCount(result.months.length)+" från årskopieringen.");
-    }}]);
+    }
+  }});
+  const {el}=dialog("Ångra kopiering",box,buttons);
+  if (canAct) {
+    const submit=$(".d-foot button:last-child",el);
+    submit.disabled=!!review.blocked;
+    all.onchange=()=>{
+      single.hidden=all.checked;
+      detail.hidden=!all.checked;
+      submit.disabled=!all.checked && !!review.blocked;
+      detail.textContent="Följande månader tas bort i sin helhet under "+d.year+" – "+plan.months.map(monthName).join(", ")+". Övriga månader behålls.";
+    };
+  }
 }
 
 async function createMonth(y,m,src) {
@@ -276,11 +295,15 @@ function payments(d) {
 function forecastCard(d) {
   const cols=[["actual","Utfall netto"],["remaining","Återstår netto"],["cash","Prognos netto"],["income","Inkomster"],["bills","Räkningar"],["savings","Planerat sparande"],["extra","Extra utrymme"]];
   const values=rows=>cols.map(([key])=>h("td",{class:"r"},amtSpan(rows.reduce((a,r)=>a+r[key],0))));
+  const warnings=[...new Set(d.forecast.flatMap(r=>[...(r.schedule_warnings || []), ...(r.warnings || [])]))];
+  const source=r=>r.planned ? (r.partial?"Delvis ifylld":"Sparad") :
+    (r.basis ? "Från "+periodName([r.basis.year, r.basis.month]) : "Bara scheman");
   return h("section",{class:"card"},h("h2",null,"Årsprognos · "+d.year),
     h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Markera manuella utgifter som betalda när pengarna har dragits. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
-    h("p",{class:"muted small"},"* Befintlig månad följer registrerade rader. Synka abonnemang vid behov. Saknad månad bygger på senaste tidigare budgetens återkommande poster och schemalagda abonnemang. Före första budgeten ingår bara schemalagda abonnemang. Inga poster sparas."),
+    h("p",{class:"muted small"},"Sparade månader visar sina egna poster. För månader som saknas används återkommande poster från tidigare budget och schemalagda abonnemang. Prognosen sparar inga rader."),
+    warnings.length?h("div",{class:"info small"},warnings.map(text=>h("p",null,text))):null,
     h("div",{class:"tablewrap"},h("table",{class:"forecast"},
       h("thead",null,h("tr",null,h("th",null,"Månad"),cols.map(c=>h("th",{class:"r"},c[1])))),
-      h("tbody",null,d.forecast.map(r=>h("tr",null,h("th",null,cap(MONTHS_SHORT[r.month-1]),r.planned?"":"*"),values([r])))),
+      h("tbody",null,d.forecast.map(r=>h("tr",null,h("th",null,cap(MONTHS_SHORT[r.month-1]),h("div",{class:"small muted"},source(r))),values([r])))),
       h("tfoot",null,h("tr",null,h("th",null,"Året"),values(d.forecast))))));
 }

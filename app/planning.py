@@ -5,20 +5,47 @@ import json
 
 from . import calc, db, money, subs
 
+MONTH_NAMES = ("januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti",
+               "september", "oktober", "november", "december")
 
-def charges(conn, dst, existing, *, only_id=None):
+
+def period_name(period):
+    return f"{MONTH_NAMES[period[1] - 1]} {period[0]}"
+
+
+def charges(conn, dst, existing, *, only_id=None, warnings=None):
     start, end = subs.month_bounds(*dst)
     linked = {i["subscription_id"] for i in existing}
-    for s in db.rows(conn.execute("SELECT * FROM subscriptions ORDER BY id")):
-        if s["id"] in linked or (only_id is not None and s["id"] != only_id):
+    # Äldre databaser kan innehålla överlappande scheman. Behåll bokade
+    # rader i första hand. En verklig återstart efter avslut får debitera igen.
+    schedules = db.rows(conn.execute("SELECT * FROM subscriptions ORDER BY id"))
+    seen = {}
+    for s in sorted(schedules, key=lambda row: row["id"] not in linked):
+        if only_id is not None and s["id"] != only_id:
+            continue
+        dates = subs.charge_dates(s, start, end)
+        if not dates:
+            continue
+        periods = seen.setdefault(contract_name(s["name"]), [])
+        first, last = subs.active_period(s)
+        if any(a <= last and first <= b for a, b in periods):
+            if warnings is not None:
+                warnings.append(f'{s["name"]} har överlappande betalningsscheman. '
+                                'Kontrollera schemana under Abonnemang. Ingen extra rad läggs till.')
+            continue
+        if s["id"] in linked:
+            periods.append((first, last))
             continue
         prices = db.rows(
             conn.execute("SELECT * FROM sub_prices WHERE sub_id=?", (s["id"],))
         )
-        for date in subs.charge_dates(s, start, end):
+        for date in dates:
             p = subs.price_at(prices, date)
             if not p:
+                if warnings is not None:
+                    warnings.append(f'{s["name"]} saknar pris för {date.isoformat()}. Betalningen ingår inte.')
                 continue
+            periods.append((first, last))
             rate, rid, _ = subs.rate_for(conn, p["currency"], date)
             sek = subs.convert(p["amount"], rate)
             note = s["note"] or ""
@@ -147,8 +174,108 @@ def archived_links(conn, year):
              if calc.archived_in_year(conn, d, year, debt=True)})
 
 
+def same_item(a, b):
+    """Samma budgetpost i två månader, även när den har bytt namn eller grupp."""
+    return (bool(a["series_key"]) and a["series_key"] == b["series_key"]
+            or signature(a) == signature(b) or contract_match(a, [b]))
+
+
+def separate_allocs(item, source, target):
+    """Avsättningar i målet till samma konto som inte motsvarar någon rad i källan.
+
+    Kontot avgör, inte etiketten. Delbetalningar som finns i källan känns igen var för sig.
+    """
+    if item["kind"] != "reserve_alloc" or not item["account_id"]:
+        return []
+    def to_account(rows):
+        return [r for r in rows if r["kind"] == "reserve_alloc" and r["account_id"] == item["account_id"]]
+    parts = to_account(source)
+    return [r for r in to_account(target) if not any(same_item(r, p) for p in parts)]
+
+
+def loan_payment(conn, row, dst, planned=()):
+    """Anpassa en föreslagen lånebetalning till skulden. Returnerar (rad eller None, besked, läge).
+
+    Saldot följer planen, alltså även tidigare betalningar som ännu inte är avbockade.
+    Utan känt saldo eller känd fördelning ändras inget belopp.
+    """
+    if row["kind"] != "debt_payment" or not row["budget"]:
+        return row, None, None
+    label = row["label"] or calc.KIND_LABEL["debt_payment"]
+    if not row.get("debt_id"):
+        return row, f"{label} saknar kopplat lån. Kontrollera beloppet och när betalningarna ska upphöra.", "unknown"
+    balance = calc.debt_before_payment(conn, row["debt_id"], dst, planned)
+    if balance is not None and balance <= 0:
+        return None, f"{label} hoppas över eftersom lånet är slutbetalt enligt planen.", "ended"
+    amort, interest = row["amort"], row["interest"]
+    if balance is None or calc.debt_payment_amount(amort, interest) != row["budget"]:
+        return row, (f"{label} fortsätter med samma belopp. Slutbetalningen kan inte beräknas eftersom "
+                     "lånets saldo eller fördelningen mellan ränta och amortering är okänd. "
+                     "Kontrollera lånet."), "unknown"
+    if (amort or 0) < balance:
+        return row, None, None
+    row = dict(row, amort=balance, budget=calc.debt_payment_amount(balance, interest))
+    return row, (f"{label} slutbetalas i {period_name(dst)} med {money.fmt(row['budget'])}, "
+                 f"varav ränta {money.fmt(interest or 0)}. Kontrollera beloppet mot långivaren."), "final"
+
+
+def planned_payment(row, dst):
+    """En föreslagen lånebetalning som underlag för nästa månads saldo."""
+    return dict(row, year=dst[0], month=dst[1], actual=None, paid=0)
+
+
+def prior_budget(conn, until):
+    """Följ prognosen fram till, men inte in i, vald månad. Skriv aldrig antagna betalningar."""
+    saved = conn.execute("SELECT year,month FROM months WHERE (year,month)<(?,?) ORDER BY year,month",
+                         until).fetchall()
+    basis, planned = None, []
+    for pos, (year, month) in enumerate(saved):
+        basis, _ = next_basis(conn, basis, *calc.load_month(conn, year, month))
+        end = tuple(saved[pos + 1]) if pos + 1 < len(saved) else until
+        start = (year, month + 1) if month < 12 else (year + 1, 1)
+        if start >= end:
+            continue
+        # I en lucka utan sparade månader räcker det att föra vidare summan
+        # av amorteringarna. Nytt ingångssaldo och avläsningar bryter kedjan.
+        rates = {}
+        for row in basis["rows"]:
+            did = row.get("debt_id")
+            if did and row["kind"] == "debt_payment" and row["budget"]:
+                rates[did] = rates.get(did, 0) + (row["amort"] or 0)
+        for did, monthly in rates.items():
+            if monthly <= 0:
+                continue
+            debt = conn.execute("SELECT * FROM debts WHERE id=?", (did,)).fetchone()
+            if not debt or calc.archived_in_year(conn, debt, end[0]):
+                continue
+            first = max(start, calc.opening_period(conn, "debts", debt) or start)
+            read = conn.execute("SELECT year,month FROM debt_balances WHERE debt_id=? AND (year,month)>=(?,?) "
+                                "AND (year,month)<(?,?) ORDER BY year DESC,month DESC LIMIT 1",
+                                (did, *first, *end)).fetchone()
+            if read:
+                y, m = read
+                first = (y, m + 1) if m < 12 else (y + 1, 1)
+            count = 12 * (end[0] - first[0]) + end[1] - first[1]
+            if count <= 0:
+                continue
+            balance = calc.debt_before_payment(conn, did, first, planned)
+            if balance is None or balance <= 0:
+                continue
+            amount = min(balance, monthly * count)
+            planned.append(planned_payment(dict(kind="debt_payment", debt_id=did, budget=amount,
+                                                 amort=amount, interest=0, method="", due_date=None), first))
+    return basis, planned
+
+
+def gap_notes(items, planned):
+    ids = {i["debt_id"] for i in planned}
+    return sorted({f'{i["label"]} har luckor i budgeten. Förslaget räknar med amortering även i saknade '
+                   'månader. Kontrollera återstående skuld. Inga betalningar sparas för luckorna.'
+                   for i in items if i["kind"] == "debt_payment" and i.get("debt_id") in ids})
+
+
 def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False,
-            *, year_choices=None, excluded=()):
+            *, year_choices=None, excluded=(), planned=()):
     if mode not in ("full", "recurring", "select", "empty"):
         raise ValueError("Ogiltigt val")
     target, existing = calc.load_month(conn, *dst)
@@ -160,7 +287,10 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     fields = {}
     if source and not target and mode != "select":
         fields = {k: source[k] for k in ("gross", "living_budget", "note")}
-    rows, conflicts, notes, choices = [], [], [], []
+    rows, conflicts, notes, choices, loans = [], [], [], [], []
+    if year_choices is None and any(i.get("debt_id") for i in items):
+        _, planned = prior_budget(conn, dst)
+        notes.extend(gap_notes(items, planned))
     can_fill = bool(source and target and mode != "select" and not existing
                     and not target["gross"] and not target["living_budget"]
                     and (source["gross"] or source["living_budget"]))
@@ -171,7 +301,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
         notes.append("Månadens anteckning behålls. Bruttolön och levnadsbudget hämtas från källan.")
     elif target:
         notes.append("Befintliga poster, bruttolön, levnadsbudget och månadsanteckning behålls.")
-    contracts = [] if not source else list(charges(conn, dst, existing))
+    contracts = [] if not source else list(charges(conn, dst, existing, warnings=notes))
     # Direktinmatning och importerad C22 kan ha olika namn och serienycklar.
     transport = {a["id"] for a in calc.accounts_by_id(conn).values()
                  if a["kind"] == "reserve" and a["purpose"] == "transport"}
@@ -236,6 +366,13 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
         ):
             conflicts.append(i["label"])
             continue
+        others = separate_allocs(i, items, existing)
+        if others and mode != "select":
+            conflicts.append(i["label"])
+            notes.append(f"{i['label']} hoppas över. Reserven har redan "
+                         f"{money.fmt(sum(map(calc.eff, others)))} i {period_name(dst)}. Använd Välj poster "
+                         "om beloppet är en extra delbetalning.")
+            continue
         if mode != "select" and follows_schedule(i, scheduled):
             notes.append(f"{i['label']} följer betalningsschemat och har ingen ny debitering denna månad.")
             continue
@@ -243,6 +380,15 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             year_choices[i["id"]] = dict(id=i["id"], label=i["label"], budget=i["budget"])
             if i["id"] in excluded:
                 continue
+        if others:
+            notes.append(f"{i['label']} läggs till utöver {money.fmt(sum(map(calc.eff, others)))} "
+                         "som redan är avsatt till samma reserv.")
+        row, message, state = loan_payment(conn, row, dst, [*planned, *(planned_payment(r, dst) for r in rows)])
+        if message:
+            notes.append(message)
+            loans.append(dict(label=i["label"], state=state, text=message))
+        if not row:
+            continue
         if i["due_date"]:
             date, day, offset, kept = move_due_date(i, src, dst)
             row.update(due_date=date.isoformat(), anchor_day=day)
@@ -256,7 +402,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             elif offset:
                 when = "månaden efter" if offset > 0 else "månaden före"
                 notes.append(f"{i['label']} förfaller {date.isoformat()}, {when} budgetmånaden som i källan.")
-        fx = copied_fx(i)
+        fx = copied_fx(i) if row["budget"] == i["budget"] else None
         if fx:
             row["budget_fx"] = i["budget_fx"]
             notes.append(f"{i['label']} kopieras som {money.fmt(i['budget'])}. Underlaget "
@@ -270,9 +416,18 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             conflicts.append(row["label"])
         else:
             rows.append(row)
+    names_by_account = {}
+    for row in rows:
+        if row["kind"] == "reserve_alloc" and row["account_id"]:
+            names_by_account.setdefault(row["account_id"], []).append(row["label"])
+    split_allocs = [", ".join(labels) for labels in names_by_account.values() if len(labels) > 1]
+    notes += [f"Flera avsättningar går till samma reserv – {labels}. Kontrollera att de är delbetalningar."
+              for labels in split_allocs]
     data = dict(
         src=src,
         dst=dst,
+        loans=loans,
+        split_allocs=split_allocs,
         fields=fields,
         rows=rows,
         conflicts=conflicts,
@@ -295,25 +450,33 @@ def preview_year(conn, src, excluded=()):
     if not source or year > 2200:
         raise ValueError("Välj en befintlig månad före år 2200.")
     existing = {m for m, in conn.execute("SELECT month FROM months WHERE year=?", (year,))}
+    template = recurring_rows(items)
+    _, planned = prior_budget(conn, (year, 1)) if any(i.get("debt_id") for i in template) else (None, [])
     plans = []
     months = []
     accounts = calc.accounts_by_id(conn)
     choices = {}
-    warnings = set()
+    warnings = set(gap_notes(template, planned))
     for m in range(1, 13):
         if m in existing:
-            months.append(dict(month=m, exists=True))
+            partial = partly_filled(conn, template, *calc.load_month(conn, year, m))
+            if partial:
+                warnings.add(f"{period_name((year, m)).capitalize()} finns redan men verkar delvis ifylld. "
+                             "Månaden hoppas över. Använd Komplettera om resten av budgeten saknas.")
+            months.append(dict(month=m, exists=True, partial=partial))
             continue
         plan = preview(conn, src, (year, m), mode="recurring",
-                       year_choices=choices, excluded=excluded)
+                       year_choices=choices, excluded=excluded, planned=planned)
         plan["fields"]["note"] = ""
         plans.append(plan)
         rows = [dict(row, actual=None, paid=0) for row in plan["rows"]]
+        planned += [planned_payment(row, (year, m)) for row in plan["rows"] if row.get("debt_id")]
         summary = calc.summarize(plan["fields"], rows, accounts, projection=True)
         if any(calc.debit_status(i, dict(year=year, month=m)) == "automatic" for i in rows):
             warnings.add("Passerade autogiron räknas direkt och kan påverka bokförda saldon.")
-        if any(i.get("debt_id") for i in rows):
-            warnings.add("Lånebetalningar fortsätter hela året. Kontrollera slutbetalningen om lånet tar slut.")
+        warnings.update(loan["text"] for loan in plan["loans"] if loan["state"] != "ended")
+        warnings.update(f"Flera avsättningar går till samma reserv varje månad – {labels}. "
+                        "Kontrollera att de är delbetalningar." for labels in plan["split_allocs"])
         if any(i.get("subscription_id") for i in rows):
             warnings.add("Senare prisändringar och uppsägningar ändrar inte sparade månadsrader.")
         months.append(dict(month=m, exists=False, income=summary["income_total"],
@@ -399,7 +562,7 @@ def apply(conn, plan, *, batch=None):
     if created or ids or filled:
         month, rows = calc.load_month(conn, *dst)
         state = dict(
-            copied_on=calc.iso_today(), month=month if created else None, filled=plan["fields"] if filled else None,
+            copy_id=db.new_series(), copied_on=calc.iso_today(), month=month if created else None, filled=plan["fields"] if filled else None,
             rows=[i for i in rows if i["id"] in ids]
         )
         if batch:
@@ -416,63 +579,163 @@ def apply(conn, plan, *, batch=None):
     return dict(month_id=mid, created=created, added=len(ids))
 
 
-def undo(conn, dst):
-    key = undo_key(dst)
-    stored = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-    if not stored:
-        raise ValueError("Ingen kopiering att ångra")
-    if conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=?", dst).fetchone():
-        raise ValueError("Månaden har ett avstämt saldo. Ta bort avstämningen innan du ångrar kopieringen.")
-    state = json.loads(stored[0])
+def undo_preview(conn, dst):
+    """Precis det underlag som användaren bekräftar, även vid ändring i en annan flik."""
+    value = conn.execute("SELECT value FROM meta WHERE key=?", (undo_key(dst),)).fetchone()
+    if not value:
+        return None
+    state = json.loads(value[0])
     month, rows = calc.load_month(conn, *dst)
-    for i in state["rows"]:
-        if not newly_debited(i, dst, state) and any(all(r.get(k)==i.get(k) for k in r) for r in rows):
-            conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
-    for rid in state.get("new_rates", []):
+    if not month:
+        return None
+    status = conn.execute("SELECT value FROM meta WHERE key=?", (f"month-status-{month['id']}",)).fetchone()
+    blocked = None
+    if status and status[0] == "done":
+        blocked = "Månaden är klar. Välj Påbörjad om du vill öppna den igen."
+    elif conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=?", dst).fetchone():
+        blocked = "Månaden har ett avstämt saldo. Kopieringen är skyddad."
+    elif conn.execute("SELECT 1 FROM debt_balances WHERE year=? AND month=? UNION ALL "
+                      "SELECT 1 FROM investment_values WHERE substr(valued_on,1,7)=? LIMIT 1",
+                      (*dst, "%04d-%02d" % tuple(dst))).fetchone():
+        blocked = "Månaden har ett avläst lånesaldo eller fondvärde. Kopieringen är skyddad."
+    copied = {r["id"]: r for r in state["rows"]}
+    remove = [r for r in rows if r == copied.get(r["id"]) and not newly_debited(r, dst, state)]
+    fields = [k for k in ("gross", "living_budget") if state.get("filled") and
+              month[k] and month[k] == state["filled"][k]]
+    ids = [r["id"] for r in remove]
+    return dict(revision=digest([dst, state, month, rows, status[0] if status else None, blocked, ids]),
+                blocked=blocked, batch=bool(state.get("batch")), fields=fields,
+                rows=[dict(id=r["id"], label=r["label"], budget=r["budget"]) for r in remove],
+                delete_month=month == state.get("month") and len(remove) == len(rows),
+                new_rates=state.get("new_rates", []))
+
+
+def undo(conn, dst, proposal=None):
+    plan = proposal or undo_preview(conn, dst)
+    if not plan:
+        raise ValueError("Ingen kopiering att ångra")
+    if plan["blocked"]:
+        raise ValueError(plan["blocked"])
+    mid = conn.execute("SELECT id FROM months WHERE year=? AND month=?", dst).fetchone()[0]
+    conn.executemany("DELETE FROM items WHERE id=? AND month_id=?", [(i["id"], mid) for i in plan["rows"]])
+    for rid in plan["new_rates"]:
         conn.execute("DELETE FROM fx_rates WHERE id=? AND source='reserv' AND NOT EXISTS "
                      "(SELECT 1 FROM items WHERE fx_rate_id=?)", (rid, rid))
-    if month and state.get("filled"):
-        for field in ("gross", "living_budget"):
-            if month[field] == state["filled"][field]:
-                conn.execute(f"UPDATE months SET {field}=0 WHERE id=?", (month["id"],))
-    if month and month == state["month"]:
-        conn.execute(
-            "DELETE FROM months WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=?)",
-            (month["id"], month["id"]),
-        )
-    conn.execute("DELETE FROM meta WHERE key=?", (key,))
+    for field in plan["fields"]:
+        conn.execute(f"UPDATE months SET {field}=0 WHERE id=?", (mid,))
+    if plan["delete_month"]:
+        conn.execute("DELETE FROM months WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=?)",
+                     (mid, mid))
+    conn.execute("DELETE FROM meta WHERE key=?", (undo_key(dst),))
+
+
+def recurring_rows(items):
+    return [i for i in items if eligible(i) and i["recurring"]]
+
+
+def partly_filled(conn, template, month, items):
+    """Saknar månaden större delen av den budget som den skulle ersätta?
+
+    En inkomst- eller utgiftsgrupp som försvinner helt räknas alltid som en lucka. En rad på
+    noll kronor är däremot ett val, liksom när användaren själv har markerat månaden som klar.
+    """
+    if conn.execute("SELECT 1 FROM meta WHERE key=? AND value='done'",
+                    (f"month-status-{month['id']}",)).fetchone():
+        return False
+    own = recurring_rows(items)
+    present = own + [i for i in items if i["subscription_id"]]
+    for kinds in (calc.INCOME_KINDS, calc.BILL_KINDS):
+        if any(i["kind"] in kinds for i in template) and not any(i["kind"] in kinds for i in present):
+            return True
+    if len(own) >= len(template):
+        return False
+    return 2 * sum(any(same_item(i, t) for i in items) for t in template) <= len(template)
+
+
+def merge_template(template, items):
+    """Lägg en delvis ifylld månad ovanpå tidigare budget. Månadens egna rader gäller först."""
+    salaries = [[i for i in rows if i["kind"] == "net_salary"] for rows in (template, items)]
+    one_salary = all(len(rows) == 1 for rows in salaries)
+    kept = []
+    for old in template:
+        if (any(same_item(i, old) for i in items) or separate_allocs(old, template, items)
+                or (one_salary and old["kind"] == "net_salary")):
+            continue
+        kept.append(old)
+    return kept + recurring_rows(items)
+
+
+def next_basis(conn, basis, month, items):
+    """Underlaget efter en sparad månad. Läser bara, månadens egna uppgifter ändras aldrig."""
+    period = month["year"], month["month"]
+    if basis and partly_filled(conn, basis["rows"], month, items):
+        rows = [dict(i, origin=i.get("origin", period)) for i in merge_template(basis["rows"], items)]
+        fields = {k: month[k] or basis["month"][k] for k in ("gross", "living_budget")}
+        return dict(basis, month=dict(basis["month"], **fields), rows=rows,
+                    partial=[*basis["partial"], period]), True
+    return dict(month=month, period=period, partial=[],
+                rows=[dict(i, origin=period) for i in recurring_rows(items)]), False
+
+
+def basis_warnings(basis):
+    return [f"{period_name(p).capitalize()} verkar delvis ifylld och visas med sina egna belopp. "
+            f"Prognosen för senare månader bygger på {period_name(basis['period'])} och tar med de "
+            "återkommande poster som månaden innehåller. Komplettera månaden eller markera den som klar "
+            "om den ska gälla som ny budget." for p in basis["partial"]]
 
 
 def forecast(conn, year):
-    """Fyll bara luckor efter senaste budget. Lagda rader ersätter antaganden."""
+    """Fyll bara luckor efter senaste budget. Lagda rader ersätter antaganden.
+
+    planned   månaden är sparad och visas med sina egna rader
+    partial   den sparade månaden är delvis ifylld och ersätter inte hela underlaget
+    basis     {year, month, partial} för en beräknad månad, annars None
+    warnings  besked om underlag och lån som användaren behöver granska
+    """
     accounts = calc.accounts_by_id(conn)
-    prev = conn.execute(
-        "SELECT year,month FROM months WHERE year<? ORDER BY year DESC,month DESC LIMIT 1",
-        (year,),
-    ).fetchone()
-    base, template = calc.load_month(conn, *prev) if prev else (None, [])
+    basis, planned = prior_budget(conn, (year, 1))
     archived_accounts, archived_debts = archived_links(conn, year)
     result = []
     for m in range(1, 13):
+        schedule_warnings, warnings = [], []
+        partial, source = False, None
         month, items = calc.load_month(conn, year, m)
+        base = month
         if month:
-            base, template = month, items
+            basis, partial = next_basis(conn, basis, month, items)
         else:
-            scheduled = scheduled_names(conn, base, (year, m))
-            items = [
+            template = basis["rows"] if basis else []
+            base = basis and basis["month"]
+            if basis:
+                source = dict(year=basis["period"][0], month=basis["period"][1],
+                              partial=[dict(year=y, month=n) for y, n in basis["partial"]])
+                warnings += basis_warnings(basis)
+            scheduled = {p: scheduled_names(conn, dict(year=p[0], month=p[1]), (year, m))
+                         for p in {i["origin"] for i in template}}
+            proposed = [
                 dict(i, actual=None, paid=0)
                 for i in template
-                if eligible(i) and i["recurring"] and not follows_schedule(i, scheduled)
+                if not follows_schedule(i, scheduled[i["origin"]])
                 and i.get("account_id") not in archived_accounts and i.get("debt_id") not in archived_debts
             ]
+            items = []
+            for i in proposed:
+                i, message, state = loan_payment(conn, i, (year, m), planned)
+                if message and state != "ended":
+                    warnings.append(message)
+                if i:
+                    items.append(i)
+                    if i.get("debt_id"):
+                        planned.append(planned_payment(i, (year, m)))
             # Befintlig månad är användarens plan, även om avtal saknas där.
-            contracts = list(charges(conn, (year, m), items))
+            contracts = list(charges(conn, (year, m), items, warnings=schedule_warnings))
             items = [i for i in items if not contract_match(i, contracts)] + contracts
         sm = calc.summarize(base, items, accounts, projection=not month)
         result.append(
             dict(
                 month=m,
-                planned=bool(month),
+                planned=bool(month), schedule_warnings=schedule_warnings,
+                partial=partial, basis=source, warnings=warnings,
                 income=sm["income_total"],
                 bills=sm["bills_total"],
                 savings=sm["savings_budget"],
