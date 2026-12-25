@@ -1,5 +1,8 @@
 # KronSynq 0.3.12-dev
 
+## Verifierad utvecklingsleverans 2026-12-25
+[GitHub Actions 51745835187](https://github.com/Jfb3rg/KronSynq/actions/runs/51745835187) godkände samtliga 424 prov för `4cc5dec0e9ddc00a7909d1a88f16aa614f6c59e9`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:217e7539123ad193778c5f67705d78afb75e5ea54e8fbb083b4843aa2fc86be1`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.11-dev med verifierad säkerhetskopia. Hälsa, revision, databas, åtkomst, rättigheter, inloggningsvy och levererade filer godkända på Unraid. Alla tio jämförda ekonomitabeller var oförändrade. Förhandsvisning kontrollerad med skrivskyddad anslutning. Kopiering och ångring provades i isolerad miljö med fiktiva uppgifter. Stabil version väntar på godkännande.
+
 ## Kopiera till hela nästa år
 Välj en månad som mall. Förslaget visar disponibelt belopp per månad och en lista över återkommande poster som kan väljas bort. Bara nya månader skapas. Hela kopieringen har gemensam revisionskontroll och skrivtransaktion. Ångring kan ske per månad eller gemensamt för orörda kopior.
 
