@@ -5,9 +5,15 @@ import threading
 import uuid
 from contextlib import contextmanager
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 APP_ID = "kronsynq"
 WRITE_LOCK = threading.RLock()
+
+SUBSCRIPTIONS = """CREATE TABLE {table}(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT DEFAULT '',
+  cycle TEXT NOT NULL CHECK(cycle IN ('month','quarter','halfyear','year','once','lifetime')),
+  start_date TEXT NOT NULL, end_date TEXT, cancelled_on TEXT, notice_days INTEGER DEFAULT 0,
+  method TEXT DEFAULT 'kort', note TEXT DEFAULT '', kind TEXT DEFAULT 'card_sub')"""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
@@ -65,11 +71,7 @@ CREATE TABLE IF NOT EXISTS items(
 CREATE INDEX IF NOT EXISTS items_month ON items(month_id);
 CREATE INDEX IF NOT EXISTS items_series ON items(series_key);
 
-CREATE TABLE IF NOT EXISTS subscriptions(
-  id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT DEFAULT '',
-  cycle TEXT NOT NULL CHECK(cycle IN ('month','quarter','year','once','lifetime')),
-  start_date TEXT NOT NULL, end_date TEXT, cancelled_on TEXT, notice_days INTEGER DEFAULT 0,
-  method TEXT DEFAULT 'kort', note TEXT DEFAULT '', kind TEXT DEFAULT 'card_sub');
+""" + SUBSCRIPTIONS.format(table="IF NOT EXISTS subscriptions") + """;
 CREATE TABLE IF NOT EXISTS sub_prices(
   id INTEGER PRIMARY KEY, sub_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
   valid_from TEXT NOT NULL, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'SEK',
@@ -165,9 +167,13 @@ def init_db(path=None):
             version = int(dict(conn.execute("SELECT key,value FROM meta WHERE key='schema_version'")).get("schema_version","0")) if has_meta else 0
             if version > SCHEMA_VERSION:
                 raise ValueError("Databasen kräver en nyare version av KronSynq.")
-            if version == 1:
+            upgrade = 0 < version < 3
+            if upgrade:
                 from .backup import create_backup
-                create_backup("foreschema2", path=path)
+                create_backup("foreschema3", path=path)
+                # Byt CHECK-villkoret utan att ON DELETE tar bort priser eller länkar.
+                # Denna anslutning används enbart vid uppstart och stängs nedan.
+                conn.execute("PRAGMA foreign_keys=OFF")
             conn.executescript(SCHEMA)
             with tx(conn):
                 conn.execute("INSERT OR IGNORE INTO meta VALUES('app', ?)", (APP_ID,))
@@ -180,6 +186,14 @@ def init_db(path=None):
                     conn.execute("ALTER TABLE items ADD COLUMN payment_class TEXT")
                     conn.execute("UPDATE accounts SET separate=1 WHERE kind='reserve' AND purpose='tax'")
                     conn.execute("UPDATE accounts SET name='Fordonsskatt & linser' WHERE kind='reserve' AND purpose='tax' AND name='Fordonsskatt'")
+                if upgrade:
+                    conn.execute(SUBSCRIPTIONS.format(table="subscriptions_new"))
+                    conn.execute("INSERT INTO subscriptions_new SELECT * FROM subscriptions")
+                    conn.execute("DROP TABLE subscriptions")
+                    conn.execute("ALTER TABLE subscriptions_new RENAME TO subscriptions")
+                    if conn.execute("PRAGMA foreign_key_check").fetchone():
+                        raise ValueError("Avbröt uppgradering på grund av en bruten databaskoppling.")
+                if version < 3:
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
                 # Äldre versioner lät odaterade saldon börja vid första registrerade
                 # perioden. Frys den gränsen utan att ändra konton eller belopp.

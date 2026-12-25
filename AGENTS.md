@@ -60,3 +60,6 @@ Prova att fälla ihop alla grupper och välja Detaljerad, ändra en rad och ladd
 
 ## Kontroller från 0.3.10-dev
 Prova abonnemang med manuell betalning, automatisk dragning och separat kortfaktura i samma månad. Stäm av Kvar att betala själv mot Obetalda, formel, antal och påminnelser, även efter redigering och kopiering. Visa kommande dragningar separat. Rader på 0 kr ska kunna redigeras under Alla. Behåll betalmarkeringar och individuella val. Tolka aldrig betalningssätt från fri text eller symboler i en arbetsbok.
+
+## Kontroller från 0.3.11-dev
+Prova periodbyte direkt på nya och importerade abonnemang från båda vyerna. Säkerställ att bara betalningsmånaderna debiteras vid kopiering och synkning. Kontrollera gamla priser och betalningar, ändring i en annan flik, namnkonflikter, skottår och poster som redan finns i kommande månader. Databasschema 3 lägger till halvår. Vid uppgradering från schema 1 eller 2 ska säkerhetskopian, länkade poster, priser och främmande nycklar kontrolleras. Äldre programversion kräver en databas från före uppgraderingen.

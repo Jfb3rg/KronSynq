@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.10-dev"
+VERSION = "0.3.11-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -266,9 +266,12 @@ def month_payload(conn, y, m):
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     labels = investment_labels()
     restart = restart_candidates(conn, y, m, mo, items)
+    schedules = item_schedules(conn, y, m)
     for i in items:
         # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
         i["revision"] = planning.digest(dict(i, year=y, month=m))
+        if i["kind"] == "card_sub" or i["subscription_id"]:
+            i["period"] = item_period(i, schedules)
         i["eff"] = calc.eff(i)
         i["idle_subscription"] = calc.idle_subscription(i)
         i["debit_status"] = calc.debit_status(i, mo)
@@ -571,6 +574,110 @@ def set_allocation(req,y,m):
     return month_payload(req.conn,y,m)
 
 
+def item_schedules(conn, year, month):
+    """Visa även när ett äldre Excel-blad har en egen rad för samma tjänst."""
+    first, last = subs.month_bounds(year, month)
+    result = {}
+    prices = {}
+    for price in conn.execute("SELECT * FROM sub_prices ORDER BY id"):
+        prices.setdefault(price["sub_id"], []).append(dict(price))
+    for row in conn.execute("SELECT * FROM subscriptions WHERE start_date<=? "
+                            "AND (end_date IS NULL OR end_date>=?) ORDER BY id",
+                            (last.isoformat(), first.isoformat())):
+        schedule = dict(row, price_revision=planning.digest(prices.get(row["id"], [])))
+        result.setdefault(planning.contract_name(row["name"]), []).append(schedule)
+    return result
+
+
+def item_period(item, schedules):
+    matches = schedules.get(planning.contract_name(item["label"]), [])
+    schedule = next((s for s in matches if s["id"] == item.get("subscription_id")), None)
+    if not schedule and len(matches) == 1:
+        schedule = matches[0]
+    cycle = "month" if item.get("recurring", 1) else "once"
+    return dict(cycle=schedule["cycle"] if schedule else cycle, scheduled=bool(schedule),
+                end_date=schedule["end_date"] if schedule else None, revision=planning.digest(matches))
+
+
+def set_item_period(req, fields, year, month, old=None):
+    """Period och månadspost sparas i samma transaktion, även för en importerad rad."""
+    data = req.json()
+    if "cycle" not in data:
+        return
+    old = old or {}
+    row = {**old, **fields}
+    cycle = data["cycle"]
+    if (row["kind"] not in ("card_sub", "autogiro", "bill")
+            or (row["kind"] != "card_sub" and not old.get("subscription_id"))
+            or cycle not in (*subs.CYCLE_MONTHS, "once")):
+        raise ApiError(400, "Välj en giltig period för abonnemanget.")
+    conn = req.conn
+    schedules = item_schedules(conn, year, month)
+    name = planning.contract_name(row["label"])
+    matches = schedules.get(name, [])
+    linked_id = old.get("subscription_id")
+    had_period = old.get("kind") == "card_sub" or linked_id
+    if had_period and data.get("period_revision") != item_period(old, schedules)["revision"]:
+        raise ApiError(409, "Betalningsschemat har ändrats. Ladda om månaden.")
+    same_name = had_period and name == planning.contract_name(old["label"])
+    if len(matches) > 1 or (matches and not same_name):
+        raise ApiError(409, "Kontrollera betalningsscheman med samma namn under Abonnemang.")
+    schedule = matches[0] if matches else None
+    if linked_id:
+        # En redan sparad framtida rad kan tillhöra en tidigare avslutad period.
+        active_ids = {s["id"] for group in schedules.values() for s in group}
+        other = linked_id in active_ids and schedule and schedule["id"] != linked_id
+        if not schedule or other or row["kind"] != old["kind"]:
+            raise ApiError(409, "Kontrollera namn och giltighetstid i abonnemangets betalningsschema.")
+    if not schedule and cycle in ("month", "once"):
+        fields["recurring"] = int(cycle == "month")
+        return
+
+    first, last = subs.month_bounds(year, month)
+    date = row.get("due_date") or first.isoformat()
+    if not first.isoformat() <= date <= last.isoformat():
+        raise ApiError(400, "Välj ett datum i den månad då abonnemanget betalas.")
+    if not name or row.get("budget", 0) <= 0:
+        raise ApiError(400, "Ange namn och hela avgiften i Budget för betalningsmånaden.")
+    if any(planning.contract_name(i["label"]) == name and i["id"] != old.get("id")
+           and i["kind"] in ("card_sub", "autogiro", "bill")
+           for i in calc.load_month(conn, year, month)[1]):
+        raise ApiError(409, "Det finns flera poster med samma namn. Ge abonnemanget ett eget namn.")
+    if not schedule and any(planning.contract_name(s["name"]) == name for s in conn.execute(
+            "SELECT name FROM subscriptions WHERE start_date>?", (last.isoformat(),))):
+        raise ApiError(409, "Det finns redan ett kommande betalningsschema med det namnet.")
+
+    method = row.get("method", "")
+    values = dict(name=row["label"], category=row.get("category", ""), kind=row["kind"],
+                  cycle=cycle, start_date=date, method=method)
+    if schedule:
+        if schedule["kind"] != row["kind"]:
+            raise ApiError(409, "Samma namn finns i en annan grupp. Kontrollera betalningsschemat.")
+        sid = schedule["id"]
+        validate_contract_period({**schedule, **values})
+        if schedule["start_date"] >= first.isoformat():
+            conn.execute("UPDATE subscriptions SET cycle=?,start_date=?,method=? WHERE id=?",
+                         (cycle, date, method, sid))
+        else:
+            # Behåll tidigare kalender, priser och länkar. Ändra bara från vald månad.
+            conn.execute("UPDATE subscriptions SET end_date=? WHERE id=?",
+                         ((first - dt.timedelta(days=1)).isoformat(), sid))
+            for key in ("end_date", "cancelled_on", "notice_days", "note"):
+                values[key] = schedule[key]
+    if not schedule or schedule["start_date"] < first.isoformat():
+        sid = conn.execute(f"INSERT INTO subscriptions({','.join(values)}) "
+                           f"VALUES({','.join('?' for _ in values)})", list(values.values())).lastrowid
+        if schedule:
+            conn.execute("INSERT INTO sub_prices(sub_id,valid_from,amount,currency) "
+                         "SELECT ?,valid_from,amount,currency FROM sub_prices WHERE sub_id=?",
+                         (sid, schedule["id"]))
+    if not schedule or "budget" in fields:
+        conn.execute("INSERT INTO sub_prices(sub_id,valid_from,amount,currency) VALUES(?,?,?,'SEK') "
+                     "ON CONFLICT(sub_id,valid_from) DO UPDATE SET amount=excluded.amount,currency='SEK'",
+                     (sid, date, row["budget"]))
+    fields.update(subscription_id=sid, recurring=0)
+
+
 @route("POST", "/api/items")
 def add_item(req):
     d = req.json()
@@ -588,6 +695,7 @@ def add_item(req):
     with db.tx(req.conn):
         create_savings_for_item(req, f, y, m)
         item_details(req, f)
+        set_item_period(req, f, y, m)
         mid, _ = db.get_or_create_month(req.conn, y, m)
         f["month_id"] = mid
         f["series_key"] = db.new_series()
@@ -620,7 +728,7 @@ def _checked_item(req, iid):
 @route("PATCH", r"/api/items/(\d+)")
 def patch_item(req, iid):
     f = clean(ITEM_FIELDS, req.json())
-    if not f and "new_savings" not in req.json():
+    if not f and "new_savings" not in req.json() and "cycle" not in req.json():
         raise ApiError(400, "Inget att uppdatera")
     with db.tx(req.conn):
         it = _checked_item(req, iid)
@@ -629,6 +737,7 @@ def patch_item(req, iid):
             f["anchor_day"] = None
         _fix_debt_budget(f, it)
         item_details(req, f, it)
+        set_item_period(req, f, it["year"], it["month"], it)
         req.conn.execute(f"UPDATE items SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), it["id"]])
         return month_payload(req.conn, it["year"], it["month"])
 

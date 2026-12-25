@@ -4,9 +4,9 @@ import datetime as dt
 
 from . import money
 
-CYCLE_MONTHS = {"month": 1, "quarter": 3, "year": 12}
-CYCLES = ("month", "quarter", "year", "once", "lifetime")
-CYCLE_LABEL = {"month": "Månad", "quarter": "Kvartal", "year": "År", "once": "Engång", "lifetime": "Livstid"}
+CYCLE_MONTHS = {"month": 1, "quarter": 3, "halfyear": 6, "year": 12}
+CYCLES = ("month", "quarter", "halfyear", "year", "once", "lifetime")
+CYCLE_LABEL = {"month": "Månad", "quarter": "Kvartal", "halfyear": "Halvår", "year": "År", "once": "Engång", "lifetime": "Livstid"}
 CURRENCIES = ("SEK", "EUR", "USD", "GBP")
 
 

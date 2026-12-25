@@ -443,7 +443,7 @@ function debtDialog(x) {
 }
 
 /* ---------- abonnemang & valuta ---------- */
-const CYCLE = { month: "Månad", quarter: "Kvartal", year: "År", once: "Engång", lifetime: "Livstid" };
+const CYCLE = { month: "Månad", quarter: "Kvartal", halfyear: "Halvår", year: "År", once: "Engång", lifetime: "Livstid" };
 const CUR = ["SEK", "EUR", "USD", "GBP"];
 const fmtCur = (minor, cur) => cur === "SEK" ? fmt(minor) : `${fmt(minor, { unit: false })} ${cur}`;
 
@@ -486,7 +486,7 @@ function monthlySubscriptions(month, hasContracts, restart) {
     h("h2", null, title),
     month.exists ? h("strong", null, amtSpan(month.summary.bills.subs)) : null);
   const entry = i => {
-    const source = i.subscription_id ? "Schemalagt" : i.source_ref ? "Excel" : "Månadspost";
+    const source = ITEM_CYCLES[i.period.cycle];
     const group = i.kind === "card_sub" ? "" : " · " + month.kinds[i.kind];
     return h("li", null, h("button", {type:"button", onclick:()=>itemDialog(month, i),
       "aria-label":"Ändra månadspost " + i.label},
@@ -498,7 +498,7 @@ function monthlySubscriptions(month, hasContracts, restart) {
   return h("section", {class:"card month-subs", "aria-label":"Månadens abonnemang"}, heading,
     month.exists ? [
       rows.length?h("p",{class:"sub-count"},rows.length+" abonnemang · "+(rows.length-zero)+" med belopp · "+zero+" med 0 kr"):null,
-      h("p", {class:"muted"}, "Tryck på ett abonnemang för att välja hur det betalas i " + monthName(month.month) + "."),
+      h("p", {class:"muted"}, "Tryck på ett abonnemang för att välja hur ofta och hur du betalar."),
       rows.length ? h("ul", null, rows.map(entry)) : h("p", null, "Inga poster i gruppen Abonnemang ännu."),
       earlier.length?h("details",null,h("summary",null,"Tidigare abonnemang som saknas denna månad ("+earlier.length+")"),
         earlier.map(e=>h("div",{class:"row earlier-sub"},h("strong",null,e.label),restartButton(month,e)))):null,
@@ -546,7 +546,7 @@ VIEWS.abonnemang = async (args, tok) => {
     subscriptionHistory(month.year,d.history),
     h("div", {class:"toolbar"}, h("h2", null, "Betalningsschema · "+period([month.year,month.month])), h("div", {class:"spacer"}),
       h("button", {class:"btn primary", onclick:()=>subDialog(null)}, "+ Nytt betalningsschema")),
-    h("p", {class:"muted"}, "Valfritt för abonnemang med fasta datum. Här kan du planera prisändringar, uppsägning och betalningar per månad, kvartal eller år."),
+    h("p", {class:"muted"}, "Valfritt för abonnemang med fasta datum. Här kan du planera prisändringar, uppsägning och betalningar per månad, kvartal, halvår eller år."),
     ...(d.subscriptions.length ? [
     h("p", {class:"muted small"}, "Pris och jämförelse gäller vald månad. Nästa debitering räknas från månadens början. Efter ett uppehåll väljer du Starta igen för en ny period. Synka abonnemang hämtar saknade debiteringar till vald månad."),
     h("div", { class: "hero" },

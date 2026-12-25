@@ -570,6 +570,41 @@ class UiTest(ServerMixin, unittest.TestCase):
         expect(state).to_have_value("new")
         self.assertEqual(self.errors, [])
 
+    def test_change_imported_period(self):
+        p = self.page(1440, 900)
+        p.set_default_timeout(6500)
+        self.setup_and_import(p)
+        p.goto(self.base + "/#/abonnemang/2025/1")
+        row = p.get_by_role("button", name="Ändra månadspost Streaming")
+        row.click()
+        dlg = p.locator("dialog")
+        cycle = dlg.get_by_label("Hur ofta betalar du?")
+        expect(cycle.locator("option")).to_have_count(5)
+        expect(dlg.get_by_label("Återkommande", exact=False)).not_to_be_visible()
+        cycle.select_option(label="Varje halvår")
+        expect(dlg).to_contain_text("juli 2025")
+        for width in (320, 390, 768, 1440):
+            p.set_viewport_size(dict(width=width, height=850))
+            for theme in ("light", "dark"):
+                p.emulate_media(color_scheme=theme)
+                expect(cycle).to_be_visible()
+                self.assertTrue(dlg.evaluate("e=>e.scrollWidth<=e.clientWidth"))
+                shot(p, f"abonnemangsperiod-{width}-{theme}.png")
+        dlg.get_by_role("button", name="Spara", exact=True).click()
+        expect(row).to_contain_text("Varje halvår")
+        p.reload()
+        p.get_by_role("link", name="Månad", exact=True).click()
+        p.get_by_role("button", name="Ändra Streaming", exact=True).click()
+        expect(cycle).to_have_value("halfyear")
+        cycle.select_option(label="En gång per år")
+        expect(dlg).to_contain_text("januari 2026")
+        dlg.get_by_role("button", name="Spara", exact=True).click()
+        expect(dlg).to_have_count(0)
+        p.get_by_role("link", name="Abonnemang", exact=True).click()
+        expect(row).to_contain_text("En gång per år")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0], 1)
+        self.assertEqual(self.errors, [])
+
     def test_subscription_payment_choices(self):
         from unittest.mock import patch
         from tests.helpers import kr

@@ -1,4 +1,11 @@
-# KronSynq 0.3.10-dev
+# KronSynq 0.3.11-dev
+
+## Betalningsperiod på abonnemang
+Välj intervall direkt i Månad och Abonnemang. Vanliga månadsrader och engångsposter styrs av återkommandevalet. För längre intervall skapas betalningsschemat tillsammans med raden. Ett byte i en senare månad bevarar tidigare perioder. En befintlig Excel-rad med samma namn behåller belopp och betalmarkering vid synkning. Schemat sparas i databasen och ingår i SQLite-kopian.
+
+Claude Code granskade bland annat överlappande scheman, importerade rader och kopiering. 418 godkända lokala prov i fyra grupper (23, 16, 234 och 145). Provat nyinstallation, byte från 0.3.10-dev, automatisk kopia före schema 3, skottår, prisändringar, upprepad synkning och redigering i båda vyer med fiktiva uppgifter.
+
+## Historik för 0.3.10-dev
 
 ## Verifierad utvecklingsleverans 2026-12-24
 [GitHub Actions 51678449384](https://github.com/Jfb3rg/KronSynq/actions/runs/51678449384) godkände samtliga 411 prov för `66f45a6f63495e17c17071a6faab4512eb8f0df5`. Den första körningen ersattes efter långsam hämtning av teckensnitt. Samma 411 prov godkändes även lokalt i en ren kopia.

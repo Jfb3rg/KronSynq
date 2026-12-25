@@ -31,7 +31,7 @@ class Upgrade(TempDataMixin, unittest.TestCase):
         db.init_db(old)
         copies = backup.list_backups()
         self.assertEqual(len(copies), 1)
-        for path, version in [(old, "2"), (backup.backup_path(copies[0]["name"]), "1")]:
+        for path, version in [(old, "3"), (backup.backup_path(copies[0]["name"]), "1")]:
             c = db.connect(path)
             self.assertEqual(
                 c.execute(
@@ -40,7 +40,7 @@ class Upgrade(TempDataMixin, unittest.TestCase):
                 version,
             )
             self.assertEqual(c.execute("SELECT budget FROM items").fetchone()[0], 12345)
-            if version == "2":
+            if version == "3":
                 self.assertEqual(
                     tuple(
                         c.execute("SELECT separate,opening FROM accounts").fetchone()

@@ -1,4 +1,10 @@
 # Ändringslogg
+## 0.3.11-dev
+- Välj hur ofta du betalar direkt på abonnemanget i Månad eller Abonnemang, även på importerade Excel-rader.
+- Halvårsbetalning finns även i kalendern, prognosen och prisjämförelsen. För längre intervall visar redigeringen nästa betalningsmånad.
+- En ändrad period gäller från betalningsmånaden. Redan sparade månadsbelopp och betalmarkeringar ligger kvar. Inaktuella periodändringar stoppas.
+- Databasen uppgraderas till schema 3 för halvårsbetalning. En säkerhetskopia tas före uppgraderingen.
+
 ## 0.3.10-dev
 - Varje abonnemang har ett tydligt val mellan egen betalning, automatisk dragning och separat kortfaktura. Befintliga betalningssätt och betalmarkeringar är kvar.
 - Kvar att betala själv visar manuella betalningar. Kommande automatiska dragningar visas separat även på mobil i kompakt vy.

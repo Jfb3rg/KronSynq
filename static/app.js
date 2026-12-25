@@ -647,6 +647,9 @@ function confirmDebitDate(d, date) {
     ". Autogiro räknas tidigast från månadens början.","Använd datumet");
 }
 
+const ITEM_CYCLES = {month:"Varje månad",quarter:"Var tredje månad",halfyear:"Varje halvår",
+  year:"En gång per år",once:"Engångsbetalning",lifetime:"Livstid"};
+
 async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   if (it && itemSaves.has(it)) {
     const hash=location.hash;
@@ -703,9 +706,43 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const wrapDebt = h("div", { class: "grid2" }, field("Skuld", f.debt_id), field("Amortering", f.amort), field("Ränta", f.interest));
   const wrapPayDay = field("Utbetalningsdag", f.pay_day);
   const wrapDue = field("Förfallodatum", f.due_date);
+  const originalCycle=it.period?.cycle || (it.recurring?"month":"once");
+  const options=Object.entries(ITEM_CYCLES).filter(([id])=>id!=="lifetime" || originalCycle==="lifetime");
+  const cycle=select(options,originalCycle);
+  const cycleField=field("Hur ofta betalar du?",cycle);
+  const recurringField=h("label",{class:"check"},f.recurring,"Återkommande (kopieras till nästa månad)");
+  const periodHint=h("p",{class:"small muted"});
+  const cycleGroup=h("div",null,cycleField,periodHint);
+  const periodText=()=>{
+    if (cycleGroup.hidden) return;
+    if (cycle.value===originalCycle && it.period?.scheduled) {
+      periodHint.textContent="Belopp och betalsätt gäller den här månaden. Byter du period gäller den från den här månaden.";
+      return;
+    }
+    const step={quarter:3,halfyear:6,year:12,month:1}[cycle.value];
+    if (!step) {
+      periodHint.textContent="Betalas bara den här gången.";
+      return;
+    }
+    if (step===1 && !it.period?.scheduled) {
+      periodHint.textContent="Följer med när du kopierar månaden.";
+      return;
+    }
+    if (it.period?.end_date) {
+      periodHint.textContent="Den nya perioden gäller från vald månad. Slutdatum "+it.period.end_date+" ligger kvar.";
+      return;
+    }
+    const next=d.month-1+step;
+    periodHint.textContent="Ange hela avgiften i Budget. Nästa betalningsmånad blir "+
+      monthName(next%12+1)+" "+(d.year+Math.floor(next/12))+". Befintliga månadsrader behålls.";
+  };
+  cycle.addEventListener("change",periodText);
   const hint = h("p", { class: "muted small" });
   const sync = () => {
     const k = f.kind.value;
+    cycleGroup.hidden=k!=="card_sub" && !it.subscription_id;
+    recurringField.hidden=!cycleGroup.hidden;
+    periodText();
     const saving=k==="savings_transfer";
     const auto=!INCOME_KINDS.includes(k) && k!=="reserve_alloc" &&
       (f.method.value==="autogiro" || (k==="autogiro" && !f.method.value));
@@ -778,10 +815,9 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   sync();
   const body = h("div", null,
     h("div", { class: "grid2" }, field("Benämning", f.label), field("Typ", f.kind), h("div",null,field("Budget", f.budget),budgetInfo), h("div",null,field("Utfall", f.actual),actualInfo),
-      paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category), wrapAcc,wrapClass),
+      cycleGroup, paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category), wrapAcc,wrapClass),
     create,newFields,hint,autoNote,noTarget,wrapDebt,
-    h("div", { class: "row", style: null }, paidField, it.subscription_id ? h("span",{class:"muted small"},"Ändringen gäller bara den här månaden. Kommande dragningar följer betalningsschemat.") :
-      h("label", { class: "check" }, f.recurring, "Återkommande (kopieras till nästa månad)")),
+    h("div", { class: "row" }, paidField, recurringField),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
     it.source_ref ? h("p", { class: "muted small" }, `Importerad från ${it.source_ref}`) : null);
@@ -793,6 +829,13 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       due_date: wrapDue.hidden ? null : f.due_date.value || null, pay_day: f.pay_day.value ? Number(f.pay_day.value) : null,
       account_id: !wrapAcc.classList.contains("hidden") && f.account_id.value ? Number(f.account_id.value) : null,
     };
+    if (!cycleGroup.hidden) {
+      delete p.recurring;
+      if (isNew || cycle.value!==originalCycle || (!it.period && k!==it.kind)) {
+        p.cycle=cycle.value;
+        if (it.period) p.period_revision=it.period.revision;
+      }
+    }
     if (k==="savings_transfer" && creating) {
       if(!newName.value.trim()) throw new Error("Ange ett namn på sparkontot.");
       p.new_savings={name:newName.value.trim(),owner:owner.value.trim(),kind:newKind.value,opening:newKind.value==="isk"?null:readAmount(opening)};
@@ -826,6 +869,10 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       const aq=await f.actual.quote();
       if(aq===false || !body.isConnected || rawBudget!==f.budget.value) return false;
       const p = collect(bq,aq);
+      if (!isNew && p.cycle && !it.subscription_id && it.period?.scheduled &&
+          !await confirmDialog("Samma namn i betalningsschemat",
+            "Vill du ändra perioden för "+it.label+" från "+monthName(d.month)+" "+d.year+"? Befintliga månadsrader behålls.",
+            "Ändra perioden")) return false;
       if (!timingField.hidden && p.due_date && p.due_date!==it.due_date &&
           !await confirmDebitDate(d,p.due_date)) return false;
       if (["reserve_payment","reserve_alloc"].includes(p.kind) && !p.account_id)

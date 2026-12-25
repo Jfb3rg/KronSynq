@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.10-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.11-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -63,6 +63,10 @@ Välj ett abonnemang i **Abonnemang** eller tryck på **Ändra** vid raden i **M
 - **Jag betalar själv** låter beloppet stå kvar tills du markerar Betald. Ett manuellt utfall ändrar beloppet. För en importerad post utan valt betalsätt gäller samma regel.
 - **Dras automatiskt** räknar beloppet från månadens början eller på valt datum. Kommande dragningar visas separat. KronSynq hämtar ingen betalstatus från banken.
 - **På kortfaktura** tar med köpet i budgeten. Registrera den samlade fakturan en gång som **Kreditkortsfaktura** när den ska betalas. Ingen fakturarad skapas automatiskt.
+
+**Hur ofta betalar du?** finns på själva abonnemanget, även efter Excel-import. Öppna betalningsmånaden i **Abonnemang** och tryck på namnet, eller välj **Ändra** på raden i **Månad**. Ange hela avgiften i **Budget**. Välj **Varje månad**, **Var tredje månad**, **Varje halvår**, **En gång per år** eller **Engångsbetalning**. Spara. Om en årsavgift betalas i april kommer den med nästa april när du kopierar månaden. I en befintlig månad kan du hämta saknade avgifter med **Synka abonnemang**. Befintliga rader och betalmarkeringar ligger kvar, även om samma namn finns i flera importerade månader.
+
+Vanliga månadsrader följer med vid kopiering och engångsposter hoppas över som standard. För längre intervall skapas ett betalningsschema när du sparar. Vald månad är första betalningsmånad. Utan angivet datum används den första dagen i månaden för schemat. Periodbyte på en schemalagd rad gäller från den valda månaden. Tidigare månader behåller sin period. Ett nytt budgetbelopp som du anger samtidigt med periodbytet gäller som nytt pris i kronor. Redan inlagda framtida prisändringar finns kvar.
 
 Betalsättet följer med vid kopiering av en återkommande rad till en ny månad. Befintliga månader behåller sina uppgifter. För abonnemang med betalningsschema ändrar du själva schemat för att påverka framtida debiteringar.
 
