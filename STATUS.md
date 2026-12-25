@@ -1,6 +1,12 @@
 # KronSynq 0.4.1-dev
 
-## Lokalt verifierade rättningar 2026-12-25
+## Verifierad utvecklingsleverans 2026-12-25
+
+Revision `3fb3cf60ab3f575cd468ae9303dec0d2046b3929` är installerad som 0.4.1-dev. [GitHub Actions 51812090001](https://github.com/Jfb3rg/KronSynq/actions/runs/51812090001) godkände samtliga 594 prov och publicerade utvecklingsavbilden med digest `sha256:f21d0907b305a1b715acd6eebe9ec3b9cc92ce7b6afd13b0e085862775b23abe`. Anonym hämtning och alla 34 programfiler verifierades för den publicerade avbilden.
+
+Säkerhetskopian kontrollerades före bytet. Efter installationen stämde ekonomitabellerna med kopian från före databasuppgraderingen. Databaskontroll, hälsostatus, nekad obehörig åtkomst och inloggningsvy godkändes. Ikonens adress på containern och filen från GitHub kontrollerades från Unraid. Visuell bekräftelse i Unraids egen Docker-vy återstår.
+
+## Lokala prov och spårbarhet
 Alla 594 prov är godkända lokalt. Kontrollerna omfattade 320, 390, 768 och 1 440 pixlar i ljust och mörkt tema. Alla 34 programfiler i det lokala Docker-bygget stämde med källan. Uppgradering från 0.4.0-dev och återgång med tidigare kopia provades med fiktiva uppgifter.
 
 De 28 punkterna från granskningen av 0.4.0-dev har behandlats. Prov med fiktiva uppgifter finns i följande filer.
