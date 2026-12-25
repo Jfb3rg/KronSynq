@@ -1,5 +1,11 @@
 # KronSynq 0.4.0-dev
 
+## Verifierad utvecklingsleverans 2026-12-25
+
+Revision `d973cb54719a4209ccb5ae3af797889debd592a9` är installerad som 0.4.0-dev. [GitHub Actions 51787512528](https://github.com/Jfb3rg/KronSynq/actions/runs/51787512528) och lokala prov godkände samtliga 479 tester. Avbildens digest är `sha256:3c8f116e45f2ee4d6530863679d5c25e8f6a43c369e9259934e3086fe36cc86d`. Alla 33 programfiler stämde med revisionen.
+
+Årstabellen fick en extra kontroll efter första CI-provet. Beloppen hålls på en rad och ören visas när de finns. Kontrollerna omfattade 320, 390, 768 och 1 440 pixlar i Chromium samt ljust och mörkt tema med fiktiva uppgifter. Isolerad uppgradering från 0.3.14-dev, säkerhetskopiering och ångring godkändes. Efter installationen kontrollerades databas, åtkomstskydd, inloggningsvy, stilmallar, skript och hälsostatus. En skrivskyddad jämförelse mot kopian visade oförändrade ekonomitabeller. Tidigare månadsberäkningar gav samma resultat före och efter versionsbytet.
+
 ## Gränssnitt och betalningar
 
 Åtgärderna efter granskningen omfattar alla åtta flikar. Månadsval finns vid månadens namn. Behåll säkerhetskopiering och lösenordskontroll för rensning och återställning. För manuella utgifter gäller att utfall anger belopp och Betald bekräftar betalningen. Befintliga markeringar och belopp lämnas orörda. Databasschemat är fortsatt version 3.
