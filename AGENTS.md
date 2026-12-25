@@ -63,3 +63,6 @@ Prova abonnemang med manuell betalning, automatisk dragning och separat kortfakt
 
 ## Kontroller från 0.3.11-dev
 Prova periodbyte direkt på nya och importerade abonnemang från båda vyerna. Säkerställ att bara betalningsmånaderna debiteras vid kopiering och synkning. Kontrollera gamla priser och betalningar, ändring i en annan flik, namnkonflikter, skottår och poster som redan finns i kommande månader. Databasschema 3 lägger till halvår. Vid uppgradering från schema 1 eller 2 ska säkerhetskopian, länkade poster, priser och främmande nycklar kontrolleras. Äldre programversion kräver en databas från före uppgraderingen.
+
+## Kontroller från 0.3.12-dev
+Årskopiering utgår från samma valda månad för januari–december nästa år. Hoppa över alla befintliga månader. Granska källans budget, uteslutna rader, ändrat underlag, engångsposter, automatisk betalning, korta månader, årsavgifter och avbrott mitt i transaktionen. Prova gemensam ångring efter ändrad rad, manuell status och avstämning. Behåll andra grupper och befintliga valutakurser.

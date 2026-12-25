@@ -508,3 +508,13 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
   .saving-row>:first-child,.saving-row .btn{grid-column:span 2}
   .saving-row .amt{white-space:normal}
 }
+
+.year-copy details,.year-existing {border-top:1px solid var(--border);padding:10px 0}
+.year-copy summary,.year-choices summary {display:list-item;cursor:pointer;color:var(--accent);font-weight:600;min-height:0}
+.year-choices label.check {display:flex;overflow-wrap:anywhere}
+.year-choices {margin:10px 0}
+.year-copy summary .amt,.year-existing span {float:right}
+.year-copy summary::after,.year-existing::after {content:"";display:block;clear:both}
+.year-copy .planline {flex-wrap:wrap;gap:4px}
+.year-copy .planline .amt {margin-left:auto}
+.year-copy .small {overflow-wrap:anywhere}

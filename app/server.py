@@ -17,7 +17,7 @@ from . import reserves, fx_quote, planning, backup, calc, db, notify, security, 
 
 from .xlsx_util import clean_text
 
-VERSION = "0.3.11-dev"
+VERSION = "0.3.12-dev"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -290,10 +290,11 @@ def month_payload(conn, y, m):
         a["simple_transport"] = calc.simple_transport(conn, a, (y, m))
         if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
+    undo = conn.execute("SELECT value FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()
     return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
             "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
-            "can_undo": bool(conn.execute("SELECT 1 FROM meta WHERE key=?", (planning.undo_key((y,m)),)).fetchone()),
+            "can_undo": bool(undo), "year_copy": bool(undo and json.loads(undo[0]).get("batch")),
             "available": sorted(exists), "month_states": states, "status_revision": revision,
             "prev": {"year": prev_y, "month": prev_m + 1, "exists": (prev_y, prev_m + 1) in exists},
             "next": {"year": next_y, "month": next_m + 1, "exists": (next_y, next_m + 1) in exists},
@@ -324,6 +325,37 @@ def set_month_status(req, y, m):
         req.conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
                          (f"month-status-{mo['id']}", status))
     return month_payload(req.conn, y, m)
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/copy-year/(preview|apply|undo-preview|undo)")
+def copy_year(req, y, m, action):
+    period = v_ym(y, m)
+    data = req.json()
+    try:
+        with db.tx(req.conn):
+            if action.startswith("undo"):
+                proposal = planning.year_undo_preview(req.conn, period)
+            else:
+                proposal, plans = planning.preview_year(req.conn, period, data.get("excluded", []))
+            if action.endswith("preview"):
+                return proposal
+            if data.get("revision") != proposal["revision"]:
+                raise ApiError(409, "Underlaget har ändrats. Granska förslaget igen.")
+            year = proposal["year"]
+            if action == "undo":
+                months = proposal["months"]
+                for month in months:
+                    planning.undo(req.conn, (year, month))
+            else:
+                batch = db.new_series()
+                months = [plan["dst"][1] for plan in plans]
+                for plan in plans:
+                    planning.apply(req.conn, plan, batch=batch)
+            if months:
+                db.audit(req.conn, "year_copy_" + action, (period, year, months))
+            return dict(year=year, months=months)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
 
 
 @route("POST", r"/api/month/(\d{4})/(\d{1,2})/(preview|apply|undo)")

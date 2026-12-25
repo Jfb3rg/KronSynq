@@ -79,6 +79,45 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(current).to_have_count(1)
         expect(current).to_have_attribute("aria-label", re.compile("^" + month_label))
 
+    def test_whole_next_year_and_undo(self):
+        from tests.test_ui import shot
+        self.existing_january()
+        january = self.items(JAN)
+        p = self.open_month(DEC)
+        dialog = self.open_copy(p, "januari")
+        check = dialog.get_by_label("Hela nästa år (2028)")
+        check.check()
+        submit = dialog.get_by_role("button", name="Skapa 11 månader")
+        expect(submit).to_be_enabled()
+        expect(dialog.locator(".year-existing")).to_contain_text("Januari")
+        self.assertIsNone(calc.load_month(self.conn, 2028, 2)[0])
+        dialog.locator(".year-choices summary").click()
+        dialog.get_by_role("checkbox", name=re.compile("Provgym")).uncheck()
+        expect(submit).to_be_enabled()
+        dialog.locator(".year-choices summary").click()
+        for width in (320, 390, 768, 1440):
+            p.set_viewport_size(dict(width=width, height=890))
+            for theme in ("light", "dark"):
+                p.emulate_media(color_scheme=theme)
+                self.assertTrue(dialog.locator(".d-body").evaluate("e=>e.scrollWidth<=e.clientWidth"))
+                shot(p, f"kopiera-ar-{width}-{theme}.png")
+        feb = dialog.locator(".year-copy details").first
+        feb.locator("summary").click()
+        expect(feb).to_contain_text("2028-02-28")
+        expect(feb).not_to_contain_text("Provgym")
+        submit.click()
+        self.assert_period(p, "Februari 2028", "2028", "Februari")
+        self.assertEqual(self.items(JAN), january)
+        self.assertEqual(len(self.items((2028, 12))), 3)
+        p.get_by_role("button", name="Ångra kopiering").click()
+        dialog.get_by_label("Ångra årskopieringen").check()
+        expect(dialog).to_contain_text("februari, mars")
+        dialog.get_by_role("button", name="Ångra", exact=True).click()
+        expect(p.get_by_text("Ingen budget för februari 2028 ännu")).to_be_visible()
+        self.assertIsNone(calc.load_month(self.conn, 2028, 12)[0])
+        self.assertEqual(self.items(JAN), january)
+        self.assertEqual(self.errors, [])
+
     def test_existing_next_month_over_new_year(self):
         self.existing_january()
         # En senare månad får inte bli källa bara för att den finns.

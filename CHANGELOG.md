@@ -1,4 +1,9 @@
 # Ändringslogg
+## 0.3.12-dev
+- Kopiera en valfri månadsbudget till hela nästa kalenderår. Välj återkommande rader och granska kvar att leva för, belopp och datum månad för månad.
+- Befintliga månader hoppas över. Års-, halvårs- och kvartalsabonnemang kommer med när de förfaller. Kopieringen sparas i en transaktion.
+- Ångra en enskild kopiering eller ta bort de orörda månaderna i samma årskopiering tillsammans.
+
 ## 0.3.11-dev
 - Välj hur ofta du betalar direkt på abonnemanget i Månad eller Abonnemang, även på importerade Excel-rader.
 - Halvårsbetalning finns även i kalendern, prognosen och prisjämförelsen. För längre intervall visar redigeringen nästa betalningsmånad.

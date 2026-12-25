@@ -147,7 +147,8 @@ def archived_links(conn, year):
              if calc.archived_in_year(conn, d, year, debt=True)})
 
 
-def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False):
+def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False,
+            *, year_choices=None, excluded=()):
     if mode not in ("full", "recurring", "select", "empty"):
         raise ValueError("Ogiltigt val")
     target, existing = calc.load_month(conn, *dst)
@@ -238,6 +239,10 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
         if mode != "select" and follows_schedule(i, scheduled):
             notes.append(f"{i['label']} följer betalningsschemat och har ingen ny debitering denna månad.")
             continue
+        if year_choices is not None:
+            year_choices[i["id"]] = dict(id=i["id"], label=i["label"], budget=i["budget"])
+            if i["id"] in excluded:
+                continue
         if i["due_date"]:
             date, day, offset, kept = move_due_date(i, src, dst)
             row.update(due_date=date.isoformat(), anchor_day=day)
@@ -280,6 +285,78 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     return data
 
 
+def preview_year(conn, src, excluded=()):
+    """Samma källa för varje ny månad. Redan sparade månader deltar aldrig i kopieringen."""
+    if not isinstance(excluded, (list, tuple)) or any(type(i) is not int for i in excluded):
+        raise ValueError("Ogiltigt val av månadsrader.")
+    excluded = set(excluded)
+    year = src[0] + 1
+    source, items = calc.load_month(conn, *src)
+    if not source or year > 2200:
+        raise ValueError("Välj en befintlig månad före år 2200.")
+    existing = {m for m, in conn.execute("SELECT month FROM months WHERE year=?", (year,))}
+    plans = []
+    months = []
+    accounts = calc.accounts_by_id(conn)
+    choices = {}
+    warnings = set()
+    for m in range(1, 13):
+        if m in existing:
+            months.append(dict(month=m, exists=True))
+            continue
+        plan = preview(conn, src, (year, m), mode="recurring",
+                       year_choices=choices, excluded=excluded)
+        plan["fields"]["note"] = ""
+        plans.append(plan)
+        rows = [dict(row, actual=None, paid=0) for row in plan["rows"]]
+        summary = calc.summarize(plan["fields"], rows, accounts, projection=True)
+        if any(calc.debit_status(i, dict(year=year, month=m)) == "automatic" for i in rows):
+            warnings.add("Passerade autogiron räknas direkt och kan påverka bokförda saldon.")
+        if any(i.get("debt_id") for i in rows):
+            warnings.add("Lånebetalningar fortsätter hela året. Kontrollera slutbetalningen om lånet tar slut.")
+        if any(i.get("subscription_id") for i in rows):
+            warnings.add("Senare prisändringar och uppsägningar ändrar inte sparade månadsrader.")
+        months.append(dict(month=m, exists=False, income=summary["income_total"],
+                           bills=summary["bills_total"], reserves=summary["allocs_total"],
+                           disposable=summary["disposable"], notes=plan["notes"],
+                           rows=[{k: row.get(k) for k in ("label", "budget", "due_date", "kind")}
+                                 for row in rows]))
+    if plans and any(m > plans[0]["dst"][1] for m in existing):
+        warnings.add("Nya månader kan påverka saldon som förs vidare till befintliga månader.")
+    if plans and conn.execute("SELECT 1 FROM import_batches WHERE year=? AND undone=0", (year,)).fetchone():
+        warnings.add("Kopieringen kan hindra dig från att ångra en tidigare Excel-import för året.")
+    return dict(year=year, months=months, count=len(plans), gross=source["gross"],
+                living_budget=source["living_budget"], choices=list(choices.values()), warnings=sorted(warnings),
+                revision=digest([source, items, plans, sorted(warnings), sorted(excluded)])), plans
+
+
+def year_undo_preview(conn, dst):
+    """Ta bara med orörda månader från just denna kopiering."""
+    year, _ = dst
+    copies = {m: json.loads(value) for m, value in conn.execute(
+        "SELECT m.month,p.value FROM months m JOIN meta p ON p.key='copy-'||m.year||'-'||m.month "
+        "WHERE m.year=?", (year,))}
+    batch = copies.get(dst[1], {}).get("batch")
+    if not batch:
+        raise ValueError("Månaden saknar en årskopiering att ångra.")
+    months = []
+    for m, state in sorted(copies.items()):
+        if state.get("batch") != batch:
+            continue
+        month, rows = calc.load_month(conn, year, m)
+        if month != state["month"] or rows != state["rows"]:
+            continue
+        if conn.execute(
+                "SELECT 1 FROM meta WHERE key=? UNION ALL "
+                "SELECT 1 FROM reserve_checks WHERE year=? AND month=? UNION ALL "
+                "SELECT 1 FROM debt_balances WHERE year=? AND month=? UNION ALL "
+                "SELECT 1 FROM investment_values WHERE substr(valued_on,1,7)=? LIMIT 1",
+                (f"month-status-{month['id']}", year, m, year, m, f"{year}-{m:02d}")).fetchone():
+            continue
+        months.append(m)
+    return dict(year=year, months=months, revision=digest([batch, months]))
+
+
 def insert(conn, mid, record):
     row = dict(record, month_id=mid)
     if "rate" in row:
@@ -300,7 +377,7 @@ def undo_key(dst):
     return f"copy-{dst[0]}-{dst[1]}"
 
 
-def apply(conn, plan):
+def apply(conn, plan, *, batch=None):
     dst = plan["dst"]
     mid, created = db.get_or_create_month(conn, *dst)
     if created and plan["fields"]:
@@ -319,6 +396,13 @@ def apply(conn, plan):
             month=month if created else None, filled=plan["fields"] if filled else None,
             rows=[i for i in rows if i["id"] in ids]
         )
+        if batch:
+            state["batch"] = batch
+            # Behåll tidigare kurser. En ny reservkurs hör till just denna kopia.
+            fallback = {p["subscription_id"] for p in plan["rows"]
+                        if p.get("subscription_id") and p.get("fx_rate_id") is None}
+            state["new_rates"] = sorted({r["fx_rate_id"] for r in state["rows"]
+                                         if r["fx_rate_id"] and r["subscription_id"] in fallback})
         conn.execute(
             "INSERT OR REPLACE INTO meta VALUES(?,?)",
             (undo_key(dst), json.dumps(state)),
@@ -338,6 +422,9 @@ def undo(conn, dst):
     for i in state["rows"]:
         if any(all(r.get(k)==i.get(k) for k in r) for r in rows):
             conn.execute("DELETE FROM items WHERE id=?", (i["id"],))
+    for rid in state.get("new_rates", []):
+        conn.execute("DELETE FROM fx_rates WHERE id=? AND source='reserv' AND NOT EXISTS "
+                     "(SELECT 1 FROM items WHERE fx_rate_id=?)", (rid, rid))
     if month and state.get("filled"):
         for field in ("gross", "living_budget"):
             if month[field] == state["filled"][field]:

@@ -56,6 +56,59 @@ function calendarBar(d) {
   return h("div",{class:"calendar"},year,h("div",{class:"months"},months),picker);
 }
 
+const monthCount = n => n===1 ? "1 månad" : n+" månader";
+
+function yearCopySummary(plan) {
+  const title=plan.count ? "Kvar att leva för per månad" : "Alla månader finns redan";
+  const list=h("div",{class:"year-copy"});
+  for (const entry of plan.months) {
+    const name=cap(monthName(entry.month));
+    if (entry.exists) {
+      list.append(h("div",{class:"year-existing muted"},name,h("span",null,"Finns redan · behålls")));
+      continue;
+    }
+    const amount=(text,value)=>h("div",{class:"planline"},text,amtSpan(value));
+    list.append(h("details",null,
+      h("summary",null,name,amtSpan(entry.disposable)),
+      amount("Nettoinkomster",entry.income),amount("Räkningar",entry.bills),
+      amount("Transport och reserver",entry.reserves),
+      h("h4",null,"Poster i "+monthName(entry.month)),
+      entry.rows.map(i=>h("div",{class:"planline"},
+        h("span",null,i.label,i.due_date?" · "+i.due_date:""),amtSpan(i.budget))),
+      entry.notes.map(note=>h("p",{class:"small muted"},note))));
+  }
+  return h("div",null,
+    plan.warnings.length?h("div",{class:"info small"},plan.warnings.map(w=>h("div",null,w))):null,
+    h("h3",null,title),list,
+    plan.count ? h("p",{class:"small muted"},"Bruttolön "+fmt(plan.gross)+" · Levnadsbudget "+fmt(plan.living_budget)) : null,
+    plan.count ? h("p",{class:"small muted"},"Engångsposter, utfall, betalmarkeringar och månadens anteckning lämnas kvar i originalet.") : null);
+}
+
+async function undoCopy(d) {
+  const path="/api/month/"+d.year+"/"+d.month+"/";
+  const info="Oförändrade kopior tas bort. Ändrade och senare tillagda rader behålls. Avstämda månader är skyddade.";
+  if (!d.year_copy) {
+    if (await confirmDialog("Ångra senaste kopieringen",info,"Ångra"))
+      renderMonth(await api("POST",path+"undo",{}));
+    return;
+  }
+  const plan=await api("POST",path+"copy-year/undo-preview",{});
+  const all=h("input",{type:"checkbox",disabled:!plan.months.length});
+  const detail=h("p",{class:"info"},info);
+  const names=plan.months.map(monthName).join(", ");
+  all.onchange=()=>{detail.textContent=all.checked ?
+    "Följande månader tas bort i sin helhet under "+d.year+" – "+names+". Övriga månader behålls." : info;};
+  dialog("Ångra kopiering",h("div",null,
+    h("p",null,"Gäller "+periodName([d.year,d.month])+" om du inte väljer hela kopieringen."),
+    h("label",{class:"check"},all,"Ångra årskopieringen för alla orörda månader ("+plan.months.length+")"),
+    detail),[{label:"Avbryt"},{label:"Ångra",cls:"danger",onClick:async()=>{
+      if (!all.checked) return renderMonth(await api("POST",path+"undo",{}));
+      const result=await api("POST",path+"copy-year/undo",{revision:plan.revision});
+      await route();
+      toast("Tog bort "+monthCount(result.months.length)+" från årskopieringen.");
+    }}]);
+}
+
 async function createMonth(y,m,src) {
   const d = ST.data, path = "/api/month/"+y+"/"+m+"/";
   const available = d.available.filter(([a,b])=>a!==y || b!==m).reverse();
@@ -65,6 +118,10 @@ async function createMonth(y,m,src) {
   if (!targetExists) modes.push(["empty","Tom månad"]);
   const mode = select(modes,src && available.length?"full":"empty");
   const source = select(available.map(a=>[a.join("-"),period(a)]),(prior||available[0]||[]).join("-"));
+  const yearly=h("input",{type:"checkbox"});
+  const yearLabel=h("span");
+  const yearBox=h("label",{class:"check"},yearly,yearLabel);
+  const modeBox=field("Starta med",mode);
   const once = h("input",{type:"checkbox"});
   const sourceBox = field("Kopiera från",source), onceBox = h("label",{class:"check"},once,"Ta med engångsposter");
   const fill = h("input",{type:"checkbox"});
@@ -75,9 +132,23 @@ async function createMonth(y,m,src) {
   let request, count=0, sequence=0;
   const target = periodName([y,m]);
   const title = (targetExists || (src && available.length) ? "Kopiera till " : "Skapa ")+target;
-  const {el} = dialog(title,h("div",null,direction,h("div",{class:"cards2"},field("Starta med",mode),sourceBox),onceBox,fillBox,choices,summary),
+  const {el} = dialog(title,h("div",null,yearBox,direction,h("div",{class:"cards2"},modeBox,sourceBox),onceBox,fillBox,choices,summary),
     [{label:"Avbryt"},{label:targetExists?"Komplettera":"Skapa månad",cls:"primary",onClick:async()=>{
       if (!request) return false;
+      if (request.yearPath) {
+        const {yearPath,revision,excluded}=request;
+        request=null;
+        try {
+          const result=await api("POST",yearPath+"apply",{revision,excluded});
+          ST.mode="budget"; ST.filter=0;
+          gotoPeriod(result.year,result.months[0]);
+          toast("Skapade "+monthCount(result.months.length)+" för "+result.year+".");
+          return;
+        } catch(err) {
+          await refresh(false, true);
+          throw err;
+        }
+      }
       const added = count;
       let result;
       try { result = await api("POST",path+"apply",request); }
@@ -95,13 +166,52 @@ async function createMonth(y,m,src) {
     h("strong",null,(mode.value==="empty" ? "Tom månad" : period(source.value.split("-").map(Number)))+" → "+period([y,m])),
     targetExists ? h("br") : "",
     targetExists ? period([y,m])+" finns redan. Bara det som saknas läggs till. Befintliga poster, belopp och betalningar ändras inte." : "");
-  async function refresh(reset) {
+  async function refresh(reset, rebuild=false) {
     const n=++sequence;
     request=null; submit.disabled=true;
-    sourceBox.hidden=mode.value==="empty";
-    onceBox.hidden=mode.value!=="full";
-    if(reset) { choices.replaceChildren(); fill.checked=false; fillBox.hidden=true; }
     const [year,month]=source.value.split("-").map(Number);
+    yearBox.hidden=!src || !year || year>=2200 || !d.exists || (y===d.year && m===d.month);
+    if(yearBox.hidden) yearly.checked=false;
+    yearLabel.textContent="Hela nästa år ("+(year+1)+")";
+    modeBox.hidden=yearly.checked;
+    sourceBox.hidden=!yearly.checked && mode.value==="empty";
+    onceBox.hidden=yearly.checked || mode.value!=="full";
+    if(reset) { choices.replaceChildren(); fill.checked=false; fillBox.hidden=true; }
+    const heading=yearly.checked?"Kopiera till hela "+(year+1):title;
+    $(".d-head h2",el).textContent=heading;
+    el.setAttribute("aria-label",heading);
+    summary.replaceChildren();
+    if (yearly.checked) {
+      direction.textContent="Befintliga månader behålls. Vanliga räkningar upprepas varje månad. Schemalagda abonnemang följer sina datum.";
+      submit.textContent="Granskar…";
+      const yearPath="/api/month/"+year+"/"+month+"/copy-year/";
+      const excluded=$$("input:not(:checked)",choices).map(i=>+i.value);
+      let plan;
+      try { plan=await api("POST",yearPath+"preview",{excluded}); }
+      catch (err) {
+        if (n===sequence) {
+          submit.textContent="Kan inte skapa";
+          summary.replaceChildren(h("p",{class:"neg",role:"alert"},err.message));
+        }
+        return;
+      }
+      if(n!==sequence) return;
+      if (reset || rebuild) {
+        choices.replaceChildren();
+        if (plan.choices.length) choices.append(h("details",{class:"year-choices"},
+          h("summary",null,"Välj återkommande poster"),
+          h("p",{class:"small muted"},"Kryssa ur räkningar som bara betalas ibland. De valda raderna upprepas varje månad."),
+          plan.choices.map(i=>h("label",{class:"check"},
+            h("input",{type:"checkbox",value:i.id,checked:!excluded.includes(i.id),onchange:()=>refresh(false)}),
+            i.label+" · "+fmt(i.budget)))));
+      }
+      summary.replaceChildren(yearCopySummary(plan));
+      submit.textContent=plan.count?"Skapa "+monthCount(plan.count):"Inget att skapa";
+      request=plan.count?{yearPath,revision:plan.revision,excluded}:null;
+      submit.disabled=!request;
+      return;
+    }
+    submit.textContent=targetExists?"Komplettera":"Skapa månad";
     showDirection();
     const data={year,month,mode:mode.value,once:once.checked,fill_empty:fill.checked,selected:$$("input:checked",choices).map(i=>+i.value)};
     const plan=await api("POST",path+"preview",data);
@@ -135,7 +245,7 @@ async function createMonth(y,m,src) {
     submit.disabled=nothing;
   }
   fill.onchange=()=>refresh(false);
-  for(const ctl of [source,mode,once]) ctl.onchange=()=>refresh(true);
+  for(const ctl of [source,mode,once,yearly]) ctl.onchange=()=>refresh(true);
   await refresh(true);
 }
 

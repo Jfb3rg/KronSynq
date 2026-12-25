@@ -1,4 +1,11 @@
-# KronSynq 0.3.11-dev
+# KronSynq 0.3.12-dev
+
+## Kopiera till hela nästa år
+Välj en månad som mall. Förslaget visar disponibelt belopp per månad och en lista över återkommande poster som kan väljas bort. Bara nya månader skapas. Hela kopieringen har gemensam revisionskontroll och skrivtransaktion. Ångring kan ske per månad eller gemensamt för orörda kopior.
+
+Claude Code granskade bland annat betalningsdatum, vanliga årsräkningar, valuta, lånebetalningar och ångring. 424 godkända lokala prov i fyra grupper (23, 16, 156 och 229). Testat årsskifte, redan sparad månad, dubbletter, halvår och år, skottår, ändrad källa och ändrat mål, bortvalda poster, avbrott, ångring och uppgradering från 0.3.11-dev. Ingen datamigrering.
+
+## Historik för 0.3.11-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 [GitHub Actions 51743191248](https://github.com/Jfb3rg/KronSynq/actions/runs/51743191248) godkände samtliga 418 prov för `05d1061e3a8dbe747e538a9e5600060981b750fc`. Installerad avbild `ghcr.io/jfb3rg/kronsynq@sha256:28926ac88978ccab67d6bbf8928c23176c376ea9d53db7df30d1f8775aff62ea`. Kontrollerat båda etiketterna, anonym hämtning och alla 29 programfiler. Uppgraderat från 0.3.10-dev på Unraid. Verifierat säkerhetskopior, 17 oförändrade tabeller, främmande nycklar och att bara schemaversionen ändrats i meta. Hälsa, revision, rättigheter, inloggningsvy och levererade filer godkända. Redigeringen provades lokalt med fiktiva uppgifter. Stabil version väntar på godkännande.

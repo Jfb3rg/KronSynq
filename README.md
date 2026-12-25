@@ -1,6 +1,6 @@
 # KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.11-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.3.12-dev** är avsedd för prov. Börja med fiktiva uppgifter.
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -27,6 +27,12 @@ Klicka på antalet betalda poster eller på formelknapparna för att se hur belo
 Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
 
 Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, betalningsscheman och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Betalningsscheman följer kalendern. Tom månad hoppar över schemalagda betalningar. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Avstämda månader är skyddade mot ångra. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
+
+**Kopiera till hela nästa år.** Öppna månaden du vill utgå från, välj **Kopiera till** och kryssa i **Hela nästa år**. Valet gäller januari till december året efter källmånaden. Redan skapade månader hoppas över, även tomma månader. Under **Välj återkommande poster** kan du kryssa ur rader som inte ska upprepas varje månad. Schemalagda abonnemang följer sina betalningsdatum. Granska beloppen och öppna en månad för att se enskilda poster. Välj sedan **Skapa** följt av antalet nya månader.
+
+Varje månad utgår från samma budget med bruttolön och levnadsbudget. Engångsposter från källan, utfall, betalmarkeringar, månadsanteckning och status följer inte med. Kontrollera lån som tar slut och vanliga räkningar som bara betalas ibland. Ändringar i abonnemangsscheman efter kopieringen uppdaterar inte sparade månadsrader. Nya månader kan påverka saldon som förs vidare. Autogiro räknas vid månadens början eller valt datum, även vid kopiering till passerade månader.
+
+Välj **Ångra kopiering** i en av de nya månaderna. Som standard gäller det bara den månaden. Kryssa i **Ångra årskopieringen** för att se exakt vilka orörda månader som kan tas bort tillsammans. Ändrade månader, månader med egen status, avstämningar eller avlästa värden och månader där en senare kopiering gjorts lämnas kvar vid gemensam ångring.
 
 Budgeten räknar med angivet utfall när det finns. För kassaflödet räknas angivet utfall och budgetbeloppet för avbockade eller automatiskt medräknade poster. Bocka även av mottagna inkomster. Första aktiva bankkontot följer lönekontots rörelser. Övriga bankkonton visar ingångssaldo. Reserv- och lånetabellerna visar beräknade saldon inklusive planerade poster. En betalning ur reserv minskar inte disponibelt igen. Om du registrerar varje kreditköp väljer du betalningssätt Kreditkort för köpen och typen Kreditkortsfaktura för fakturan. Köpen ingår i budgeten. Fakturan ingår i Kvar att betala och i kassaflödet. Om du bara registrerar inbetalningen använder du i stället en vanlig räkning med det betalningssätt du använder från banken. Filtren Betalda och Obetalda visar delsumman av de synliga betalningarna. I vyn Alla visas även enskilda kreditköp.
 

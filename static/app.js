@@ -149,12 +149,8 @@ function renderMonth(d) {
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
       h("button", { "aria-pressed": String(ST.mode === "cash"), onclick: () => { ST.mode = "cash"; renderMonth(ST.data); } }, "Kassaflöde")) : null,
     !incomes && d.exists && d.available.length>1 ? h("button",{class:"btn",onclick:()=>createMonth(d.year,d.month,d.prev)},"Komplettera") : null,
-    d.can_undo ? h("button",{class:"btn",onclick:async()=>{
-      if(await confirmDialog("Ångra senaste kopieringen","Oförändrade kopior tas bort. Ändrade och senare tillagda rader behålls. Avstämda månader är skyddade.","Ångra"))
-        try { renderMonth(await api("POST","/api/month/"+d.year+"/"+d.month+"/undo",{})); }
-        catch { /* API-anropet visar felmeddelandet. */ }
-    }},"Ångra kopiering") : null,
-    d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)} →`) : null,
+    d.can_undo ? h("button",{class:"btn",onclick:()=>undoCopy(d).catch(()=>{})},"Ångra kopiering") : null,
+    d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next", onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) }, `Kopiera ${incomes ? "hela månaden " : ""}till ${monthName(d.next.month)}${d.year<2200?" eller hela "+(d.year+1):""} →`) : null,
     !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
