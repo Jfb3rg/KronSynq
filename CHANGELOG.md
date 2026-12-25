@@ -1,5 +1,10 @@
 # Ändringslogg
 
+## 1.0.0 · 2026-12-25
+- Första stabila versionen bygger på 0.4.2-dev med oförändrade beräkningar och databasschema.
+- Separat stabil Docker-avbild, Compose och Unraid-mall med kronikonen.
+- Versionsmärkta utgåvor med installationsmall och verifierad avbild.
+
 ## 0.4.2-dev
 - Pröva återställningen i en separat databas. Verifiera förkopian innan den aktiva databasen ersätts. Vid avvisad återställning finns både uppgifter och inloggning kvar.
 - Välj vilka prisändringar som ska följa med vid byte av betalningsperiod på en månadspost. Förhindra att ett planerat månadspris används som årsavgift i kalender, prognos och kopia.

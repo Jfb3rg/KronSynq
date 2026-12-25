@@ -1,6 +1,6 @@
 # <img src="static/kronsynq.png" alt="" width="44"> KronSynq
 
-Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **0.4.2-dev** är avsedd för prov. Börja med fiktiva uppgifter.
+Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **1.0.0** är första stabila versionen och ges ut under [MIT-licensen](LICENSE). [Hämta utgåvan och Unraid-mallen](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0).
 
 Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
@@ -140,21 +140,23 @@ Skriv exempelvis 15eur eller 9,50 GBP i Budget eller Utfall. Vid ett valutasuffi
 
 ## Kör lokalt
 
-Installera Docker med Compose. Från en kopia av grenen dev kan du bygga lokalt även utan åtkomst till GHCR.
+Installera Docker med Compose. Kör från en separat kopia av taggen `v1.0.0` med en egen datakatalog. Kontrollera särskilt DATA_PATH om du redan kör dev.
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-Öppna http://127.0.0.1:8315 och skapa ett eget konto direkt. Första besökaren kan skapa kontot. Håll tjänsten på ett betrott nät. För nätverksåtkomst anges BIND_IP och valfri PORT i miljön. Använd HTTPS via omvänd proxy och COOKIE_SECURE=1 vid HTTPS. Inbyggd HTTP är okrypterad. Dev och stabil har olika kaknamn men kakor delas mellan portar på samma värd. Använd separata värdnamn vid behov av isolering.
+Öppna http://127.0.0.1:8316 och skapa ett eget konto direkt. Första besökaren kan skapa kontot. Håll tjänsten på ett betrott nät. För nätverksåtkomst anges BIND_IP och valfri PORT i miljön. Använd HTTPS via omvänd proxy och COOKIE_SECURE=1 vid HTTPS. Inbyggd HTTP är okrypterad. Dev och stabil har olika kaknamn men kakor delas mellan portar på samma värd. Använd separata värdnamn vid behov av isolering.
 
 ### Unraid
 
-Använd egen appdata-katalog med ägare UID 1000 och rättighet 0700, monterad på /data. Sätt DATA_PATH till den absoluta värdsökvägen vid Compose. Ange lokal nätadress med BIND_IP. Kör bara en instans per datakatalog. Mallen i unraid/kronsynq-dev.xml är för manuell installation, med intern port 8080. Begränsa portens exponering i Docker-inställningarna. Ingen listning i Community Applications ännu.
+Använd egen appdata-katalog med ägare UID 1000 och rättighet 0700, monterad på /data. Sätt DATA_PATH till den absoluta värdsökvägen vid Compose. Ange lokal nätadress med BIND_IP. Kör bara en instans per datakatalog. Den stabila [Unraid-mallen](unraid/kronsynq.xml) använder port 8316, intern port 8080 och katalogen `/mnt/user/appdata/kronsynq`. Begränsa portens exponering i Docker-inställningarna. Ingen listning i Community Applications ännu.
 
-Unraid hämtar ikonen från samma gren som installationsmallen. Utvecklingsmallen använder `dev`. Mallen `unraid/kronsynq.xml` är förberedd för en framtida stabil version på `main` och kan användas först när den versionen har publicerats. Ikonen finns också i avbilden på `/kronsynq.png`. För att bygga om PNG-filen från `static/icon.svg`, installera testverktygen och kör `python -m tools.render_icon`.
+Unraid hämtar kronan från huvudgrenen. Den finns även i avbilden på `/kronsynq.png`. För att bygga om PNG-filen från `static/icon.svg`, installera testverktygen och kör `python -m tools.render_icon`.
 
-Actions testar innan avbilden byggs. Utvecklingsbyggen får dev och hela Git-revisionen som taggar under ghcr.io/jfb3rg/kronsynq. Kontrollera åtkomst före installation. Vid privat paket krävs läsrättighet eller lokalt bygge. Stabil latest och versionsetikett vX.Y.Z får tillkomma först efter godkännande på main. Stabil drift ska ha CHANNEL=stable, egen datakatalog och separat port 8316.
+Den stabila mallen använder `ghcr.io/jfb3rg/kronsynq:latest`. Välj `ghcr.io/jfb3rg/kronsynq:v1.0.0` för att låsa versionen. Den stabila avbilden använder `CHANNEL=stable`. Utvecklingsversionen använder `CHANNEL=dev`, port 8315 och egen datakatalog. Installationerna synkar inte med varandra.
+
+Vid övergång från dev ska du använda en kontrollerad, kompatibel SQLite-kopia och en separat datakatalog. Ta med eventuell lokal `isk-namn.txt`. Kopiera aldrig en öppen databas som en vanlig fil. Kontrollera att du ser rätt uppgifter innan du börjar arbeta i den stabila versionen.
 
 ### Inställningar och sparande
 
@@ -165,8 +167,8 @@ Lån kan återaktiveras under **Skulder & sparande → Lån, krediter och intern
 ### Uppdatera, säkerhetskopiera och backa
 
 1. Skapa en SQLite-kopia i Inställningar, ladda ned den och förvara skyddat på annan plats. Den innehåller ekonomi och kontouppgifter. Anteckna nuvarande bilddigest och revision.
-2. Säkerhetskopiera alltid före migrering. Hämta vald revision och återskapa enbart utvecklingscontainern med samma /data. Kontrollera /api/health och logga in.
-3. Vid återgång stoppar du utvecklingscontainern, bevarar datakatalogen och startar föregående digest med en separat katalog och kompatibel kopia. Återställ i Inställningar efter inloggning. KronSynq uppgraderar och kontrollerar först en arbetskopia. Innan databasen ersätts skapas och kontrolleras en säkerhetskopia av nuvarande uppgifter. En lyckad återställning loggar ut alla sessioner. Använd bara egna betrodda säkerhetskopior.
+2. Säkerhetskopiera alltid före migrering. Hämta vald revision och återskapa enbart den valda containern med samma /data. Kontrollera /api/health och logga in.
+3. Vid återgång stoppar du den valda containern, bevarar datakatalogen och startar föregående digest med en separat katalog och kompatibel kopia. Återställ i Inställningar efter inloggning. KronSynq uppgraderar och kontrollerar först en arbetskopia. Innan databasen ersätts skapas och kontrolleras en säkerhetskopia av nuvarande uppgifter. En lyckad återställning loggar ut alla sessioner. Använd bara egna betrodda säkerhetskopior.
 
 I **Inställningar → Säkerhetskopior** väljer du **Ta bort** vid en kopia. Kontrollera filnamnet, ange ditt lösenord och välj **Ta bort permanent**. Bekräftelsen gäller bara den valda serverkopian. Åtgärden går inte att ångra. Den sista kopian ger en extra varning. Ladda gärna ned en kopia först.
 

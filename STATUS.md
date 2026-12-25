@@ -1,4 +1,8 @@
-# KronSynq 0.4.2-dev
+# KronSynq 1.0.0
+
+Stabil version med oförändrat databasschema från 0.4.2-dev. Se [utgåvan](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) och [installationsanvisningarna](README.md). Listning i Unraid Apps återstår.
+
+## Historik från utvecklingsversionen 0.4.2-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25
 

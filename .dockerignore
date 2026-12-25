@@ -10,3 +10,4 @@ static/**
 !static/*.js
 !static/*.svg
 !static/kronsynq.png
+!LICENSE

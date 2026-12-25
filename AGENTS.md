@@ -99,3 +99,6 @@ Vid ikonbyte kan Unraid ha kvar den gamla bilden på disk och i minnet för samm
 Gör hela migreringen på en separat arbetskopia vid återställning. Sista skrivningen ska vara en atomär kopiering av den förberedda databasen. Testa även skadad förkopia och att originalfilen förblir oförändrad.
 
 Kontrollera valda prisändringar vid periodbyte i första och senare månader. Prova ursprunglig valuta, oförändrat belopp i kronor, nytt valutabelopp och bekräftat byte till kronor. Stäm av mot nästa förfall med en ny fiktiv kurs. För H14 och H15 används AA och vid blandade betalsätt delposter. BQ hör till W–Z. Testa även arbetsböcker utan dessa uppgifter och giltig skottdag jämte ogiltiga datum.
+
+## Stabila utgåvor
+Förbered godkänd version på main i en separat arbetskatalog. Kontrollera historik, Git-identitet, filurval, versionsnummer och Docker-innehåll. Sätt taggen vX.Y.Z på verifierad revision. Arbetsflödet Stabil version startas manuellt på main med samma tagg. Kontrollera offentlig hämtning och att versionsetikett och latest har samma digest. Håll privata data, migrering och drift utanför GitHub. Behåll dev som separat utvecklingsinstallation.
