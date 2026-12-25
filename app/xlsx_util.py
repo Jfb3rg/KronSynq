@@ -34,6 +34,8 @@ META_COLUMNS = {
     "part_acc": ("BK", "Delpostens konto"), "part_acc_kind": ("BL", "Delpostens kontotyp"),
     "part_acc_id": ("BM", "Delpostens konto-id"), "part_day": ("BN", "Delpostens dag"),
     "part_marker": ("BO", "Delpostens symbol"), "part_note": ("BP", "Delpostens anteckning"),
+    # Rubriken visar också att filen anger betalsätt för H14 och H15 (kolumn AA). Äldre exporter saknar båda.
+    "method_extra": ("BQ", "Betalsätt övrig betalning"),
 }
 YES, NO, MIXED = "Ja", "Nej", "Blandat"
 RESERVE_TYPES = {"other": "Övrig reserv", "transport": "Transport", "tax": "Fordonsskatt & linser"}

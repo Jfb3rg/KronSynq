@@ -1,5 +1,12 @@
 # Ändringslogg
 
+## 0.4.2-dev
+- Pröva återställningen i en separat databas. Verifiera förkopian innan den aktiva databasen ersätts. Vid avvisad återställning finns både uppgifter och inloggning kvar.
+- Välj vilka prisändringar som ska följa med vid byte av betalningsperiod på en månadspost. Förhindra att ett planerat månadspris används som årsavgift i kalender, prognos och kopia.
+- Behåll prisets valuta vid periodbyte och be om bekräftelse före övergång till ett nytt fast pris i kronor.
+- Bevara betalsätt vid Excel-export och återimport av kortfakturor och betalningar ur reserver. Redovisa när betalsätt saknas i en äldre export.
+- Visa begripliga fel för ogiltiga kalenderdatum, antal månader, år och saknade hänvisningar till konton, lån och abonnemang.
+
 ## Inför stabil release
 - Dokumenterat fem öppna fel från releasegranskningen och kontrollen av Unraids ikoncache.
 - Förberett inaktiva utkast till versionsinformation och arbetsflöde för godkända stabila versioner.

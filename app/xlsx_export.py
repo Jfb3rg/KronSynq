@@ -7,7 +7,8 @@ from openpyxl.styles import Font, PatternFill
 from . import calc, money
 from .db import reserve_id
 from .formula import Evaluator, FormulaError
-from .xlsx_import import EXPORT_HEAD, LENSES, MAIN_COLUMNS, OWN_LABELS, VEHICLE_TAX, merge_group, payment_type
+from .xlsx_import import (EXPORT_HEAD, LENSES, MAIN_COLUMNS, METHOD_COLUMNS, OWN_LABELS, RESERVE_PART_CLASS, VEHICLE_TAX,
+                          merge_group, payment_type)
 from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, save_with_cache
 
 SHEET_ORDER = ["ÄNDRA!!"] + [str(i) for i in range(1, 13)] + ["Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd",
@@ -33,6 +34,7 @@ NOTE = "Skillnad i exporten: "
 RESERVE_HELP = "H14:H15 är betalningar ur reserv/kreditkortsfaktura och ingår inte i H33."
 MAX_LISTED = 30  # celler per blad som räknas upp i bladet ÄNDRA!!
 META = {key: col for key, (col, _) in META_COLUMNS.items()}
+RESERVE_PARTS = dict(zip((14, 15), RESERVE_PART_CLASS))  # nycklar som importen känner igen
 
 
 def _text(ws, cref, value, bad=None):
@@ -131,6 +133,28 @@ def _write_parts(ws, parts, bad):
                 ws[f"{META[name]}{row}"] = value
         if e.get("recurring") is not None:
             ws[f"{META['part_rec']}{row}"] = _recurring([e["recurring"]])
+
+
+def _reserve_cell(ws, row, items, parts):
+    """Skriver H14 eller H15. Cellen kan vara summan av flera betalningar.
+
+    Ett gemensamt betalsätt står i kolumn AA. Skiljer det sig redovisas varje betalning som delpost, så att till
+    exempel autogiro och manuell betalning hålls isär vid återimport. Returnerar om delposter behövdes.
+    """
+    total = sum(e["amount"] for e in items)
+    ws[f"H{row}"] = kr(total) if total else None
+    if not total:
+        return False
+    methods = {e["method"] or "" for e in items}
+    if len(methods) == 1:
+        ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"] = methods.pop() or None
+        return False
+    ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"] = MIXED
+    key = RESERVE_PARTS[row]
+    cell = ws[f"{META['merged']}{row}"]
+    cell.value = ", ".join(filter(None, (cell.value, key)))
+    parts.extend((key, e) for e in items)
+    return True
 
 
 def _merged_note(sheet, title, parts):
@@ -315,22 +339,23 @@ def build_report(conn, year):
                  group="abonnemang", rec="rec_subs")
             fill("autogiro", AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC",
                  group="autogiro", rec="rec_autogiro")
-            tax_pay = lenses = 0
+            main_pay = {14: [], 15: []}
             repeats = {14: [], 15: [], 22: [], 23: []}  # H14, H15, C22 och C23 kan vara summor
             extra = []
             for i in items:
                 acc = accounts.get(i["account_id"]) or {}
                 if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"] and _in_main_cells(i):
-                    if calc.payment_class(i) == "lenses":
-                        lenses += calc.eff(i)
-                        repeats[15].append(i["recurring"])
-                    else:
-                        tax_pay += calc.eff(i)
-                        repeats[14].append(i["recurring"])
+                    row = 15 if calc.payment_class(i) == "lenses" else 14
+                    main_pay[row].append({"kind": i["kind"], "label": _label(i), "amount": calc.eff(i), "method": i["method"],
+                                          "recurring": i["recurring"], "marker": i["marker"], "note": i["note"]})
+                    repeats[row].append(i["recurring"])
                 elif i["kind"] in ("reserve_payment","card_invoice"):
                     extra.append((i,acc))
-            ws["H14"] = kr(tax_pay) if tax_pay else None
-            ws["G15"], ws["H15"] = LENSES, kr(lenses) if lenses else None
+            ws["G15"] = LENSES
+            for row, paid in main_pay.items():
+                if _reserve_cell(ws, row, paid, parts):
+                    notes.append(f"Blad {m}, H{row}: {len(paid)} betalningar ur reserv har olika betalsätt. Varje betalning finns "
+                                 f"i kolumn {META['part_of']}–{META['part_note']}.")
             if extra:
                 for col,label in zip("WXYZ",("Övrig betalning","Belopp","Typ","Reservkonto")):
                     ws[col+"1"] = label
@@ -338,6 +363,7 @@ def build_report(conn, year):
                     _text(ws, f"W{row}", _label(i), bad)
                     ws[f"X{row}"] = kr(calc.eff(i))
                     ws[f"{META['rec_extra']}{row}"] = _recurring([i["recurring"]])
+                    ws[f"{META['method_extra']}{row}"] = i["method"] or None
                     if i["kind"]=="card_invoice":
                         ws[f"Y{row}"] = "Kreditkortsfaktura"
                     else:

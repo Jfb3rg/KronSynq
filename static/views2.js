@@ -759,6 +759,13 @@ function subDialog(x, previous=null, month=null) {
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, category: f.category.value, cycle: f.cycle.value, start_date: f.start_date.value, end_date: f.end_date.value || null,
       cancelled_on: f.cancelled_on.value || null, notice_days: Number(f.notice_days.value || 0), method: f.method.value, note: f.note.value, kind: f.kind.value };
+    if (!isNew && p.cycle!==x.cycle && x.prices.length>1) {
+      if (!await confirmDialog("Behåll alla priser för den nya perioden?",
+        "Här ändrar du hela schemat. Priserna i prishistoriken gäller då per ny period. "+
+        "För att välja enskilda prisändringar från en viss månad kan du i stället ändra månadsposten.",
+        "Behåll alla priser")) return false;
+      p.confirmed_prices=x.prices;
+    }
     if(previous) p.restart_of=previous.id;
     if (isNew) { const price=await convertedPrice(f.amount,f.currency); if(!price)return false; Object.assign(p,price); }
     const wanted = target && include.checked && dueInMonth(p.start_date, p.end_date, p.cycle, month.year, month.month);

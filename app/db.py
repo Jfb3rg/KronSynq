@@ -158,7 +158,7 @@ def connect(path=None):
     return conn
 
 
-def init_db(path=None):
+def init_db(path=None, *, disposable=False):
     with WRITE_LOCK:
         conn = connect(path)
         try:
@@ -170,7 +170,7 @@ def init_db(path=None):
             upgrade = 0 < version < 3
             # Tillägget läses inte av äldre versioner och kräver därför ingen ny schemaversion.
             add_anchor = "anchor_day" not in {r["name"] for r in conn.execute("PRAGMA table_info(subscriptions)")}
-            if version and (upgrade or add_anchor):
+            if version and not disposable and (upgrade or add_anchor):
                 from .backup import create_backup
                 create_backup("foreschema3" if upgrade else "foredebiteringsdag", path=path)
             if upgrade:

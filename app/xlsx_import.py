@@ -86,8 +86,9 @@ YEAR_FLAG = "year_mismatch:Filen:år"
 EXPORT_HEAD = "Export från KronSynq, år "
 # Grupp på månadsbladet: nyckel på samlingsraden, kolumn för återkommande och tillåtna posttyper för delposter.
 GROUP_META = {"income": ("inkomst", "rec_income", INCOME_KINDS), "fixed": ("fast", "rec_fixed", ("bill", "debt_payment")),
-              "review": ("", "rec_fixed", ()), "subs": ("abonnemang", "rec_subs", ("card_sub",)),
+              "review": ("reserv", "rec_fixed", ("reserve_payment",)), "subs": ("abonnemang", "rec_subs", ("card_sub",)),
               "autogiro": ("autogiro", "rec_autogiro", ("autogiro", "savings_transfer"))}
+RESERVE_PART_CLASS = {"reserv#skatt": "tax", "reserv#linser": "lenses"}  # delposter till H14 och H15
 MERGED_RE = re.compile(r"(?:Övrigt|Övrigt sparande|Övriga kreditköp) \((\d+) poster\)")
 CATEGORY = {"income": "Inkomst", "fixed": "Fasta räkningar", "subs": "Abonnemang", "autogiro": "Autogiro", "review": "Granskad"}
 MONTH_FIELDS = (("gross", "gross"), ("living", "living_budget"))
@@ -789,6 +790,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     method = info_of("part_method", r).lower()
                     if method in METHODS:
                         it["method"] = method
+                if group == "review":
+                    it.update(account_ref=main_ref("tax"), payment_class=RESERVE_PART_CLASS.get(key, "tax"))
                 if it["kind"] == "savings_transfer" and (info_of("part_acc", r) or info_of("part_acc_id", r)):
                     akind = info_of("part_acc_kind", r)
                     it["account_ref"] = _account_ref(akind if akind in ("bank", "isk") else "savings",
@@ -818,6 +821,19 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             if text_of(book.cell(sname, col, head)) == title:
                 take(col, head)
                 methods[group] = col
+        # H14 och H15 delar kolumn med fasta räkningar. Exporter före 0.4.2 angav inget betalsätt för dem.
+        method_cols = {**methods, **({"review": methods["fixed"]} if "fixed" in methods else {})}
+        older_methods = extended and "method_extra" not in meta
+        no_method = []  # reservbetalningar och kortfakturor där en äldre export inte anger betalsättet
+
+        def read_method(it, text, cref):
+            """Betalsättet i filen. Okänd text utelämnas och redovisas."""
+            method = text.lower()
+            if method in METHODS:
+                it["method"] = method
+            else:
+                flag("method_check", sname, cref, f"Blad {sname} {cref}: "
+                     f"betalsättet '{method[:40]}' är okänt och utelämnas. Kontrollera kassaflödet.")
         if extended:
             for col in "QRSTU":
                 take(col,head)
@@ -885,6 +901,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 lines, unread = part_items(group, key) if key else ([], False)
                 if lines:
                     total = sum(i["amount"] for i in lines)
+                    if group in method_cols:
+                        take(method_cols[group], r)  # delposterna har egna betalsätt
                     if not unread and total == (amt or 0) and not (err or broken):
                         items.extend(lines)  # samlingsraden är bara en summa av delposterna
                         continue
@@ -940,13 +958,12 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     it["kind"] = kind_fn(it)
                 if group == "income":
                     it["pay_day"] = income_day(it, r)
-                if group in methods:
-                    method = text_of(take(methods[group], r)).lower()
-                    if method in METHODS:
-                        it["method"] = method
-                    else:
-                        flag("method_check", sname, f"{methods[group]}{r}", f"Blad {sname} {methods[group]}{r}: "
-                             f"betalsättet '{method[:40]}' är okänt och utelämnas. Kontrollera kassaflödet.")
+                if group in method_cols:
+                    text = text_of(take(method_cols[group], r))
+                    if text or group != "review" or not older_methods:
+                        read_method(it, text, f"{method_cols[group]}{r}")
+                if group == "review" and older_methods and "method" not in it and it["kind"] != "bill":
+                    no_method.append(it["ref"])
                 if amt and r in lay["extra"].get(group, ()):
                     # osäkert om raden är en post eller en summa, eller om arbetsbokens summa har missat den
                     asked = next((f for f in flags if f["id"] == it.get("flag")), None)
@@ -1110,7 +1127,15 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     cls, payment_class = ("other", None) if purpose else EXTRA_TYPES[typ]
                     it.update(account_ref=_account_ref(cls, name, info_of("pay_account", row), purpose=purpose),
                               payment_class=payment_class)
+                if older_methods:
+                    no_method.append(it["ref"])
+                else:
+                    read_method(it, info_of("method_extra", row), ref(meta["method_extra"], row))
                 items.append(it)
+        if no_method:
+            flag("method_check", sname, no_method[0], f"Blad {sname} {', '.join(no_method)}: den äldre exporten anger inte "
+                 "betalsätt för betalningar ur reserv och kortfakturor. Välj autogiro eller annat betalsätt på posterna efter "
+                 "importen om det behövs.")
 
         if extended and len(methods) < len(METHOD_COLUMNS) and any(
                 i["kind"] == "card_invoice" for i in items):

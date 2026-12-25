@@ -1,6 +1,8 @@
 """Säkerhetskopior: sqlite backup-API till separat fil, validering och återställning."""
+from contextlib import closing
 import datetime as dt
 import os
+from pathlib import Path
 import re
 import sqlite3
 import stat
@@ -99,43 +101,67 @@ def validate_file(path):
         if f.read(16) != b"SQLite format 3\x00":
             return "Filen är ingen SQLite-databas."
     try:
-        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        c = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
         try:
             if c.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 return "Databasen är skadad (integrity_check)."
             meta = dict(c.execute("SELECT key, value FROM meta").fetchall())
             if meta.get("app") != db.APP_ID:
                 return "Filen är inte en säkerhetskopia från KronSynq."
-            if int(meta.get("schema_version", "0")) > db.SCHEMA_VERSION:
+            version = int(meta.get("schema_version", "0"))
+            if version < 1:
+                return "Säkerhetskopian saknar giltig schemaversion."
+            if version > db.SCHEMA_VERSION:
                 return "Säkerhetskopian är från en nyare version."
+            if c.execute("PRAGMA foreign_key_check").fetchone():
+                return "Säkerhetskopian innehåller en bruten databaskoppling."
             if not c.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
                 return "Säkerhetskopian saknar användare."
             for t in ("months", "items", "accounts"):
                 c.execute(f"SELECT COUNT(*) FROM {t}")
         finally:
             c.close()
-    except sqlite3.DatabaseError as e:
-        return f"Kunde inte läsa databasen: {e}"
+    except (sqlite3.DatabaseError, ValueError, TypeError):
+        return "Kunde inte läsa säkerhetskopians databas."
     return None
 
 
+def _check_schema(source, active):
+    """En fil med rätt versionsnummer kan ändå sakna tabeller eller kolumner."""
+    for (name,) in active.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+        def columns(conn):
+            return {r[0] for r in conn.execute("SELECT name FROM pragma_table_info(?)", (name,))}
+        if not columns(active) <= columns(source):
+            raise ValueError("Säkerhetskopian saknar uppgifter som krävs för återställning.")
+
+
 def restore_from_path(path):
-    """Återställ från fil. Tar automatisk säkerhetskopia av nuvarande läge först. Returnerar namnet på den."""
-    err = validate_file(path)
-    if err:
-        raise ValueError(err)
-    with db.WRITE_LOCK:
-        pre = create_backup("foreaterstallning")
-        src = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        dst = db.connect()
+    """Migrera och kontrollera i en arbetskopia. Enda ändringen i drift är SQLite:s atomära kopiering."""
+    with db.WRITE_LOCK, tempfile.TemporaryDirectory(dir=backup_dir(), ignore_cleanup_errors=True) as work:
+        err = validate_file(path)
+        if err:
+            raise ValueError(err)
+        stage = os.path.join(work, "prov.sqlite")
         try:
-            src.backup(dst)
-            dst.execute("DELETE FROM sessions")  # alla måste logga in igen
-        finally:
-            src.close()
-            dst.close()
-    db.init_db()  # migrera äldre schema vid behov
-    return pre
+            uri = Path(path).resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as src, closing(db.connect(stage)) as dest:
+                src.backup(dest)
+            db.init_db(stage, disposable=True)
+            with closing(db.connect(stage)) as candidate, closing(db.connect()) as active:
+                _check_schema(candidate, active)
+                candidate.execute("DELETE FROM sessions")
+                err = validate_file(stage)
+                if err:
+                    raise ValueError(err)
+                pre = create_backup("foreaterstallning")
+                if validate_file(backup_path(pre)):
+                    raise ValueError("Kunde inte verifiera kopian av nuvarande data. Återställningen avbröts.")
+                # Inga fler migreringar eller skrivningar efter detta steg.
+                # Vid kopieringsfel rullar SQLite tillbaka hela måltransaktionen.
+                candidate.backup(active)
+        except sqlite3.DatabaseError as exc:
+            raise ValueError("Kunde inte återställa säkerhetskopian. Nuvarande data har behållits.") from exc
+        return pre
 
 
 def restore_from_bytes(data):

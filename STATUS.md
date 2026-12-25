@@ -1,6 +1,10 @@
-# KronSynq 0.4.1-dev
+# KronSynq 0.4.2-dev
 
-## Releasegranskning 2026-12-25
+## Rättningar efter releasegranskningen 2026-12-25
+
+De fem fynden från 0.4.1-dev har fått rättningar och riktade prov. Testerna finns i test_restore042, test_period042, test_period042_ui, test_excel042 och test_inputs042. Håll privata arbetsböcker utanför testerna. Vid periodbyte på en månadspost väljs framtida prisändringar var för sig. Redigering av ett helt betalningsschema med flera priser kräver bekräftelse vid ändrad period. Äldre exporter som saknar betalsätt kan inte automatiskt återskapa denna uppgift.
+
+## Releasegranskning av 0.4.1-dev 2026-12-25
 
 Vänta med stabil release. Vid granskningen av 3fb3cf6 tillsammans med Claude Code godkändes samtliga 594 befintliga tester. Kompletterande prov med fiktiva uppgifter visade fem avvikelser.
 
@@ -10,7 +14,7 @@ Vänta med stabil release. Vid granskningen av 3fb3cf6 tillsammans med Claude Co
 4. Excel-återimport av kortfaktura och reservuttag kan tappa autogiro.
 5. Ogiltiga datum och vissa saknade referenser kan ge internt fel.
 
-Rätta felen med egna regressionstester. Lokal rapport finns i GUI-katalogen under release-041. Ren start, rätt ikonfil, separat kaka och vanlig återställning är provade isolerat på Unraid med utvecklingsavbilden. Två gamla ikonkopior för utvecklingscontainern är ersatta och verifierade. Kontroll i inloggad Docker-vy återstår.
+Lokal rapport för denna granskning finns i GUI-katalogen under release-041. Ren start, rätt ikonfil, separat kaka och vanlig återställning är provade isolerat på Unraid med utvecklingsavbilden. Två gamla ikonkopior för utvecklingscontainern är ersatta och verifierade. Kontroll i inloggad Docker-vy återstår.
 
 Utkasten i tools/release är inaktiva. YAML och skalsyntax är kontrollerade lokalt. Efter nya prov och uttryckligt godkännande behövs granskad versionsinformation, stabilt versionsnummer i app och avbild, skydd för miljön stable och en godkänd tagg på main. Utkastet förutsätter att versionsinformationen sparas utan suffixet .example och att arbetsflödet aktiveras separat. Stabil installation och listning i Unraid Apps återstår.
 

@@ -877,9 +877,23 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   const cycleField=field("Hur ofta betalar du?",cycle);
   const recurringField=h("label",{class:"check"},f.recurring,"Återkommande (kopieras till nästa månad)");
   const periodHint=h("p",{class:"small muted"});
-  const cycleGroup=h("div",null,cycleField,periodHint);
+  const price=it.period?.price;
+  const priceChoices=(it.period?.changes||[]).map(change=>({
+    change,box:h("input",{type:"checkbox"})
+  }));
+  const keepPrices=h("div",null,
+    h("p",{class:"small"},"Markera bara de prisändringar som även ska gälla den nya perioden. Övriga följer inte med."),
+    priceChoices.map(({change,box})=>h("label",{class:"check"},box,
+      change.valid_from+" · "+fmtCur(change.amount,change.currency))));
+  const currencyHint=h("p",{class:"small muted"});
+  const cycleGroup=h("div",null,cycleField,periodHint,keepPrices,currencyHint);
   const periodText=()=>{
     if (cycleGroup.hidden) return;
+    const changed=cycle.value!==originalCycle;
+    keepPrices.hidden=!changed || !priceChoices.length || ["once","lifetime"].includes(cycle.value);
+    currencyHint.hidden=!changed || !price || price.currency==="SEK";
+    if (!currencyHint.hidden) currencyHint.textContent="Nuvarande pris är "+fmtCur(price.amount,price.currency)+
+      ". Behåll beloppet eller skriv den nya avgiften med valuta, till exempel 15 "+price.currency+".";
     if (cycle.value===originalCycle && it.period?.scheduled) {
       periodHint.textContent="Belopp och betalsätt gäller den här månaden. Byter du period gäller den från den här månaden.";
       return;
@@ -1000,7 +1014,10 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       delete p.recurring;
       if (isNew || cycle.value!==originalCycle || (!it.period && k!==it.kind)) {
         p.cycle=cycle.value;
-        if (it.period) p.period_revision=it.period.revision;
+        if (it.period) {
+          p.period_revision=it.period.revision;
+          p.keep_prices=keepPrices.hidden ? [] : priceChoices.filter(x=>x.box.checked).map(x=>x.change.id);
+        }
       }
     }
     if (k==="savings_transfer" && creating) {
@@ -1058,6 +1075,13 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
         for (const key of Object.keys(p)) {
           if (p[key] === before[key] && !(key === "budget" && bq) && !(key === "actual" && aq))
             delete p[key];
+        }
+        if (p.cycle && price && price.currency!=="SEK" && ("budget" in p || it.period.confirm_sek) && !bq) {
+          if (!await confirmDialog("Byta till fast pris i kronor?",
+            "Priset är "+fmtCur(price.amount,price.currency)+". Med "+fmt(p.budget??it.budget)+
+            " följer kommande betalningar inte längre valutakursen. Avbryt för att ange belopp med valuta.",
+            "Byt till kronor")) return false;
+          p.confirm_sek=true;
         }
         if (!Object.keys(p).length) return;
         if (forwardChoice.checked && "budget" in p && p.budget!==it.budget) {

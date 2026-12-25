@@ -94,3 +94,8 @@ Kontrollera ikonen med båda Unraid-mallarna. Vid ändring av `static/icon.svg`,
 Prova återställning av en giltig kopia och en äldre kopia med bruten referens i en separat testmiljö. Vid avvisad återställning måste aktiv testdatabas och sessioner vara oförändrade. Kontrollera periodbyte med ett framtida pris, med och utan angivet belopp i utländsk valuta. Jämför prognos med årskopia. Kontrollera betalsätt efter Excel-återimport av kortfakturor och reservuttag.
 
 Vid ikonbyte kan Unraid ha kvar den gamla bilden på disk och i minnet för samma containernamn. Verifiera bildformat och kontrollsumma för rätt container. Kontrollera även Docker-vyn separat från webbappen.
+
+## Kontroller från 0.4.2-dev
+Gör hela migreringen på en separat arbetskopia vid återställning. Sista skrivningen ska vara en atomär kopiering av den förberedda databasen. Testa även skadad förkopia och att originalfilen förblir oförändrad.
+
+Kontrollera valda prisändringar vid periodbyte i första och senare månader. Prova ursprunglig valuta, oförändrat belopp i kronor, nytt valutabelopp och bekräftat byte till kronor. Stäm av mot nästa förfall med en ny fiktiv kurs. För H14 och H15 används AA och vid blandade betalsätt delposter. BQ hör till W–Z. Testa även arbetsböcker utan dessa uppgifter och giltig skottdag jämte ogiltiga datum.
