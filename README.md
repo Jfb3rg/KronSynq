@@ -2,9 +2,74 @@
 
 Din ekonomi, månad för månad. Svensk budget för egen server med Python, SQLite och ett lokalt webbgränssnitt. **1.0.0** är första stabila versionen och ges ut under [MIT-licensen](LICENSE). [Hämta utgåvan och Unraid-mallen](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0).
 
-Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
+## Installera på Unraid
+
+**Nyinstallation av 1.0.0** · [Hämta XML-mallen separat](https://github.com/Jfb3rg/KronSynq/releases/download/v1.0.0/kronsynq.xml)
+
+KronSynq finns ännu inte i **Apps**. Du klistrar in ett block i Unraids terminal och gör sedan själva installationen under **Docker**. Du behöver inte hämta XML-filen själv.
+
+### 1. Förbered mallen och datamappen
+
+Kontrollera att Docker är igång, att **appdata** finns och att port **8316** är ledig. Använd bara ett betrott lokalt nät. Öppna aldrig porten mot internet. [Uppdaterar du en befintlig installation?](https://github.com/Jfb3rg/KronSynq#uppdatera-säkerhetskopiera-och-backa)
+
+Öppna **Terminal** i Unraids övre meny. Kopiera hela blocket med kopieringsknappen, klistra in och tryck **Enter**. Blocket hämtar och kontrollerar XML-filen, sparar en mall för **1.0.0** på Unraids startdisk och skapar den tomma mappen `/mnt/user/appdata/kronsynq`. Du startar själv containern i steg 2. Inga uppgifter från dev följer med.
+
+```bash
+(
+  set -eC
+  mall=/boot/config/plugins/dockerMan/templates-user/my-kronsynq.xml
+  data=/mnt/user/appdata/kronsynq
+  [[ -f /etc/unraid-version && -d /mnt/user/appdata ]] || { echo "Stopp. Kontrollera Unraid och appdata."; exit 1; }
+  for fil in "$mall" "$data"; do
+    if [[ -e "$fil" || -L "$fil" ]]; then
+      echo "Stopp. $fil finns redan. Inget har ändrats."
+      exit 1
+    fi
+  done
+  tmp=$(mktemp)
+  trap 'rm -f -- "$tmp"' EXIT
+  curl -fsSL https://github.com/Jfb3rg/KronSynq/releases/download/v1.0.0/kronsynq.xml -o "$tmp"
+  echo "17383cb00fb5f4f8ef06f792134761d0ebce28e510968d8f99d731363f5db2f8  $tmp" | sha256sum -c -
+  mkdir -p /boot/config/plugins/dockerMan/templates-user
+  mkdir -m 700 "$data"
+  chown 1000 "$data"
+  sed 's|ghcr.io/jfb3rg/kronsynq:latest|ghcr.io/jfb3rg/kronsynq:v1.0.0|' "$tmp" > "$mall"
+  echo "Klart. Gå till Docker i Unraid."
+)
+```
+
+Fortsätt när du ser **Klart. Gå till Docker i Unraid.** Om terminalen visar **Stopp**, läs meddelandet. Radera aldrig en befintlig datamapp för att komma vidare.
+
+### 2. Installera via Docker
+
+1. Öppna **Docker** i Unraid. Ladda om sidan och klicka på **Add Container** längst ned.
+2. Öppna **Template** och välj **kronsynq** under **User templates**. Mallen fyller i fälten.
+3. Kontrollera att fälten stämmer med tabellen. Har du hämtat XML-filen separat behöver du själv ändra `:latest` till `:v1.0.0` i **Repository**.
+4. Klicka på **Apply**. När hämtningen är klar väljer du **Done**. Slå på **Autostart** för **kronsynq** om du vill att den ska starta efter omstart av servern.
+
+| Fält | Värde |
+| --- | --- |
+| Name | `kronsynq` |
+| Repository | `ghcr.io/jfb3rg/kronsynq:v1.0.0` |
+| Network Type | `Bridge` |
+| Webbport | `8316` på Unraid → `8080` i containern (TCP) |
+| Data | `/mnt/user/appdata/kronsynq` → `/data` med läs- och skrivrättighet |
+
+### 3. Öppna KronSynq
+
+Klicka på ikonen för **kronsynq** under **Docker** och välj **WebUI**. Du kan också öppna `http://DIN-SERVER:8316` med din Unraid-servers namn eller IP-adress i stället för `DIN-SERVER`.
+
+Du ska se **Välkommen till KronSynq** och **Version 1.0.0**. Skapa kontot direkt eftersom den första besökaren får göra det. Ange användarnamn, skriv lösenordet två gånger (minst 10 tecken) och välj **Skapa konto och logga in**.
+
+**Om du fastnar**
+
+- **Mallen syns inte** – stäng formuläret, ladda om **Docker** och öppna **Add Container** igen. Kontrollera att terminalen visade **Klart**.
+- **Containern stannar** – välj **Logs** på containerikonen. Vid skrivfel ska `/data` peka på den nya mappen som ägs av användare 1000 och har behörighet 700.
+- **Du ser Logga in direkt** – kontrollera porten och datamappen innan du fortsätter. En ny installation ska vara tom. Använd aldrig utvecklingsversionens datamapp för den stabila versionen.
 
 ## Kom igång
+
+Versionsnumret visas vid namnet KronSynq och på inloggningssidan.
 
 Välj år och månad. Skapa en tom månad eller importera en XLSX-fil under Import/Export. Lägg in nettolön, räkningar, avsättningar och levnadsbudget. På mobil öppnar du beloppen under de tre nyckeltalen. Ange ingångssaldon under Skulder & sparande. Prova att öppna en summa med formelknappen eller via tabellen i årsvyn.
 
@@ -140,6 +205,8 @@ Skriv exempelvis 15eur eller 9,50 GBP i Budget eller Utfall. Vid ett valutasuffi
 
 ## Kör lokalt
 
+### Alternativ installation med Docker Compose
+
 Installera Docker med Compose. Kör från en separat kopia av taggen `v1.0.0` med en egen datakatalog. Kontrollera särskilt DATA_PATH om du redan kör dev.
 
 ```sh
@@ -150,11 +217,11 @@ docker compose up -d
 
 ### Unraid
 
-Använd egen appdata-katalog med ägare UID 1000 och rättighet 0700, monterad på /data. Sätt DATA_PATH till den absoluta värdsökvägen vid Compose. Ange lokal nätadress med BIND_IP. Kör bara en instans per datakatalog. Den stabila [Unraid-mallen](unraid/kronsynq.xml) använder port 8316, intern port 8080 och katalogen `/mnt/user/appdata/kronsynq`. Begränsa portens exponering i Docker-inställningarna. Ingen listning i Community Applications ännu.
+För nyinstallation via Unraids Docker-flik följer du [steg 1–3](#installera-på-unraid) högst upp. Vid separat användning av Compose anger du värddatorns absoluta sökväg i DATA_PATH och den lokala nätadressen i BIND_IP. Använd en egen datamapp med ägare UID 1000 och behörighet 0700 per installation.
 
 Unraid hämtar kronan från huvudgrenen. Den finns även i avbilden på `/kronsynq.png`. För att bygga om PNG-filen från `static/icon.svg`, installera testverktygen och kör `python -m tools.render_icon`.
 
-Den stabila mallen använder `ghcr.io/jfb3rg/kronsynq:latest`. Välj `ghcr.io/jfb3rg/kronsynq:v1.0.0` för att låsa versionen. Den stabila avbilden använder `CHANNEL=stable`. Utvecklingsversionen använder `CHANNEL=dev`, port 8315 och egen datakatalog. Installationerna synkar inte med varandra.
+Den stabila versionen använder `CHANNEL=stable` och port 8316. Utvecklingsversionen använder `CHANNEL=dev`, port 8315 och egen datamapp. Installationerna synkar inte med varandra.
 
 Vid övergång från dev ska du använda en kontrollerad, kompatibel SQLite-kopia och en separat datakatalog. Ta med eventuell lokal `isk-namn.txt`. Kopiera aldrig en öppen databas som en vanlig fil. Kontrollera att du ser rätt uppgifter innan du börjar arbeta i den stabila versionen.
 
