@@ -2,6 +2,12 @@
 
 Stabil version med oförändrat databasschema från 0.4.2-dev. Se [utgåvan](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) och [installationsanvisningarna](README.md). Listning i Unraid Apps återstår.
 
+## Installationsstöd på main 2026-12-26
+
+[Installationsguiden](README.md#installera-på-unraid) hämtar skriptet från revision aa964d0 på main. Standardvalet förbereder stabila v1.0.0 på port 8316. Användaren installerar själv i Unraid. Befintlig compose.yaml är oförändrad. Utvecklingsversionen har ett separat, frivilligt Compose-val med egna variabler och datavolym.
+
+Alla tolv installationsprov gick igenom på main. Kontroll av Compose bekräftade version, kanal, port och separata volymer. Ingen ny utgåva eller ändring av v1.0.0. Ett prov i Unraids gränssnitt och portalens kontroller återstår före eventuell inlämning. Se [checklistan](docs/community-apps.md).
+
 ## Historik från utvecklingsversionen 0.4.2-dev
 
 ## Verifierad utvecklingsleverans 2026-12-25

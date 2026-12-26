@@ -102,3 +102,9 @@ Kontrollera valda prisändringar vid periodbyte i första och senare månader. P
 
 ## Stabila utgåvor
 Förbered godkänd version på main i en separat arbetskatalog. Kontrollera historik, Git-identitet, filurval, versionsnummer och Docker-innehåll. Sätt taggen vX.Y.Z på verifierad revision. Arbetsflödet Stabil version startas manuellt på main med samma tagg. Kontrollera offentlig hämtning och att versionsetikett och latest har samma digest. Håll privata data, migrering och drift utanför GitHub. Behåll dev som separat utvecklingsinstallation.
+
+## Installationsarbete från 2026-12-26
+
+Förvalta installationsskriptet, installationsguiden för stabil version och Apps-underlaget på main efter godkännande. Håll programutvecklingen på dev. Prova installationen isolerat med fiktiva uppgifter. Ägaren genomför själv installationen på Unraid. Skapa inga mappar, installera inga containrar och flytta inga data på servern utan uttryckligt tillstånd för respektive åtgärd. Begär separat godkännande för ändringar på main, utgåvor och inlämning till Community Applications. Låt tidigare utgåvor och bilagor vara orörda.
+
+Behåll skriptets låsta revisionslänk och SHA-256 i README i takt med ändringar. Kontrollera båda XML-filerna mot deras versionskällor och prova både normala och exklusiva utdelningar. Kontrollera att befintliga mappar, mallar och stoppade containrar skyddas. Se docs/utveckling.md och docs/community-apps.md.

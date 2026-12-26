@@ -1,5 +1,11 @@
 # Ändringslogg
 
+## Installationsstöd på main · 2026-12-26
+
+- Förbered en ny Unraid-installation med ett kommando. Skriptet kontrollerar Docker, ledig TCP-port, nedladdad mall och datamapp innan användaren går vidare under Docker.
+- Separera stabil Docker Compose från dev och förbered en egen mall för granskning i Community Applications.
+- Visa installationen först i README. Samla programfunktioner och återställning i handboken.
+
 ## 1.0.0 · 2026-12-25
 - Första stabila versionen bygger på 0.4.2-dev med oförändrade beräkningar och databasschema.
 - Separat stabil Docker-avbild, Compose och Unraid-mall med kronikonen.
