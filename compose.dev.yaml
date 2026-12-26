@@ -1,0 +1,21 @@
+services:
+  kronsynq-dev:
+    image: ghcr.io/jfb3rg/kronsynq:dev
+    container_name: kronsynq-dev
+    labels:
+      net.unraid.docker.icon: https://raw.githubusercontent.com/Jfb3rg/KronSynq/dev/static/kronsynq.png
+      net.unraid.docker.webui: "http://[IP]:[PORT:8080]/"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${DEV_PORT:-8315}:8080"
+    environment:
+      CHANNEL: dev
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      TZ: Europe/Stockholm
+    volumes:
+      - "${DEV_DATA_PATH:-kronsynq-dev}:/data"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  kronsynq-dev:
