@@ -12,8 +12,8 @@ stoppa() {
 
 namn=kronsynq
 standardport=8316
-url=https://raw.githubusercontent.com/Jfb3rg/KronSynq/270075595d2cbd7c3deaa5b94fbb09fc32f545f0/unraid/kronsynq.xml
-summa=17383cb00fb5f4f8ef06f792134761d0ebce28e510968d8f99d731363f5db2f8
+url=https://raw.githubusercontent.com/Jfb3rg/KronSynq/c6da94c8c0335e75c336fca1eba18402214bb9a9/unraid/kronsynq.xml
+summa=9e1c1210fc67d56119514ad35e8297f90264c680b3b5e7d3f36e7d19d929bda0
 case "${1-}" in
     -h|--help)
         echo "Använd bash install-unraid.sh [port]. Standard är 8316. Du startar själv containern i Unraid."
