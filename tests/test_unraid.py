@@ -1,5 +1,6 @@
 """Installationsprov med fiktiv värd. Inga nätanrop eller riktiga Docker-kommandon."""
 
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -272,3 +273,17 @@ class CommunityApps(unittest.TestCase):
                     "Mask",
                 },
             )
+
+
+class Guide(unittest.TestCase):
+    def test_command(self):
+        doc = (ROOT / "README.md").read_text()
+        cmd = doc.split("```bash\n", 1)[1].split("\n```", 1)[0]
+        self.assertEqual(len(cmd.splitlines()), 1)
+        self.assertIn(hashlib.sha256(SCRIPT.read_bytes()).hexdigest(), cmd)
+        self.assertRegex(
+            cmd,
+            r"https://raw\.githubusercontent\.com/Jfb3rg/KronSynq/[a-f0-9]{40}/install-unraid\.sh",
+        )
+        self.assertIn('sha256sum -c - && bash "$f" stable)', cmd)
+        subprocess.run(["bash", "-n", "-c", cmd], check=True)
