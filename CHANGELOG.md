@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.1 · Förberedd 2026-12-26
+## 1.0.1 · Publicerad på main och latest 2026-12-26
 
 - Bankkonton och använda konton skyddas mot typbyte. Reservens syfte och val av separat konto låses när historik finns. Planen på lönekontot räknar även med obetalda utgifter.
 - Felaktig siffergruppering avvisas vid inmatning och Excel-import. Formler utan sparat resultat använder exakt bråkräkning och hoppar över tomma cellreferenser i medelvärde, minimum och maximum.

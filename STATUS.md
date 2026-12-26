@@ -1,15 +1,15 @@
-# KronSynq · 1.0.1 förberedd på main
+# KronSynq · 1.0.1 publicerad på main och latest
 
 ## Högprioriterade rättningar 2026-12-26
 
-Den tidigare [utgåvan 1.0.0](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) är oförändrad. Inget byte av databasschema. Ägaren uppdaterar själv i Unraid. En push av programändringarna till main kan uppdatera latest och kräver klartecken. Ingen ny tagg eller GitHub-utgåva har skapats.
+Den tidigare [utgåvan 1.0.0](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) är oförändrad. Inget byte av databasschema. Ägaren uppdaterar själv i Unraid. Efter ägarens godkännande klarade [d78a7e6](https://github.com/Jfb3rg/KronSynq/commit/d78a7e63a9c60989e9144973a38bf33ac42e6a1d) alla 701 tester i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52007121820). Docker-taggarna `v1.0.1` och `latest` verifierades med anonym läsning från GHCR. Båda avsåg samma avbild med digest `sha256:180c6b7fbdb778de994a375b67fe6869d9cee5ea162b2cdbeeeb7e302509a14d`. Ingen Git-tagg eller GitHub-utgåva skapades.
 
 - 01–03 är åtgärdade. Bankkonton och använda konton skyddas mot omklassning. Lönekontots plan och bokförda saldo har egna flöden.
 - 04–07 är åtgärdade. Beloppsreglerna stämmer överens i Python och Chromium. Tomma referenser, halva ören och dragningsdatum för autogiro har provats vid Excel-import och återimport.
 - 08–12 är åtgärdade. Den frivilliga mappen `/backup` fungerar tillsammans med `/data/backups`. Återställning kan göras från båda. Inställningar hanterar fel i kopiemappen separat. Uppladdning med Unicode-lösenord har provats i Chromium.
 - Verifierat på Debian med enbart fiktiva uppgifter. Alla 701 tester godkända i tre grupper med 234, 234 och 233 tester utan överhopp. Kontroll av installationsskript, mallar, låsta revisioner, kontrollsummor samt båda Compose-konfigurationerna godkänd.
 - Lokal Docker-avbild granskad mot alla 35 förväntade filer i `/app`. Körning utan root med användare 1000 och separat prov med 99 för Apps. Kopia återställd i ny container med tom datamapp. Bortkopplad och skrivskyddad montering provade. Full lagring simulerad i test.
-- Kvar är prov av själva Unraid-gränssnittet och behörigheter på vald servermapp av ägaren efter godkänd publicering. [Installationsguiden](docs/installation.md#välj-kopiemapp) gäller även befintliga mallar. Listning i Apps återstår. Övriga punkter i granskningen hanteras separat.
+- Ägaren kan nu uppdatera i Unraid och prova gränssnittet samt behörigheter för vald servermapp. [Installationsguiden](docs/installation.md#välj-kopiemapp) gäller även befintliga mallar. Listning i Apps återstår. Övriga punkter i granskningen hanteras separat.
 
 ## Övergång till main och latest 2026-12-26
 
