@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.2 · Förberedd 2026-12-26
+## 1.0.2 · Publicerad på main och latest 2026-12-27
 
 - Schemalägg kopior dagligen, veckovis eller månadsvis i serverns lokala tid. Schemat är avstängt tills du själv aktiverar det.
 - Se nästa tid, senaste lyckade automatiska kopia och eventuella fel under Inställningar. Efter omstart tas en missad körning igen.

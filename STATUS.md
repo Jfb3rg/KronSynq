@@ -1,8 +1,10 @@
-# KronSynq · 1.0.2 förberedd lokalt
+# KronSynq · 1.0.2 publicerad på main och latest
 
-## Automatisk säkerhetskopiering 2026-12-26
+## Automatisk säkerhetskopiering 2026-12-27
 
-Ägaren har bekräftat att kopiemappen fungerar i 1.0.1. Den versionen ligger kvar på `latest`. Ändringarna för 1.0.2 väntar på godkännande för publicering. Ingen ändring på Unraid eller i utvecklingsgrenen.
+Efter ägarens godkännande publicerades [3bd6bab](https://github.com/Jfb3rg/KronSynq/commit/3bd6bab442397e77fd631fd5151021cd38d1a9b2) på main. Alla 722 tester godkändes även i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52021731028). Bygget och provet med tom datamapp lyckades. Docker-taggarna `v1.0.2` och `latest` verifierades anonymt i GHCR. Båda pekade på `sha256:bf780a6b32238742ee9967668144a8971f7165de2c37250bf11aef4e46d950f5`. Alla 37 filer i `/app` stämde med den publicerade koden.
+
+Ingen Git-tagg eller GitHub-utgåva skapades. Utvecklingsgrenen och Unraid är orörda. Ägaren uppdaterar själv i Unraid och väljer sedan schema i KronSynq.
 
 - Punkt 14–15 i granskningen har genomförts och granskats tillsammans med Claude. [Handboken](docs/handbok.md#automatisk-säkerhetskopiering) visar hur man aktiverar schema och valfri gallring. Båda är avstängda från början. En befintlig montering av `/backup` kan användas direkt.
 - Schemat och registret ligger i `/data/backup_schedule.sqlite` utanför ekonomidatabasen. Gallring kräver en ny verifierad kopia. Manuella kopior, skyddskopior och ändrade filer lämnas kvar.
