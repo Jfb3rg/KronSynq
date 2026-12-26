@@ -1,13 +1,5 @@
 # KronSynq 0.4.2-dev
 
-## Förberedelse för Unraid på dev 2026-12-26
-
-Den versionslåsta installationshjälpen i d545f3c förbereder mallen för stabila 1.0.0 eller separat dev. README är förenklad och länkar till handboken. Inga ändringar på main, i avbilden, i den befintliga utgåvan eller på någon Unraid-server. Ingen ansökan till Apps har skickats.
-
-Samtliga 642 tester gick igenom lokalt i tre delar om 214, inklusive tolv nya prov. Skript och mallar har hämtats och verifierats. Skriptet provades med simulerade Unraid-sökvägar, riktiga filrättigheter, upprepad körning och alternativ port. Docker-kontrollen provades dessutom med en stoppad provcontainer och en lyssnande TCP-port. De båda Compose-konfigurationerna kontrollerades och kördes isolerat utan publicerade portar, med verifierade avbilder och egna volymer.
-
-Containerbyte med fiktivt konto fungerade med UID 1000 för båda kanalerna och med UID 99 för Apps-mallens värdmapp. Ett första prov med en tom Docker-volym återställde mappens ägare till 1000. Apps-mallen kräver en vanlig värdmapp skapad av Unraid. Riktig Unraid-installation, kontroll av ägarskap och ikon i Docker-vyn samt portalens Validate och Scan återstår före eventuell inlämning. Se [checklistan](docs/community-apps.md).
-
 ## Publicerad stabil version 2026-12-25
 
 [KronSynq 1.0.0](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) är publicerad under MIT på main, revision `56fcda8597ec9710f6379ff571ab2ca4cc024708`. Alla 630 tester godkändes lokalt och i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/51853961783). Vid utgivningen gav v1.0.0 och latest samma avbild `ghcr.io/jfb3rg/kronsynq@sha256:60d6a2f6d010c6130dab8053a73bea2cd41bcd1a758e75819b77e5c74209b0b1`. Anonym hämtning, avbildens 35 programfiler, LICENSE, Unraid-mallen och ikonen är verifierade. Listning i Unraid Apps återstår.
