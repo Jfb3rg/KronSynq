@@ -172,6 +172,7 @@ const FLAG_TITLE = {
   formula_no_cache: "Formler utan sparat resultat", empty_value: "Tomma värden", autogiro_savings: "Sparande i autogiro", moved_row: "Flyttade rader",
   layout: "Osäker radplacering – måste väljas", extra_row: "Belopp utan säker summa – måste väljas", merge_conflict: "Sammanfoga: osäkra poster – måste väljas",
   empty_month: "Tomma månadsblad", label_check: "Oväntad etikett", method_check: "Betalsätt att kontrollera",
+  debit_date: "Ogiltiga dragningsdatum – måste väljas",
   year_mismatch: "Kontrollera året – måste väljas", unknown_value: "Okända belopp – måste väljas", merge_field: "Bruttolön och levnadsbudget vid Sammanfoga",
   replace_loss: "Uppgifter som ändras eller försvinner vid Ersätt", merged_row: "Samlingsrader som inte stämmer – måste väljas",
   merged_old: "Samlingsrader utan delposter", recurring_mixed: "Återkommande eller engångspost – måste väljas",
@@ -295,11 +296,11 @@ VIEWS.import = async (args, tok) => {
     result,
     h("div", { class: "cards2" },
       h("section", { id: "export-card", class: "card" }, h("h2", null, "Exportera till Excel"),
-        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Betalmarkeringar, dragningsdatum, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq. Bladet ÄNDRA!! i filen listar blad som saknas, formler som har ersatts med värden och rader som har slagits ihop."),
+        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Dragningsdatum för autogiro följer med i det nya formatet. Betalmarkeringar, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq. Bladet ÄNDRA!! i filen listar blad som saknas, formler som har ersatts med värden och rader som har slagits ihop."),
         h("div", { class: "row" }, field("År", exYear), h("button", { class: "btn", onclick: async () => { const b = await api("GET", `/api/export/${exYear.value}.xlsx`); download(b, `kronsynq-${exYear.value}.xlsx`); } }, "Ladda ned XLSX"))),
       h("section", { id: "backup-card", class: "card" }, h("h2", null, "Säkerhetskopia av allt"),
         h("p", { class: "muted small" }, "Hela databasen med alla år, betalmarkeringar, historik och inställningar. Det är den här kopian som behövs för att återställa KronSynq."),
-        h("a", { class: "btn", href: "#/installningar" }, "Gå till säkerhetskopior"))),
+        h("a", { class: "btn", href: "#/installningar/kopior" }, "Gå till säkerhetskopior"))),
     h("section", { class: "card" }, h("h2", null, "Importhistorik"),
       hist.imports.length ? h("div", { class: "tablewrap" }, h("table", null,
         h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Fil"), h("th", null, "År"), h("th", null, "Tid"), h("th", null, "Resultat"), h("th", null, "Sparade blad"), h("th"))),
@@ -418,7 +419,7 @@ function drawImportQuestions() {
   const before = new Map($$("details[data-type]", box).map((el) => [el.dataset.type, el.open]));
   const cards = importQuestions().map(([type, fl]) => {
     // Koppling till lån och konton samt frågor med egna belopp väljs rad för rad.
-    const single = ["loan_link", "account_link", "replace_links", "replace_loss", "pay_day", "reserve_sum", "year_mismatch", "unknown_value", "merge_field", "merged_row", "recurring_mixed"].includes(type);
+    const single = ["loan_link", "account_link", "replace_links", "replace_loss", "pay_day", "reserve_sum", "year_mismatch", "unknown_value", "merge_field", "merged_row", "recurring_mixed", "debit_date"].includes(type);
     const bulk = !single && fl.length > 1 ? select([["", "Sätt alla till…"], ...fl[0].options.filter((o) => o.value !== "stop").map((o) => [o.value, o.label])], "", { "aria-label": `Sätt alla: ${FLAG_TITLE[type] || type}` }) : null;
     const rows = fl.map(importQuestion);
     if (bulk) bulk.addEventListener("change", () => {
@@ -716,14 +717,14 @@ async function manualMap(cell, sheet, year) {
 function deleteBackupDialog(copy,count) {
   const pw=h("input",{type:"password",autocomplete:"current-password",required:true});
   dialog("Ta bort säkerhetskopia?",h("div",null,
-    h("strong",{class:"backup-name"},copy.name),
+    h("strong",{class:"backup-name"},copy.path," · ",copy.name),
     h("p",null,"Kopian tas bort permanent från servern. Dina aktuella uppgifter finns kvar."),
     count===1 ? h("p",{class:"warn"},"Det här är den sista kopian på servern. Ladda gärna ned den först.") : null,
     field("Bekräfta med lösenord",pw)),[
     {label:"Avbryt"},
     {label:"Ta bort permanent",cls:"danger",onClick:async()=>{
       if(!pw.value){pw.reportValidity();return false;}
-      await api("DELETE","/api/backups/"+copy.name,{password:pw.value,revision:copy.revision},{quiet:true});
+      await api("DELETE","/api/backups/"+copy.name+"?source="+copy.source,{password:pw.value,revision:copy.revision},{quiet:true});
       toast("Säkerhetskopian togs bort.");
       if(location.hash.startsWith("#/installningar")) route();
     }}]);
@@ -733,7 +734,7 @@ function deleteBackupDialog(copy,count) {
 window.addEventListener("themechange", () => { const el = $("#set-theme"); if (el) el.value = currentTheme(); });
 
 VIEWS.installningar = async (args, tok) => {
-  const [st, bk, np] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/backups"), api("GET", "/api/notify/preview")]);
+  const [st, np] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/notify/preview")]);
   if (stale(tok)) return;
   const s0 = st.settings;
   const chk = (k) => h("input", { type: "checkbox", checked: s0[k] === "1" });
@@ -769,16 +770,6 @@ VIEWS.installningar = async (args, tok) => {
   const fxInput = direct(chk("fx_input_enabled"), "Valutakurs", patch("fx_input_enabled"));
 
   const cur = h("input", { type: "password", autocomplete: "current-password" }), nw = h("input", { type: "password", autocomplete: "new-password" });
-  const restoreFile = h("input", { type: "file", accept: ".sqlite,.db" });
-  const askPw = (title) => new Promise((resolve) => {
-    const pw = h("input", { type: "password", autocomplete: "current-password" });
-    let done = false;
-    const dd = dialog(title, h("div", null, h("p", null, "Alla nuvarande uppgifter ersätts med dem i kopian. En säkerhetskopia av nuläget tas först. Alla behöver logga in igen."), field("Bekräfta med lösenord", pw)), [
-      { label: "Avbryt", onClick: () => { done = true; resolve(null); } }, { label: "Återställ", cls: "primary danger", onClick: () => { done = true; resolve(pw.value); } }]);
-    dd.el.addEventListener("close", () => { if (!done) resolve(null); });
-  });
-  const afterRestore = (r) => { toast(`Återställd. Kopia före återställning: ${r.pre_restore_backup}`); S.csrf = null; setTimeout(() => showAuth(false), 800); };
-
   $("#main").replaceChildren(h("div", { class: "toolbar" }, h("h1", null, "Inställningar"),
     h("span", { class: "version-label" }, "KronSynq · Version " + $("#version").textContent)),
     h("div", { class: "cards2" },
@@ -789,32 +780,101 @@ VIEWS.installningar = async (args, tok) => {
       h("section", { class: "card" }, h("h2", null, "Konto"), h("p", { class: "muted small" }, `Inloggad som ${S.user}.`),
         h("div", { class: "grid2" }, field("Nuvarande lösenord", cur), field("Nytt lösenord (minst 10 tecken)", nw)),
         h("button", { class: "btn", onclick: async () => { await api("POST", "/api/password", { current: cur.value, new: nw.value }); cur.value = nw.value = ""; toast("Lösenordet är bytt. Andra inloggningar avslutades."); } }, "Byt lösenord"))),
-    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Säkerhetskopior"),
-      h("button", { class: "btn primary", onclick: async () => { await api("POST", "/api/backups", {}); await route();
-        const list=$(".backup-list");
-        if(list) list.prepend(h("p",{class:"pos small",role:"status"},"Säkerhetskopian sparades.")); } }, "Skapa säkerhetskopia nu")),
-      h("p", { class: "muted small" }, "En kopia innehåller allt och kan återställa KronSynq. Ladda ned den och spara den även på en annan plats än servern."),
-      h("div",{class:"backup-list"},bk.backups.length ? bk.backups.map((b) =>
-        h("div",{class:"backup-item"},
-          h("div",null,h("strong",null,b.created.replace("T"," · ")," · ",Math.round(b.size/1024)," kB"),
-            h("div",{class:"muted small"},b.name)),
-          h("div",{class:"row"},
-            h("button",{class:"btn",onclick:async()=>download(await api("GET","/api/backups/"+b.name),b.name)},"Ladda ned"),
-            h("button",{class:"btn ghost",onclick:async()=>{
-              const pw=await askPw("Återställ "+b.name);
-              if(pw!==null) afterRestore(await api("POST","/api/backups/"+b.name+"/restore",{password:pw}));
-            }},"Återställ"),
-            h("button",{class:"btn ghost danger",onclick:()=>deleteBackupDialog(b,bk.backups.length)},"Ta bort"))))
-        : h("p", { class: "muted" }, "Inga säkerhetskopior ännu.")),
-      h("details", null, h("summary", null, "Återställ från en nedladdad kopia"),
-        h("div", { class: "row" }, fileField("Välj SQLite-säkerhetskopia", restoreFile), h("button", { class: "btn", onclick: async () => {
-          if (!restoreFile.files[0]) { toast("Välj en fil", true); return; }
-          const pw = await askPw("Återställ från fil"); if (pw === null) return;
-          const raw = await readChosenFile(restoreFile); if (!raw) return;
-          afterRestore(await api("POST", "/api/restore-upload", undefined, { raw, headers: { "X-Confirm-Password": pw } }));
-        } }, "Återställ från fil")))),
-    advancedSettings(s0, np));
+    backupPanel(), advancedSettings(s0, np));
+  if (args[0] === "kopior") {
+    const panel = $("#kopior");
+    window.scrollBy(0, panel.getBoundingClientRect().top - $("#top").offsetHeight - 12);
+  }
 };
+
+function backupPanel() {
+  const restoreFile = h("input", { type: "file", accept: ".sqlite,.db" });
+  const askPw = (title) => new Promise((resolve) => {
+    const pw = h("input", { type: "password", autocomplete: "current-password" });
+    let done = false;
+    const dd = dialog(title, h("div", null, h("p", null, "Alla nuvarande uppgifter ersätts med dem i kopian. En säkerhetskopia av nuläget tas först. Bekräfta med ditt nuvarande lösenord. Logga sedan in med uppgifterna från kopian."), field("Bekräfta med lösenord", pw)), [
+      { label: "Avbryt", onClick: () => { done = true; resolve(null); } }, { label: "Återställ", cls: "primary danger", onClick: () => { done = true; resolve(pw.value); } }]);
+    dd.el.addEventListener("close", () => { if (!done) resolve(null); });
+  });
+  const afterRestore = (r) => { toast(`Återställd. Kopia före återställning: ${r.pre_restore_backup}`); S.csrf = null; setTimeout(() => showAuth(false), 800); };
+
+  const panel = h("section", { class:"card", id:"kopior" });
+  const result = h("p", {role:"status", class:"small"});
+  const list = h("div", {class:"backup-list"});
+  const status = h("div", {class:"backup-name"});
+  const say = (text, error=false) => {
+    result.textContent = text;
+    result.className = "small " + (error ? "warn" : "pos");
+  };
+  const upload = async () => {
+    const file = restoreFile.files[0];
+    if (!file) { toast("Välj en fil", true); return; }
+    if (file.size > 200 * 1024 * 1024) { toast("Filen är för stor. Högst 200 MiB.", true); return; }
+    const pw = await askPw("Återställ från " + file.name);
+    if (pw === null) return;
+    const raw = new Blob([JSON.stringify(pw), "\n", file]);
+    afterRestore(await api("POST", "/api/restore-upload", undefined, {raw, headers:{"X-KronSynq-Upload":"1"}}));
+  };
+  function row(b, count) {
+    const url = "/api/backups/" + b.name;
+    const source = "?source=" + b.source;
+    const restore = async () => {
+      const pw = await askPw("Återställ " + b.path + " · " + b.name);
+      if (pw !== null) afterRestore(await api("POST", url + "/restore" + source, {password:pw,revision:b.revision}));
+    };
+    return h("div",{class:"backup-item"},
+      h("div",null,h("strong",null,b.created.replace("T"," · ")," · ",Math.round(b.size/1024)," kB"),
+        h("div",{class:"muted small"},b.path," · ",b.name)),
+      h("div",{class:"row"},
+        h("button",{class:"btn",onclick:async()=>download(await api("GET",url+source+"&revision="+b.revision),b.name)},"Ladda ned"),
+        h("button",{class:"btn ghost",onclick:restore},"Återställ"),
+        h("button",{class:"btn ghost danger",onclick:()=>deleteBackupDialog(b,count)},"Ta bort")));
+  }
+  let request = 0;
+  async function load(data) {
+    const current = ++request;
+    const retry = h("button",{class:"btn",onclick:()=>load()},"Försök igen");
+    try {
+      const bk = data || await api("GET","/api/backups",undefined,{quiet:true});
+      if (request !== current) return;
+      const problem = bk.locations.some(loc=>loc.error);
+      status.replaceChildren(...bk.locations.map(loc=>h("div",null,
+        h("strong",null,loc.active ? (loc.error ? "Vald kopiemapp " : "Nya kopior sparas i ") : "Tidigare mapp ", loc.path),
+        loc.error || loc.warning ? h("p",{class:"warn"},loc.error || loc.warning) : null,
+        loc.verified ? h("div",{class:"small"},"Senaste verifierade kopia " + loc.verified.replace("T"," · ")) : null)));
+      if (problem) status.append(retry);
+      list.replaceChildren(...bk.backups.map(b=>row({...b,path:bk.locations.find(loc=>loc.source===b.source).path},bk.backups.length)));
+      if (!bk.backups.length) list.append(h("p",{class:"muted"},problem ? "Inga kopior kunde visas." : "Inga säkerhetskopior ännu."));
+    } catch (e) {
+      if (request !== current) return;
+      status.replaceChildren(h("p",{class:"warn"},"Kunde inte hämta kopior. " + e.message),retry);
+    }
+  }
+  async function check() {
+    try {
+      const r = await api("POST","/api/backups/check",{},{quiet:true});
+      say("Skriv- och läsprovet lyckades i " + r.path + ".");
+    } catch(e) { say(e.message,true); }
+    await load();
+  }
+  async function create() {
+    try {
+      const r = await api("POST","/api/backups",{},{quiet:true});
+      await load(r);
+      say("Säkerhetskopian sparades.");
+    } catch(e) { say(e.message,true); }
+  }
+  panel.append(h("h2",null,"Säkerhetskopior"),status,
+    h("p",{class:"small muted"},"Välj en separat mapp i Unraid genom att koppla den till /backup. Behåll även en kopia utanför servern."),
+    h("div",{class:"row"},h("button",{class:"btn primary",onclick:create},"Skapa säkerhetskopia nu"),
+      h("button",{class:"btn",onclick:check},"Kontrollera mapp")),result,
+    h("h3",null,"Återställ från server"),list,
+    h("details",null,h("summary",null,"Ladda upp från dator"),
+      h("div",{class:"row"},fileField("Välj SQLite-säkerhetskopia",restoreFile),
+        h("button",{class:"btn",onclick:upload},"Återställ från fil"))));
+  load();
+  return panel;
+}
 
 /* Sådant som sällan ändras. Allt i formuläret sparas tillsammans med Spara. */
 function advancedSettings(s0, np) {

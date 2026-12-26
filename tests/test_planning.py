@@ -106,7 +106,9 @@ class PlanningTest(ServerMixin, unittest.TestCase):
         self.assertEqual(rows[0]["actual"], 43000)
         self.assertEqual(rows[0]["remaining"], -10000)
         # Betalning från separat reserv belastar inte lönekontot.
-        self.assertEqual(calc.account_ledger(self.conn, 1)["balance"], 45000)
+        payroll = calc.account_ledger(self.conn, 1)
+        self.assertEqual(payroll["actual_balance"], 45000)
+        self.assertEqual(payroll["balance"], 35000)  # Planen tar även med obetald räkning.
         self.assertEqual(calc.account_ledger(self.conn, db.reserve_id(self.conn,"tax"))["balance"],-2000)
         self.assertEqual(calc.year_summary(self.conn, 2027)["tax_actual"], 2000)
         self.assertEqual(self.post("month/2027/2/preview", mode="empty")["rows"], [])

@@ -104,3 +104,9 @@ Kontrollera valda prisändringar vid periodbyte i första och senare månader. P
 Använd main och ghcr.io/jfb3rg/kronsynq:latest för installation. Publicera aldrig oförberedd programkod. Kontrollera filurval, Git-identitet, versionsnummer, testresultat och Docker-innehåll före push. Vid godkända programändringar höjs versionen i app/server.py och Dockerfile, och CHANGELOG.md uppdateras. En push som ändrar avbildens innehåll startar tester och kan flytta latest. GitHub-utgåvor, taggar, Apps-ansökan och borttagning av grenar kräver separat godkännande. Bevara tidigare utgåvor och bilagor.
 
 Behåll installationsskriptets revisionslänk och SHA-256 i README i takt med ändringar. Kontrollera mallen mot versionskällan och prova normala och exklusiva utdelningar. Kontrollera befintliga mappar, mallar och stoppade containrar. Se docs/utveckling.md och docs/community-apps.md.
+
+## Kontroller från 1.0.1
+
+Testa alltid lönekontots plan och bokförda saldo separat före och efter betalning. Ett byte av kontotyp eller reservsyfte får aldrig flytta historik. Prova beloppsregler i både Chromium och Python samt tomma referenser, halva ören och autogirons datum i äldre och nyare Excel-filer.
+
+Prova standardmappen och separat kopiemapp med enbart fiktiva uppgifter. Kontrollera källmapp och filrevision vid namnlikhet, bortfall av montering efter containerbyte, skrivskydd, full lagring, avbruten dialog och Unicode-lösenord. Läsning ska aldrig skapa en kopiemapp. Behåll markeringen för en separat montering i datamappen och utanför databasen. Testa manuella mallen och Apps-mallen med respektive användar-ID utan åtkomst till en verklig installation.

@@ -1,12 +1,21 @@
-# KronSynq 1.0.0
+# KronSynq · 1.0.1 förberedd på main
 
-Stabil version med oförändrat databasschema från 0.4.2-dev. Se [utgåvan](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) och [installationsanvisningarna](README.md). Listning i Unraid Apps återstår.
+## Högprioriterade rättningar 2026-12-26
+
+Den tidigare [utgåvan 1.0.0](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) är oförändrad. Inget byte av databasschema. Ägaren uppdaterar själv i Unraid. En push av programändringarna till main kan uppdatera latest och kräver klartecken. Ingen ny tagg eller GitHub-utgåva har skapats.
+
+- 01–03 är åtgärdade. Bankkonton och använda konton skyddas mot omklassning. Lönekontots plan och bokförda saldo har egna flöden.
+- 04–07 är åtgärdade. Beloppsreglerna stämmer överens i Python och Chromium. Tomma referenser, halva ören och dragningsdatum för autogiro har provats vid Excel-import och återimport.
+- 08–12 är åtgärdade. Den frivilliga mappen `/backup` fungerar tillsammans med `/data/backups`. Återställning kan göras från båda. Inställningar hanterar fel i kopiemappen separat. Uppladdning med Unicode-lösenord har provats i Chromium.
+- Verifierat på Debian med enbart fiktiva uppgifter. Alla 701 tester godkända i tre grupper med 234, 234 och 233 tester utan överhopp. Kontroll av installationsskript, mallar, låsta revisioner, kontrollsummor samt båda Compose-konfigurationerna godkänd.
+- Lokal Docker-avbild granskad mot alla 35 förväntade filer i `/app`. Körning utan root med användare 1000 och separat prov med 99 för Apps. Kopia återställd i ny container med tom datamapp. Bortkopplad och skrivskyddad montering provade. Full lagring simulerad i test.
+- Kvar är prov av själva Unraid-gränssnittet och behörigheter på vald servermapp av ägaren efter godkänd publicering. [Installationsguiden](docs/installation.md#välj-kopiemapp) gäller även befintliga mallar. Listning i Apps återstår. Övriga punkter i granskningen hanteras separat.
 
 ## Övergång till main och latest 2026-12-26
 
 Arbetet fortsätter på main. Den tidigare utvecklingsgrenen ligger kvar i väntan på ägarens installationsprov och godkännande av borttagning. Ägaren sköter själv Unraid. Befintliga utgåvor och installationer lämnas orörda.
 
-[Installationsguiden](README.md#installera-på-unraid), båda Unraid-mallarna och Compose använder `ghcr.io/jfb3rg/kronsynq:latest`. Vid övergången pekade latest och v1.0.0 på samma avbild. Installationsskriptet är låst till revision 9cfe79d på main. Programändringar med högre versionsnummer går genom test och bygge före uppdatering av latest. GitHub-utgåvor skapas separat efter godkännande.
+[Installationsguiden](README.md#installera-på-unraid), båda Unraid-mallarna och Compose använder `ghcr.io/jfb3rg/kronsynq:latest`. Vid övergången pekade latest och v1.0.0 på samma avbild. Vid övergången var installationsskriptet låst till revision 9cfe79d. För 1.0.1 hänvisar README till skriptet i 3533f13 som hämtar mallen i c6da94c. Programändringar med högre versionsnummer går genom test och bygge före uppdatering av latest. GitHub-utgåvor skapas separat efter godkännande.
 
 Isolerade prov på Debian omfattar installation, portar, filskydd, lokala tester och simulerad publicering. Verklig installation i Unraids gränssnitt, nästa godkända publicering och Apps-granskningen återstår. Se [utvecklingsguiden](docs/utveckling.md) och [checklistan för Apps](docs/community-apps.md).
 

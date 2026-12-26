@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 1.0.1 · Förberedd 2026-12-26
+
+- Bankkonton och använda konton skyddas mot typbyte. Reservens syfte och val av separat konto låses när historik finns. Planen på lönekontot räknar även med obetalda utgifter.
+- Felaktig siffergruppering avvisas vid inmatning och Excel-import. Formler utan sparat resultat använder exakt bråkräkning och hoppar över tomma cellreferenser i medelvärde, minimum och maximum.
+- Excel bevarar dragningsregel och datum för autogiro. Förhandsgranskningen varnar om informationen saknas i en äldre export.
+- Båda Unraid-mallarna och Compose stöder en valfri servermapp. Inställningar visar mappar, senaste verifierade kopia, skriv- och läsprov samt återställning direkt från servern. Tidigare kopior ligger kvar.
+- Problem med kopiemappen visas lokalt. En saknad separat montering stoppar nya kopior och åtgärder som kräver en skyddskopia. Återställning från dator stöder Unicode-lösenord.
+
 ## En installation med latest · 2026-12-26
 
 - Installationsskriptet, Docker Compose och Unraid-mallarna använder latest. Användaren väljer själv när containern ska uppdateras.

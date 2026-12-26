@@ -16,6 +16,8 @@ Målet är att du ska kunna välja **Apps → KronSynq → Install**, kontroller
 
 Den manuella mallen använder en separat förberedd mapp som ägs av 1000. Använd aldrig Apps-mallen som en direkt ersättare för en befintlig manuell installation. Välj en enda installationsmetod. Byt inte ägare rekursivt i befintliga mappar. En [exklusiv utdelning](https://docs.unraid.net/unraid-os/release-notes/6.12.0/) kan peka direkt på poolens appdata.
 
+Prova även ett tomt fält för **Säkerhetskopior (valfritt)** och en separat privat mapp kopplad till `/backup`. Kör **Kontrollera mapp**, skapa en kopia och återställ den i en tom provinstallation med samma behörigheter. Verifiera att ett bortfall av monteringen visas under Inställningar.
+
 ## Innan en ansökan skickas
 
 1. Kontrollera utgivarprofilen, supportlänken, den aktuella stabila avbilden och MIT-licensen. Publicera mallfilerna i ett godkänt mallförråd först efter ägarens godkännande.

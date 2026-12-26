@@ -1,20 +1,13 @@
-**Första stabila utgåvan.** KronSynq samlar månadsbudget, årsöversikt, abonnemang, lån, sparande och reserver på din egen server.
+## v1.0.1
 
-- Se vad som är kvar att betala, leva på och spara. Följ budget och kassaflöde för varje månad.
-- Kopiera en månad eller ett helt år med förhandsgranskning. Följ lån, sparande och reserver över årsskiftet.
-- Hantera olika betalningsintervall, valutor, autogiro och planerade prisändringar.
-- Importera och exportera Excel lokalt och säkerhetskopiera databasen.
+- Välj en separat servermapp för säkerhetskopior i Unraid eller Docker Compose. Kontrollera mappen i KronSynq och återställ direkt från servern. Du kan också ladda upp en kopia med samma lösenord som vid inloggning.
+- Se planerat och bokfört saldo var för sig på lönekontot. Låsta kontotyper och reservinställningar skyddar historiken.
+- Få tydliga fel vid felskrivna belopp. Excel-importen hanterar tomma referenser och avrundning till ören. Nya exporter bevarar autogirons dragningsdatum.
 
-## Installation på Unraid
+## Uppdatera
 
-Avbilden finns som `ghcr.io/jfb3rg/kronsynq:v1.0.0` och `ghcr.io/jfb3rg/kronsynq:latest`. Använd den bifogade mallen `kronsynq.xml`. Kontrollera att port 8316 är ledig och att datakatalogen är separat från utvecklingsversionen. Mallen hämtar kronan från huvudgrenen. Vid nyinstallation skapar du det första kontot direkt i ett betrott nät. Mallen är avsedd för manuell installation. Listning i Unraid Apps återstår. För HTTPS finns instruktioner i README.
+Skapa en säkerhetskopia och spara den på en skyddad plats innan du uppdaterar. Behåll datamapp och port. Den befintliga kopiemappen fungerar som tidigare. [Installationsguiden](https://github.com/Jfb3rg/KronSynq/blob/main/docs/installation.md) visar hur du ansluter en separat mapp även med en äldre mall.
 
-## Uppdatering och återgång
+Använd en SQLite-kopia för fullständig återställning. Säkerhetskopiera egna inställningsfiler separat. Behåll den nyare databasen orörd vid återgång till en tidigare version.
 
-Spara en kontrollerad säkerhetskopia utanför datakatalogen före uppdateringen. Anteckna vilken avbild du använder. Kontrollera efteråt inloggning, sparade månader, saldon och nästa betalning. Vid återgång används föregående avbild med en separat kopia av databasen från före uppgraderingen. Behåll den nyare databasen tills allt har stämts av.
-
-Excel-exporten är en beloppsöversikt. Använd programmets säkerhetskopia för att bevara historik och kopplingar.
-
-## Licens
-
-KronSynq ges ut under [MIT-licensen](https://github.com/Jfb3rg/KronSynq/blob/v1.0.0/LICENSE). Licenstexten finns även i Docker-avbilden i `/app/LICENSE`.
+KronSynq ges ut under [MIT-licensen](https://github.com/Jfb3rg/KronSynq/blob/main/LICENSE).

@@ -1,5 +1,7 @@
 """Hjälp för att skriva XLSX med sparade formelresultat (cache), så att filen läses korrekt även
 av program som inte räknar om formler."""
+import calendar
+import datetime
 import io
 import re
 import zipfile
@@ -7,7 +9,7 @@ from xml.sax.saxutils import escape
 
 import openpyxl
 
-from .formula import Evaluator, FormulaError, col_to_num
+from .formula import Evaluator, FormulaError, col_to_num, plain
 
 # Tecken som inte får finnas i XML 1.0. Tabb och radbrytning är tillåtna.
 _ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -36,12 +38,52 @@ META_COLUMNS = {
     "part_marker": ("BO", "Delpostens symbol"), "part_note": ("BP", "Delpostens anteckning"),
     # Rubriken visar också att filen anger betalsätt för H14 och H15 (kolumn AA). Äldre exporter saknar båda.
     "method_extra": ("BQ", "Betalsätt övrig betalning"),
+    # Autogiro dras vid månadens början eller på ett valt datum. Äldre exporter saknar uppgiften.
+    "debit_fixed": ("BR", "Dragning fast utgift"), "debit_subs": ("BS", "Dragning abonnemang"),
+    "debit_autogiro": ("BT", "Dragning autogiro"), "debit_extra": ("BU", "Dragning övrig betalning"),
+    "part_debit": ("BV", "Delpostens dragning"),
 }
+DEBIT_START = "Från månadens början"
+_DEBIT = re.compile(r"(\d{4}-\d{2}-\d{2})(?:, ursprungligen dag (\d{1,2}))?")
 YES, NO, MIXED = "Ja", "Nej", "Blandat"
 RESERVE_TYPES = {"other": "Övrig reserv", "transport": "Transport", "tax": "Fordonsskatt & linser"}
 MERGED = "Sammanslaget"
 
 NS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def _anchor(date, day):
+    """Ursprunglig dag när en kort månad har dragit in datumet, till exempel dag 31 den 28 februari. Annars None."""
+    last = calendar.monthrange(date.year, date.month)[1]
+    return day if day and date.day == last < day <= 31 else None
+
+
+def debit_text(item):
+    """Dragningsregeln för en autogiropost, som text i exporten."""
+    if not item["due_date"]:
+        return DEBIT_START
+    day = _anchor(datetime.date.fromisoformat(item["due_date"]), item["anchor_day"])
+    return item["due_date"] + (f", ursprungligen dag {day}" if day else "")
+
+
+def read_debit(text):
+    """(ISO-datum eller None, ursprunglig dag eller None) från exportens text. ValueError om det inte är någon regel."""
+    text = " ".join(text.split())
+    if text.casefold() == DEBIT_START.casefold():
+        return None, None
+    m = _DEBIT.fullmatch(text)
+    date = datetime.date.fromisoformat(m.group(1)) if m else None
+    if not date or not 1900 <= date.year <= 2200:
+        raise ValueError("Ingen dragningsregel")
+    return date.isoformat(), _anchor(date, int(m.group(2) or 0))
+
+
+def move_years(date, day, years):
+    """Flytta ISO-datumet ett antal år. Dag 29–31 kommer tillbaka när månaden är lång nog."""
+    old = datetime.date.fromisoformat(date)
+    day, year = day or old.day, old.year + years
+    new = datetime.date(year, old.month, min(day, calendar.monthrange(year, old.month)[1]))
+    return new.isoformat(), _anchor(new, day)
 
 
 def clean_text(value):
@@ -65,11 +107,9 @@ def evaluate_workbook(wb, skip=()):
             if c.data_type != "f" or (ws.title, c.coordinate) in skip:
                 continue
             try:
-                v = ev.cell_value(ws.title, c.column, c.row)
+                v = plain(ev.cell_value(ws.title, c.column, c.row))
             except (FormulaError, TypeError):
                 continue
-            if isinstance(v, float) and v.is_integer():
-                v = int(v)
             vals[c.coordinate] = v
         out[ws.title] = vals
     return out
@@ -134,4 +174,4 @@ def col(c):
     return col_to_num(c)
 
 
-__all__ = ["META_COLUMNS", "MERGED", "YES", "NO", "MIXED", "RESERVE_TYPES", "clean_text", "save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]
+__all__ = ["META_COLUMNS", "MERGED", "YES", "NO", "MIXED", "RESERVE_TYPES", "DEBIT_START", "debit_text", "read_debit", "move_years", "clean_text", "save_with_cache", "inject_cached", "evaluate_workbook", "openpyxl"]

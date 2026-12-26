@@ -27,6 +27,20 @@ Unraids administratörsterminal behövs för att skriva mallen i `/boot/config/p
 
 Om en äldre utvecklingsinstallation finns kvar ska du behålla dess data separat. Dela aldrig en öppen databas mellan två containrar. En ny installation startar tom.
 
+## Välj kopiemapp
+
+KronSynq sparar normalt säkerhetskopior i `/data/backups`. Du kan välja en egen privat mapp på servern. Du behöver inte installera om eller flytta databasen. Inställningen hör till containern och ändras inte vid återställning.
+
+1. Vid befintlig installation, skapa en kopia och ladda ned den först. [Uppdatera](#uppdatera) till en version med stöd för separat kopiemapp. Välj **Docker → kronsynq → Edit**. Behåll **Data**, port och övriga inställningar.
+2. Välj en egen mapp under **Säkerhetskopior (valfritt)**. Om fältet saknas i en äldre mall väljer du **Add another Path, Port, Variable, Label or Device → Path**. Skriv **Säkerhetskopior** under **Name**, `/backup` under **Container Path** och välj din privata mapp under **Host Path**. Använd **Read/Write**.
+3. Klicka på **Apply**. Öppna KronSynq och välj **Inställningar → Säkerhetskopior**. Kontrollera att destinationen är `/backup` och välj **Kontrollera mapp**. Provet skriver, läser och tar bort en tillfällig fil. Klicka sedan på **Skapa säkerhetskopia nu** och kontrollera tid och filnamn även i den valda servermappen.
+
+Använd en separat, beständig mapp där bara avsedda användare har åtkomst. Den manuella mallen och Compose behöver läs- och skrivrätt för användare 1000. Ge aldrig åtkomst till en hel utdelning för att lösa ett behörighetsfel. Ändra bara den nya mappens behörigheter.
+
+**Äldre kopior** ligger kvar där de skapades. Standardmappen visas tillsammans med den anslutna mappen. Om du byter mellan två externa mappar kan du bara se den som är ansluten. Kontrollera mapp, filnamn, datum och storlek före återställning. I en ny, tom installation skapar du först ett tillfälligt konto. [Så fungerar återställning](handbok.md#uppdatera-säkerhetskopiera-och-backa).
+
+**Om mappen saknas** stoppar KronSynq nya säkerhetskopior och åtgärder som kräver en skyddskopia. Efter första anslutningen finns en markering i datamappen. Kontrollera **Host Path**, behörigheter och ledigt utrymme. Anslut mappen igen och välj **Försök igen** eller **Kontrollera mapp**. Om du avsiktligt går tillbaka till standardmappen tar du bort kopplingen till `/backup` i containerns inställningar och lägger till miljövariabeln `BACKUP_DIR` med värdet `/data/backups`. Ta bort variabeln när du vill använda `/backup` igen. Radera inga filer.
+
 ## Docker Compose
 
 På Unraid rekommenderas [Docker-mallen](../README.md#installera-på-unraid). Om du väljer Compose i stället, kör följande i projektkatalogen på main för en ny installation.
@@ -37,6 +51,17 @@ docker compose pull && docker compose up -d
 
 Öppna [KronSynq på värddatorn](http://127.0.0.1:8316). Som standard används en beständig Docker-volym och åtkomst från värddatorn. För lokalt nät anger du serverns lokala IP-adress i `BIND_IP`. Valfri port anges i `PORT`. För en egen värdmapp anger du dess absoluta sökväg i `DATA_PATH` och förbereder den med ägare 1000 och behörighet 0700. Vid HTTPS via omvänd proxy anger du `COOKIE_SECURE=1`. HTTP är okrypterat.
 
+### Separat kopiemapp med Compose
+
+Lägg `BACKUP_PATH` med den absoluta sökvägen till en befintlig, skrivbar mapp i projektets lokala `.env`. Behåll din tidigare `DATA_PATH` och övriga inställningar. Använd båda filerna även vid uppdateringar.
+
+```sh
+docker compose -f compose.yaml -f compose.backup.yaml pull
+docker compose -f compose.yaml -f compose.backup.yaml up -d
+```
+
+Kontrollera `/backup` med **Kontrollera mapp** enligt [stegen ovan](#välj-kopiemapp). Compose skapar ingen saknad värdmapp i den här konfigurationen.
+
 ## Uppdatera
 
 1. Skapa och ladda ned en säkerhetskopia under **Inställningar → Säkerhetskopior**. Förvara den skyddat på annan plats. Spara även eventuella lokala regler i `isk-namn.txt`. Anteckna version och datamapp.
@@ -45,6 +70,6 @@ docker compose pull && docker compose up -d
 
 **Har du redan installerat med en fast version?** Välj **Docker → kronsynq → Edit**. Ändra endast **Repository** från exempelvis `ghcr.io/jfb3rg/kronsynq:v1.0.0` till `ghcr.io/jfb3rg/kronsynq:latest`. Behåll port och datamapp. Välj **Apply**. Det här behöver du bara göra en gång. Använd aldrig utvecklingscontainern för detta.
 
-**Med Compose** behåller du samma projekt, katalog, miljövariabler och volym. Använd `docker compose pull && docker compose up -d` när du vill uppdatera.
+**Med Compose och separat kopiemapp** använder du [båda filerna](#separat-kopiemapp-med-compose). **Med enbart standardfilen** behåller du samma projekt, katalog, miljövariabler och volym. Använd `docker compose pull && docker compose up -d` när du vill uppdatera.
 
 **Vid återgång** behåller du den nyare databasen orörd. Använd föregående versionsmärkta avbild med en separat mapp och en verifierad kompatibel säkerhetskopia. Se [handboken](handbok.md#uppdatera-säkerhetskopiera-och-backa).

@@ -226,9 +226,13 @@ class Browser(unittest.TestCase):
         theme.select_option("dark")
         p.reload()
         test_ui.expect(theme).to_have_value("dark")
-        with p.expect_response("**/api/settings") as refreshed:
+        # Kopielistan uppdateras lokalt så att övriga formulär får behålla pågående ändringar.
+        pending = p.get_by_label("Nytt lösenord", exact=False)
+        pending.fill("Tillfälligt prov")
+        with p.expect_response(lambda r: r.url.endswith("/api/backups") and r.request.method == "POST") as saved:
             p.get_by_role("button", name="Skapa säkerhetskopia nu").click()
-        self.assertEqual(refreshed.value.status, 200)
+        self.assertEqual(saved.value.status, 200)
+        test_ui.expect(pending).to_have_value("Tillfälligt prov")
         test_ui.expect(p.get_by_role("button", name="Ladda ned").first).to_be_visible()
         self.assertEqual(self.ui.errors, [])
 

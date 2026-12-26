@@ -269,7 +269,8 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
                 payroll_net=received-spent+direct-transfers)
     cashflow.update(transfers=separate_total(items,"reserve_alloc"),
                     direct=separate_total(items,"reserve_payment"))
-    cashflow["payroll_net"] = cashflow["net"] + cashflow["direct"] - cashflow["transfers"]
+    cashflow["payroll_out"] = cf_out - cashflow["direct"] + cashflow["transfers"]
+    cashflow["payroll_net"] = cf_in - cashflow["payroll_out"]
     fx["real"] = _formula("Faktiskt kassaflöde", [("In", received, "+"), ("Ut", spent, "-")], real["net"])
     budget_bills = sum(i["budget"] for k in BILL_KINDS for i in by.get(k, []))
     actual_items = [i for k in BILL_KINDS for i in by.get(k, []) if i["actual"] is not None]
@@ -423,10 +424,11 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
                                    ack=r["ack"], booked=settled))
         if primary.get(k[0]) == account_id and k in periods:
             month, items = load_month(conn, *k)
-            flow = summarize(month, items, accounts)["real"]
-            d["added"] = d["actual_in"] = flow["in"]
-            d["paid"] = d["actual_out"] = flow["payroll_out"]
-            has_bookings = bool(d["added"] or d["paid"])
+            summary = summarize(month, items, accounts)
+            plan, real = summary["cashflow"], summary["real"]
+            d["added"], d["paid"] = plan["in"], plan["payroll_out"]
+            d["actual_in"], d["actual_out"] = real["in"], real["payroll_out"]
+            has_bookings = bool(d["actual_in"] or d["actual_out"])
         d["planned_net"] = d["added"] - d["paid"]
         d["actual_net"] = d["actual_in"] - d["actual_out"]
         moved += d["planned_net"]

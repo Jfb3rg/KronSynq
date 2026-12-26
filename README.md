@@ -13,7 +13,7 @@ Svensk månadsbudget på din egen server. Följ inkomster, räkningar, abonneman
 Öppna **Terminal** överst i Unraid. Klicka på kopieringsknappen i kodrutan, klistra in och tryck **Enter**.
 
 ```bash
-(f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -qfsS --max-time 45 https://raw.githubusercontent.com/Jfb3rg/KronSynq/9cfe79d33b31026e0598cc03083366c69888d24c/install-unraid.sh -o "$f" && echo "d066264f95813f0c641049d08a6004df5ce79ea047cec5c3dcb0b7f5aa31bf49  $f" | sha256sum -c - && bash "$f")
+(f=$(mktemp) && trap 'rm -f -- "$f"' EXIT && curl -qfsS --max-time 45 https://raw.githubusercontent.com/Jfb3rg/KronSynq/3533f13fff9c15a38d97afc66422cc7c1af0249a/install-unraid.sh -o "$f" && echo "9279077535d8a091023cf18c0f2a7fbb9e787f699a103dffe2352d94f49f94e7  $f" | sha256sum -c - && bash "$f")
 ```
 
 [Installationsskriptet](install-unraid.sh) kontrollerar Docker och port **8316**, lägger till mallen och skapar en tom, privat datamapp. Du startar själv den stabila versionen i nästa steg. Befintliga uppgifter lämnas orörda.
@@ -31,6 +31,12 @@ Klicka på ikonen för **kronsynq** under **Docker** och välj **WebUI**. Du ska
 Skapa kontot direkt, eftersom den första besökaren kan göra det. Använd ett betrott lokalt nät och håll porten stängd mot internet.
 
 **Om du fastnar** följer du [hjälpen för port, mall och datamapp](docs/installation.md#om-du-fastnar). Radera aldrig en befintlig datamapp för att komma vidare.
+
+## Säkerhetskopior på servern
+
+Öppna **Inställningar → Säkerhetskopior**. Klicka på **Skapa säkerhetskopia nu**. Kopian sparas i datamappen om du lämnar **Säkerhetskopior (valfritt)** tomt vid installationen. [Så här väljer du en annan servermapp i Unraid](docs/installation.md#välj-kopiemapp).
+
+Välj **Återställ** vid rätt kopia under **Återställ från server**. Använd **Ladda upp från dator** bara om filen finns på datorn.
 
 ## Uppdatera i Unraid
 

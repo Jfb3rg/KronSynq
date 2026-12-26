@@ -9,6 +9,7 @@ import io
 import json
 import re
 import zipfile
+from decimal import Decimal
 
 import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
@@ -16,8 +17,9 @@ from openpyxl.worksheet.formula import DataTableFormula
 from . import history, money
 from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, eff, payment_class, summarize
 from .db import new_series, reserve_id, audit
-from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, references, tokenize
-from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text
+from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, plain, references, tokenize
+from .xlsx_util import (DEBIT_START, MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, move_years,
+                        read_debit)
 
 MAX_FILE = 15 * 1024 * 1024
 MAX_UNZIPPED = 150 * 1024 * 1024
@@ -81,13 +83,14 @@ LINK_FLAGS = ("loan_link", "account_link", "replace_links")
 # utelämna den och får samma resultat som tidigare.
 CONFIRM_FLAGS = ("year_mismatch", "replace_loss")
 # Frågor om en enda rad. De faller bort när sammanfogning ändå behåller appens version av raden.
-ROW_FLAGS = ("review", "recurring_mixed", "unknown_value")
+ROW_FLAGS = ("review", "recurring_mixed", "unknown_value", "debit_date")
 YEAR_FLAG = "year_mismatch:Filen:år"
 EXPORT_HEAD = "Export från KronSynq, år "
 # Grupp på månadsbladet: nyckel på samlingsraden, kolumn för återkommande och tillåtna posttyper för delposter.
 GROUP_META = {"income": ("inkomst", "rec_income", INCOME_KINDS), "fixed": ("fast", "rec_fixed", ("bill", "debt_payment")),
               "review": ("reserv", "rec_fixed", ("reserve_payment",)), "subs": ("abonnemang", "rec_subs", ("card_sub",)),
               "autogiro": ("autogiro", "rec_autogiro", ("autogiro", "savings_transfer"))}
+DEBIT_COLUMNS = {"fixed": "debit_fixed", "review": "debit_fixed", "subs": "debit_subs", "autogiro": "debit_autogiro"}
 RESERVE_PART_CLASS = {"reserv#skatt": "tax", "reserv#linser": "lenses"}  # delposter till H14 och H15
 MERGED_RE = re.compile(r"(?:Övrigt|Övrigt sparande|Övriga kreditköp) \((\d+) poster\)")
 CATEGORY = {"income": "Inkomst", "fixed": "Fasta räkningar", "subs": "Abonnemang", "autogiro": "Autogiro", "review": "Granskad"}
@@ -276,7 +279,7 @@ def amount_of(cellinfo):
         return None, None
     if isinstance(v, bool):
         return None, "Sant/falskt i beloppscell"
-    if isinstance(v, (int, float)):
+    if isinstance(v, (int, float, Decimal)):
         try:
             return money.to_ore(v), None
         except money.AmountError as e:
@@ -291,6 +294,7 @@ def text_of(cellinfo):
     v = cellinfo["value"] if cellinfo["value"] is not None else cellinfo["raw"]
     if v is None:
         return ""
+    v = plain(v)
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     return str(v).strip()
@@ -649,6 +653,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
     sha = hashlib.sha256(data).hexdigest()
     flags, unmapped, months = [], [], []
     file_years, unsure = [], {}  # unsure: {blad: celler där det inte framgår om posten är återkommande}
+    debits = []  # (blad, post) för autogiro i egen export
     any_recurring = False
     reserves = [] if conn is None else [dict(r) for r in conn.execute(
         "SELECT id, name, purpose FROM accounts WHERE kind='reserve' AND archived=0 ORDER BY id")]
@@ -756,6 +761,29 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             unsure.setdefault(sname, []).append(cref)
             return {}
 
+        def debit_of(key, row, it):
+            """Dragningsregeln för autogiro i egen export. Saknas den redovisas posten, eftersom regeln då är okänd."""
+            text = info_of(key, row)
+            if not extended or not direct_debit(it) or not (text or it["amount"]):
+                return
+            if it.get("role") == "total" and text == MIXED:
+                next(f for f in flags if f["id"] == it["merged_flag"])["text"] += (
+                    " Delposterna har olika dragningsdatum. En samlad post dras från månadens början.")
+                return
+            debits.append((sname, it))
+            it["debit_known"] = bool(text)
+            if not text:
+                return
+            try:
+                it["due"], it["anchor"] = read_debit(text)
+            except ValueError:
+                cref = ref(meta[key], row)
+                it["debit_flag"] = flag(
+                    "debit_date", sname, it["ref"], f"Blad {sname} {it['ref']} '{it['label']}' ({money.fmt(it['amount'])}): "
+                    f"'{text[:40]}' i {cref} är inget dragningsdatum. Skriv ett datum som ÅÅÅÅ-MM-DD i filen och läs in den "
+                    "igen, eller välj månadens början.",
+                    [{"value": STOP, "label": "Välj… (stoppar importen)"}, {"value": "start", "label": DEBIT_START}], STOP)
+
         # Delposter till samlingsrader i egen export: {nyckel: rader}
         parts = {}
         for c, r in sorted(sheets[sname]["cells"]):
@@ -800,6 +828,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     it.update(loan_split(it, *(amount_of(book.cell(sname, meta[k], r))[0] if k in meta else None
                                                for k in ("part_amort", "part_interest"))),
                               debt=info_of("part_debt", r), debt_file_id=_file_id(info_of("part_debt_id", r), "L"))
+                debit_of("part_debit", r, it)
                 out.append(it)
             return out, broken
 
@@ -964,6 +993,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                         read_method(it, text, f"{method_cols[group]}{r}")
                 if group == "review" and older_methods and "method" not in it and it["kind"] != "bill":
                     no_method.append(it["ref"])
+                if group in DEBIT_COLUMNS:
+                    debit_of(DEBIT_COLUMNS[group], r, it)
                 if amt and r in lay["extra"].get(group, ()):
                     # osäkert om raden är en post eller en summa, eller om arbetsbokens summa har missat den
                     asked = next((f for f in flags if f["id"] == it.get("flag")), None)
@@ -1131,6 +1162,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     no_method.append(it["ref"])
                 else:
                     read_method(it, info_of("method_extra", row), ref(meta["method_extra"], row))
+                debit_of("debit_extra", row, it)
                 items.append(it)
         if no_method:
             flag("method_check", sname, no_method[0], f"Blad {sname} {', '.join(no_method)}: den äldre exporten anger inte "
@@ -1191,17 +1223,17 @@ def analyze(data, year, mapping=None, filename="", conn=None):
             if cell["f"] and cell["v"] is None:
                 flag("formula_no_cache", sname, ci["ref"],
                      f"Blad {sname} {ci['ref']}: formeln {cell['f']} saknar sparat resultat. "
-                     + (f"Beräknat säkert: {ci['value']}" if ci["error"] is None else f"Kunde inte beräknas: {ci['error']}"))
+                     + (f"Beräknat säkert: {plain(ci['value'])}" if ci["error"] is None else f"Kunde inte beräknas: {ci['error']}"))
             if (c, r) in used:
                 continue
             if c in skip_cols and (c, r) not in used:
-                if isinstance(ci["value"], (int, float)) and c != col_to_num(mp["income"]["info"]):
+                if isinstance(ci["value"], (int, float, Decimal)) and c != col_to_num(mp["income"]["info"]):
                     pass
                 else:
                     unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"]), "kind": "symbol"})
                     continue
             val = ci["value"]
-            is_num = isinstance(val, (int, float)) and not isinstance(val, bool)
+            is_num = isinstance(val, (int, float, Decimal)) and not isinstance(val, bool)
             unmapped.append({"sheet": sname, "ref": ci["ref"], "value": str(ci["raw"]),
                              "kind": "amount" if is_num else "text"})
             if is_num and val != 0:
@@ -1258,8 +1290,10 @@ def analyze(data, year, mapping=None, filename="", conn=None):
 
     file_year = _file_year(file_years, filename, sheets)
     if file_year and file_year != year:
+        dated = _move_debits(debits, year - file_year)
         flag("year_mismatch", "Filen", "år", f"Filen är en export för {file_year} men du har valt {year}. "
-             f"Kontrollera året. Månaderna 1–12 läses in i {year}.",
+             f"Kontrollera året. Månaderna 1–12 läses in i {year}."
+             + (" Dragningsdatum för autogiro flyttas lika många år." if dated else ""),
              [{"value": STOP, "label": "Välj… (stoppar importen)"}, {"value": "accept", "label": f"Ja, läs in i {year}"}],
              STOP, {"file_year": file_year, "year": year})
     if unsure:
@@ -1269,6 +1303,13 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         shown = ", ".join(cells[:10]) + (f" och {len(cells) - 10} till" if len(cells) > 10 else "")
         warnings.append((f"Det framgår inte om dessa poster är återkommande: {shown}. " if any_recurring else
                          "Filen anger inte vilka poster som är återkommande. ") + text)
+
+    if unknown_debits := [f"{s}!{it['ref']}" for s, it in debits if not it["debit_known"]]:
+        shown = ", ".join(unknown_debits[:10]) + (
+            f" och {len(unknown_debits) - 10} till" if len(unknown_debits) > 10 else "")
+        warnings.append(f"Filen anger inte när dessa autogiron dras: {shown}. Äldre exporter saknar uppgiften. De räknas som "
+                        "dragna från månadens början. Hade du valt ett datum i KronSynq behöver du ange det på posten igen. "
+                        "Datumen finns kvar i en säkerhetskopia av databasen.")
 
     supplementary = []
     for s in other:
@@ -1399,6 +1440,21 @@ def _method_value(kind, it):
     return method if method is not None else "autogiro" if kind in ("autogiro", "savings_transfer") else ""
 
 
+def _move_debits(debits, years):
+    """Flyttar dragningsdatumen när filen läses in i ett annat år. Returnerar om något datum fanns."""
+    dated = [it for _, it in debits if it.get("due")]
+    for it in dated:
+        it["due"], it["anchor"] = move_years(it["due"], it["anchor"], years)
+    return bool(dated)
+
+
+def _debit_value(kind, it):
+    """(dragningsdatum, ursprunglig dag). Datumet gäller bara så länge posten fortfarande dras automatiskt."""
+    if not it.get("due") or not direct_debit({"kind": kind, "method": _method_value(kind, it)}):
+        return None, None
+    return it["due"], it["anchor"]
+
+
 def _day_value(it, decisions):
     day = decisions.get(it.get("day_flag")) or it.get("pay_day")
     return int(day) if day else None
@@ -1422,9 +1478,9 @@ def _written(preview, m, decisions, resolved):
                     "marker": it["marker"], "category": CATEGORY.get(it["group"], ""), "pay_day": _day_value(it, decisions),
                     "method": _method_value(kind, it), "recurring": _recurring_value(kind, it, decisions),
                     "target": target(it, kind), "amort": it.get("amort"), "interest": it.get("interest"),
-                    "payment_class": it.get("payment_class")})
+                    "payment_class": it.get("payment_class"), "due_date": _debit_value(kind, it)[0]})
     blank = {"note": "", "marker": "", "category": "", "pay_day": None, "method": "", "target": None, "amort": None,
-             "interest": None, "payment_class": None}
+             "interest": None, "payment_class": None, "due_date": None}
     for key, x in m["field_links"].items():
         out.append({**blank, "ref": x["ref"], "kind": "reserve_alloc", "label": ALLOC_LABEL[key], "budget": x["amount"],
                     "recurring": _recurring_value("reserve_alloc", x, decisions), "target": target(x, "reserve_alloc")})
@@ -1460,8 +1516,10 @@ def _lost_details(old, new):
                       ("pay_day", "Utbetalningsdagen")):
         if old[key] and old[key] != new.get(key):
             lost(f"{what} '{old[key]}'", key, lambda v: f"'{v}'")
-    if old["due_date"]:
-        lost(f"Datumet {old['due_date']}")
+    if old["due_date"] and old["due_date"] != new.get("due_date"):
+        lost(f"Datumet {old['due_date']}", "due_date")
+    elif new.get("due_date") and not old["due_date"]:
+        out.append(f"Datumet {new['due_date']} läggs till")
     for key, prefix, what in (("account", "account", "Kontot"), ("debt", "debt", "Lånet")):
         if old[key] and (gone or new["target"] != f"{prefix}:{old[key + '_id']}"):
             lost(f"{what} {old[key]}")
@@ -1880,12 +1938,15 @@ def _lost_links(conn, m, month_id, resolved, targets):
             kept.add((kind, targets.get(it["link"])))
         elif it.get("account_id"):
             kept.add((kind, f"account:{it['account_id']}"))
+    def same_debit(x, due):
+        return x["kind"], payment_class(x) if x["kind"] == "reserve_payment" else _match(x["label"]), due
+    dated = {same_debit({**it, "kind": kind}, _debit_value(kind, it)[0]) for kind, it in resolved}
     lost = {}
     for r in conn.execute(
-            "SELECT i.kind, i.label, i.method, i.due_date, i.account_id, i.debt_id, a.name account, d.name debt, s.name sub FROM items i "
+            "SELECT i.kind, i.label, i.method, i.due_date, i.payment_class, i.account_id, i.debt_id, a.name account, d.name debt, s.name sub FROM items i "
             "LEFT JOIN accounts a ON a.id=i.account_id LEFT JOIN debts d ON d.id=i.debt_id "
             "LEFT JOIN subscriptions s ON s.id=i.subscription_id WHERE i.month_id=? ORDER BY i.id", (month_id,)):
-        if r["due_date"] and direct_debit(dict(r)):
+        if r["due_date"] and direct_debit(dict(r)) and same_debit(dict(r), r["due_date"]) not in dated:
             lost[f"dragningsdatum {r['due_date']} för '{r['label']}'"] = 1
         if r["account"] and (r["kind"], f"account:{r['account_id']}") not in kept:
             lost[f"'{r['label']}' till kontot {r['account']}"] = 1
@@ -1970,6 +2031,10 @@ def _debt_kind(label):
     return "loan"
 
 
+def _debit_name(date):
+    return date or DEBIT_START.lower()
+
+
 def _merge_entries(preview, m):
     """Filens poster för en månad, oberoende av användarens val."""
     options = {f["id"]: {o["value"].partition(":")[0] for o in f["options"]} & set(ALL_KINDS) for f in preview["flags"]}
@@ -1981,7 +2046,8 @@ def _merge_entries(preview, m):
             "pays": (it["link"], it["payment_class"]) if it["group"] == "review" and it.get("flag")
             and it["kind"] == "reserve_payment" else None,
             "role": it.get("role"), "merged": it.get("merged"), "group": it["group"],
-            "method": it.get("method")} for it in m["items"]]
+            "method": it.get("method"), "due": _debit_value(it["kind"], it)[0] if it.get("debit_known") else None,
+            "debit_known": it.get("debit_known") and not it.get("debit_flag")} for it in m["items"]]
     for key, x in m["field_links"].items():
         out.append({"ref": x["ref"], "label": ALLOC_LABEL[key], "amount": x["amount"],
                     "kinds": {"reserve_alloc"}, "purpose": key, "link": x["link"]})
@@ -2027,6 +2093,8 @@ def _merge_plan(conn, preview, m, month_id, links, pairs=None):
         text = f"finns redan som '{r['label']}'"
         if r["budget"] != e["amount"]:
             text += f", {money.fmt(r['budget'])} i appen behålls ({money.fmt(e['amount'])} i filen)"
+        if e.get("debit_known") and direct_debit(r) and r["due_date"] != e["due"]:
+            text += f", dragning {_debit_name(r['due_date'])} i appen behålls ({_debit_name(e['due'])} i filen)"
         plan[e["ref"]] = ("same", text)
 
     entries = _merge_entries(preview, m)
@@ -2322,16 +2390,17 @@ def commit(conn, preview, decisions=None, strategies=None):
                 raise ImportFailure(f"Blad {m['sheet']} {sref} saknar reservkonto. Skapa eller välj en reserv före import.")
             key = (kind, _norm(label))
             method = _method_value(kind, details or {})
+            due, anchor = _debit_value(kind, details or {})
             # Lika namngivna poster på olika konton är skilda serier vid kopiering till nästa månad.
             sk = series.get((*key, account)) or (series.get((*key, None)) if account in (None, tr, tx_) else None)
             if not sk:
                 sk = new_series()
             series[(*key, account)] = sk
             conn.execute("INSERT INTO items(month_id, kind, label, category, budget, marker, note, pay_day, "
-                         "account_id, recurring, source_ref, series_key, import_batch, method, payment_class) "
-                         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         "account_id, recurring, source_ref, series_key, import_batch, method, payment_class, due_date, "
+                         "anchor_day) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (mid, kind, label, category, amount, marker, note, pay_day, account, recurring,
-                          f"{m['sheet']}!{sref}", sk, batch, method, (details or {}).get("payment_class")))
+                          f"{m['sheet']}!{sref}", sk, batch, method, (details or {}).get("payment_class"), due, anchor))
             if kind=="debt_payment" and details:
                 iid=conn.execute("SELECT last_insert_rowid()").fetchone()[0]
                 did = linked(details["link"]) if details.get("link") else None

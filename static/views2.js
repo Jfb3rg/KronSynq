@@ -289,7 +289,7 @@ VIEWS.konton = async (args, tok) => {
     h("div", { class: "toolbar" }, h("h1", null, "Skulder och sparande"), yearSelect, h("div", { class: "spacer" }),
       h("button", { class: "btn", onclick: () => accountDialog(null) }, "+ Konto / reserv / sparmål"),
       h("button", { class: "btn", onclick: () => debtDialog(null) }, "+ Lån / kredit")),
-    h("div", { class: "info" }, "Bokfört följer avläsningar, autogiro och bekräftade överföringar. Markera manuella betalningar som betalda. Planen tar med registrerade poster till och med december "+y+". Okända saldon ingår inte i summorna."),
+    h("div", { class: "info" }, "Bokfört följer avläsningar, autogiro och bekräftade överföringar. Markera manuella betalningar som betalda. Planen tar med registrerade poster till och med december "+y+". På lönekontot ingår även levnadsbudgeten i planen. Okända saldon ingår inte i summorna."),
     h("div", { class: "hero" },
       tile(unknown ? "Kända skulder" : "Total skuld "+y, unknown && unknown === debts.length ? null : -totalDebt,
         unknown ? `${unknown} saknar saldo · se Historik` : `${debts.length} skulder`, null),
@@ -459,6 +459,11 @@ function accountDialog(a) {
   const openingFields=[field("Ingångssaldo (kräver år och månad)", f.opening),field("Gäller från år", f.opening_year),field("Månad", f.opening_month)];
   const investmentInfo=h("p",{class:"small muted"},"Använd Marknadsvärde efter att du har skapat kontot för att ange hur mycket fonderna är värda.");
   const separate=h("input",{type:"checkbox",checked:!!a.separate});
+  if(a.structure_locked) {
+    for(const input of [f.kind,f.purpose,purposeText,separate]) input.disabled=true;
+  } else if(!isNew) {
+    f.kind.querySelector('option[value="bank"]').disabled=true;
+  }
   const budgetOnly=h("input",{type:"checkbox",checked:!!a.budget_only});
   const annual=amountInput(a.annual_cost);
   const options=h("div",{class:"reserve-settings"},
@@ -466,7 +471,7 @@ function accountDialog(a) {
     h("label",{class:"check"},separate,"Separat sparkonto · betalningar dras direkt härifrån"),
     h("label",{class:"check"},budgetOnly,"Följ endast budgeten utan saldopåminnelser"),
     field("Beräknad årskostnad (valfri)",annual),
-    h("p",{class:"small muted"},"Kontotyp och separat sparkonto gäller alla månader. För att stämma av en enskild månad använder du Stäm av saldo i månadsvyn."));
+    h("p",{class:"small muted"},"Stäm av en enskild månad med Stäm av saldo i månadsvyn."));
   const syncOptions=()=>{
     options.hidden=f.kind.value!=="reserve";
     investmentInfo.hidden=f.kind.value!=="isk";
@@ -489,10 +494,14 @@ function accountDialog(a) {
     if(f.kind.value==="isk") Object.assign(p,{kind:"savings",purpose:"isk",opening:null,
       opening_year:a.opening_year??null,opening_month:a.opening_month??null});
     if(f.kind.value==="reserve") Object.assign(p,{separate:separate.checked,budget_only:budgetOnly.checked,annual_cost:readAmount(annual)});
+    if(a.structure_locked) { delete p.kind; delete p.purpose; delete p.separate; }
     await api(isNew ? "POST" : "PATCH", isNew ? "/api/accounts" : `/api/accounts/${a.id}`, p); toast("Sparat"); route();
   } });
   dialog(isNew ? "Nytt konto" : a.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Ägare", f.owner),
-    openingFields, field("Sparmål", f.goal), field("Måldatum", f.goal_date)),investmentInfo,savingsInfo,options,field("Anteckning", f.note)), btns);
+    openingFields, field("Sparmål", f.goal), field("Måldatum", f.goal_date)),a.structure_locked?h("p",{class:"small muted"},a.kind==="reserve"?
+      "Typ, syfte och separat konto är låsta för att bevara tidigare saldon. Skapa en ny reserv för en annan användning.":
+      "Kontotypen är låst för att bevara tidigare saldon. Skapa ett nytt konto om du behöver en annan typ."):null,
+    investmentInfo,savingsInfo,options,field("Anteckning", f.note)), btns);
 }
 
 function debtDialog(x) {

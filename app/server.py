@@ -18,7 +18,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, calc, db, 
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -266,6 +266,7 @@ def month_payload(conn, y, m):
     accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY kind, id")
                 if calc.visible_in_year(conn, r, y)]
     for a in accounts:
+        a["structure_locked"] = account_locked(conn, a)
         a["archived"] = calc.archived_in_year(conn, a, y)
     debts = [dict(id=r["id"], name=r["name"], kind=r["kind"],
                   archived=calc.archived_in_year(conn, r, y, debt=True)) for r in conn.execute("SELECT * FROM debts ORDER BY id")
@@ -1100,6 +1101,14 @@ def validate_opening(fields, old=None, *, debt=False):
             raise ApiError(409, "Ingångssaldot har redan en startmånad. " + hint)
 
 
+def account_locked(conn, account):
+    # Lönekontot beräknas även utan direkt kontokoppling på månadsraderna.
+    if account["kind"] == "bank" or account["opening"] is not None or account["archived"]:
+        return True
+    return any(conn.execute(f"SELECT 1 FROM {table} WHERE account_id=? LIMIT 1", (account["id"],)).fetchone()
+               for table in ("items", "reserve_checks", "investment_values"))
+
+
 @route("GET", "/api/accounts")
 def accounts(req):
     # Äldre klienter kan utelämna år. Gränssnittet skickar alltid valt kalenderår.
@@ -1115,7 +1124,7 @@ def accounts(req):
         valuations = {date: amount for date, amount in req.conn.execute(
             "SELECT valued_on,amount FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ? ORDER BY valued_on",
             (a["id"], f"{year:04d}-01-01", f"{year:04d}-12-31"))} if a["purpose"] == "isk" else {}
-        out.append({**dict(a), "payroll": a["id"] == payroll,
+        out.append({**dict(a), "payroll": a["id"] == payroll, "structure_locked": account_locked(req.conn, a),
                     "can_payroll": payroll is None and a["kind"] == "bank" and not a["archived"],
                     "valuations": valuations, "archived": calc.archived_in_year(req.conn, a, year),
                     "simple_transport": calc.simple_transport(req.conn, a, until),
@@ -1223,6 +1232,11 @@ def patch_account(req, aid):
         if not old:
             raise ApiError(404, "Kontot eller skulden finns inte")
         validate_investment(f, old)
+        # En omklassning till bank kan även flytta äldre löner till ett lägre konto-id.
+        if (any(k in f and f[k] != old[k] for k in ("kind", "purpose", "separate"))
+                and (f.get("kind") == "bank" or account_locked(req.conn, old))):
+            raise ApiError(409, "För att bevara historiken är kontotyp, syfte och separat konto låsta. "
+                                "Skapa ett nytt konto för kommande månader.")
         validate_opening(f, old, debt=False)
         if f.get("archived") and not old["archived"]:
             preserve_payroll(req, aid)
@@ -2050,24 +2064,34 @@ def export_xlsx(req, y):
 
 @route("GET", "/api/backups")
 def get_backups(req):
-    return {"backups": backup.list_backups()}
+    return backup.overview()
 
 
 @route("POST", "/api/backups")
 def make_backup(req):
     req.json()
-    name = backup.create_backup()
-    with db.tx(req.conn):
-        db.audit(req.conn, "backup", name)
-    return {"name": name, "backups": backup.list_backups()}
+    with db.WRITE_LOCK:
+        name = checked_backup("")
+        with db.tx(req.conn):
+            db.audit(req.conn, "backup", name)
+    return {"name": name, **backup.overview()}
+
+
+@route("POST", "/api/backups/check")
+def check_backup_dir(req):
+    req.json()
+    try:
+        return backup.check_directory()
+    except OSError:
+        raise ApiError(503, "Skriv- och läsprovet misslyckades. Kontrollera montering, behörigheter och ledigt utrymme.")
 
 
 @route("GET", r"/api/backups/([\w.-]+)")
 def download_backup(req, name):
     try:
-        with db.WRITE_LOCK, open(backup.backup_path(name), "rb") as f:
+        with db.WRITE_LOCK, open(backup.backup_path(name, req.query.get("source"), req.query.get("revision")), "rb") as f:
             return Raw(f.read(), "application/vnd.sqlite3", name)
-    except (ValueError, FileNotFoundError):
+    except (ValueError, OSError):
         raise ApiError(404, "Säkerhetskopian finns inte")
 
 
@@ -2078,38 +2102,61 @@ def remove_backup(req, name):
     try:
         with db.tx(req.conn):
             db.audit(req.conn, "delete_backup", name)
-            backup.delete_backup(name, data.get("revision"))
+            backup.delete_backup(name, data.get("revision"), req.query.get("source"))
     except FileNotFoundError:
         raise ApiError(404, "Säkerhetskopian finns inte")
     except ValueError as e:
         raise ApiError(409, str(e))
     except OSError:
         raise ApiError(500, "Kunde inte ta bort säkerhetskopian. Kontrollera filrättigheterna.")
-    return {"backups": backup.list_backups()}
+    return backup.overview()
 
 
 @route("POST", r"/api/backups/([\w.-]+)/restore")
 def restore_backup(req, name):
-    require_password(req, req.json().get("password"))
+    data = req.json()
+    require_password(req, data.get("password"))
     try:
         with db.WRITE_LOCK:
-            pre = backup.restore_from_path(backup.backup_path(name))
+            path = backup.backup_path(name, req.query.get("source"), data.get("revision"))
+            pre = backup.restore_from_path(path)
     except FileNotFoundError:
         raise ApiError(404, "Säkerhetskopian finns inte")
     except ValueError as e:
         raise ApiError(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise ApiError(503, "Återställningen avbröts. Kontrollera kopiemappen och ledigt utrymme.")
     req.set_cookie("", clear=True)
     return {"ok": True, "pre_restore_backup": pre, "relogin": True}
 
 
 @route("POST", "/api/restore-upload")
 def restore_upload(req):
-    require_password(req, req.headers.get("X-Confirm-Password"))
-    data = req.body_bytes(backup.MAX_BACKUP)
+    if req.headers.get("X-KronSynq-Upload") == "1":
+        # Första raden är ett JSON-kodat lösenord i UTF-8. Resten är binär.
+        body = req.body_bytes(backup.MAX_BACKUP + 4096)
+        end = body.find(b"\n", 0, 4096)
+        try:
+            if end < 0:
+                raise ValueError
+            pw = json.loads(body[:end].decode("utf-8"))
+            if not isinstance(pw, str) or len(pw) > 256:
+                raise ValueError
+            pw.encode("utf-8")
+        except (ValueError, RecursionError):
+            raise ApiError(400, "Ogiltig bekräftelse.")
+        require_password(req, pw)
+        data = body[end+1:]
+    else:
+        # Kompatibilitet med äldre klienter.
+        require_password(req, req.headers.get("X-Confirm-Password"))
+        data = req.body_bytes(backup.MAX_BACKUP)
     try:
         pre = backup.restore_from_bytes(data)
     except ValueError as e:
         raise ApiError(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise ApiError(503, "Återställningen avbröts. Kontrollera kopiemappen och ledigt utrymme.")
     req.set_cookie("", clear=True)
     return {"ok": True, "pre_restore_backup": pre, "relogin": True}
 
@@ -2150,7 +2197,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 raise ApiError(400, "Ogiltig längd")
-            if n > limit:
+            if n < 0 or n > limit:
                 raise ApiError(413, "För stor begäran")
             self._body = self.rfile.read(n) if n else b""
         return self._body
@@ -2277,6 +2324,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(host="127.0.0.1", port=8080):
+    backup.remember_mount()
     db.init_db()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True

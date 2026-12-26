@@ -45,6 +45,7 @@ function currencyInput(input, saved=null) {
   }
   input.addEventListener("input",()=>{
     clearTimeout(timer); pending=null;
+    info.classList.remove("neg");
     info.textContent=input.value===original?quoteLabel(saved):"";
     if(/(eur|usd|gbp)\s*$/i.test(input.value)) timer=setTimeout(()=>get().catch(e=>{if(!pending)info.textContent=e.message;}),350);
   });

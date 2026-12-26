@@ -196,8 +196,12 @@ class Overview(TransportBase):
                     (self.transport,),
                 )
                 self.call("month/2033/1")
+                # Separat konto väljs innan den första avsättningen låser kontots roll.
+                if name == "separat konto":
+                    use()
                 self.allocate(1, self.transport, kr(1190))
-                use()
+                if name != "separat konto":
+                    use()
                 transport, tax = self.overviews()
                 self.assertIsNotNone(transport)
                 self.assertIsNotNone(tax)

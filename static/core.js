@@ -53,31 +53,28 @@ function fmtIn(ore) { // för inmatningsfält
   if (ore === null || ore === undefined) return "";
   return fmt(ore, { unit: false });
 }
-/* Tolka svensk beloppstext till heltal ören. Returnerar null för tomt. Kastar Error vid fel. */
+/* Tolka svensk eller engelsk beloppstext till heltal ören. Returnerar null för tomt. Kastar Error vid fel.
+   Tusental ska stå i grupper om tre siffror och talet får ha ett decimaltecken. Samma regler som i app/money.py. */
 function parseKr(str) {
   if (str === null || str === undefined) return null;
   let t = String(str).trim();
   if (!t) return null;
-  t = t.replace(/[−–]/g, "-").replace(/(kr|sek|:-)$/i, "").replace(/[\s  ']/g, "");
-  let neg = false;
-  if (t.startsWith("-")) { neg = true; t = t.slice(1); } else if (t.startsWith("+")) t = t.slice(1);
-  if (t.includes(",") && t.includes(".")) {
-    if (t.lastIndexOf(",") > t.lastIndexOf(".")) t = t.replace(/\./g, "").replace(",", ".");
-    else t = t.replace(/,/g, "");
-  } else if (t.includes(",")) {
-    if ((t.match(/,/g) || []).length > 1) throw new Error("Ogiltigt belopp");
-    t = t.replace(",", ".");
-  } else if ((t.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(t)) {
-    t = t.replace(/\./g, "");
-  }
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
-  if (!m || (!m[1] && !m[2])) throw new Error("Ogiltigt belopp – skriv t.ex. 1 234,50");
-  let dec = (m[2] || "");
+  t = t.replace(/[−–]/g, "-").replace(/(kr|sek|:-)$/i, "").trim();
+  let neg = t.startsWith("(") && t.endsWith(")");
+  if (neg) t = t.slice(1, -1).trim();
+  else if (/^[-+]/.test(t)) { neg = t[0] === "-"; t = t.slice(1).trim(); }
+  const m = /^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d*))?$/.exec(t)  // 1.234 och 1.234,56
+    || /^([1-9]\d{0,2}(?:,\d{3})+)\.(\d*)$/.exec(t)  // 1,234.56
+    || /^([1-9]\d{0,2}(?:,\d{3}){2,})$/.exec(t)  // 1,234,567. En ensam grupp, 1,234, är ett svenskt decimaltal.
+    || /^([1-9]\d{0,2}(?:\s+\d{3})+|[1-9]\d{0,2}(?:['’]\d{3})+|\d*)(?:[.,](\d*))?$/.exec(t);  // 1 234,56 och 1234.56
+  const whole = m ? m[1].replace(/\D/g, "") : "";
+  let dec = (m && m[2]) || "";
+  if (!whole && !dec) throw new Error("Ogiltigt belopp – skriv t.ex. 1 234,50");
   let extra = 0;
   if (dec.length > 2) { extra = Number(dec[2]) >= 5 ? 1 : 0; dec = dec.slice(0, 2); }
-  const v = Number(m[1] || "0") * 100 + Number(dec.padEnd(2, "0")) + extra;
+  const v = Number(whole || "0") * 100 + Number(dec.padEnd(2, "0")) + extra;
   if (!Number.isSafeInteger(v) || v > 1e15) throw new Error("Beloppet är för stort");
-  return neg ? -v : v;
+  return neg && v ? -v : v;
 }
 const MONTHS = ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"];
 const MONTHS_SHORT = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];

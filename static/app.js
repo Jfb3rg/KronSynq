@@ -544,7 +544,15 @@ function itemRow(d, it, sec) {
     el.addEventListener("change", async () => {
       if(el.quote && /(?:eur|usd|gbp)\s*$/i.test(el.value)) return saveConverted(el,it,el.dataset.col);
       let patch;
-      try { patch = getPatch(); } catch (e) { toast(e.message, true); el.value = el.dataset.orig ?? ""; return; }
+      try { patch = getPatch(); } catch (e) {
+        el.value = el.dataset.orig ?? "";
+        const info = el === budget ? budgetInfo : el === actual ? actualInfo : null;
+        if (info) {
+          info.textContent = e.message + ". Tidigare belopp behålls.";
+          info.classList.add("neg");
+        } else toast(e.message, true);
+        return;
+      }
       if (!patch) return;
       const submitted = el.value;
       if (it.debit_status && patch.due_date && !await confirmDebitDate(d,patch.due_date)) {

@@ -14,10 +14,70 @@ NAME_RE = re.compile(r"^kronsynq-[0-9]{8}-[0-9]{6}(-[a-z0-9]+)?\.sqlite$")
 MAX_BACKUP = 200 * 1024 * 1024
 
 
+def _mounted(path):
+    # Även en bind-montering på samma filsystem har en egen rad i mountinfo.
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as mounts:
+        return any(row.split()[4] == str(path).replace(" ", "\\040") for row in mounts)
+
+
+def _locations():
+    default = Path(db.data_dir()) / "backups"
+    explicit = os.environ.get("BACKUP_DIR")
+    external = Path(explicit or "/backup")
+    marker = default.parent / ".separat-backup"
+    paths = {"data": default}
+    if explicit:
+        if external != default:
+            paths["external"] = external
+    elif os.getenv("KRONSYNQ_CONTAINER") and (os.path.lexists(marker) or os.path.lexists(external)):
+        paths["external"] = external
+    return paths
+
+
+def remember_mount():
+    # Utanför databasen så att en återställning aldrig byter serverns destination.
+    if os.getenv("KRONSYNQ_CONTAINER") and "external" in _locations():
+        marker = Path(db.data_dir()) / ".separat-backup"
+        if not os.path.lexists(marker):
+            marker.touch(mode=0o600, exist_ok=False)
+
+
+def _directory(source=None, *, write=False):
+    paths = _locations()
+    if source is None:
+        source = "external" if "external" in paths else "data"
+    if source not in paths:
+        raise ValueError("Okänd kopiemapp.")
+    path = paths[source]
+    if not path.is_absolute() or path.is_symlink() or ".." in path.parts:
+        raise OSError("Ogiltig kopiemapp.")
+    if source == "external":
+        if os.getenv("KRONSYNQ_CONTAINER") and not _mounted(path):
+            raise OSError("Kopiemappen är inte monterad.")
+        if (not path.is_dir() or path.samefile(db.data_dir()) or
+                (paths["data"].is_dir() and path.samefile(paths["data"]))):
+            raise OSError("Anslut en separat kopiemapp.")
+    elif write:
+        path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
 def backup_dir():
-    d = os.environ.get("BACKUP_DIR") or os.path.join(db.data_dir(), "backups")
-    os.makedirs(d, exist_ok=True)
-    return d
+    return str(_directory(write=True))
+
+
+def check_directory():
+    with db.WRITE_LOCK:
+        directory = _directory(write=True)
+        with tempfile.NamedTemporaryFile(dir=directory) as probe:
+            value = os.urandom(32)
+            probe.write(value)
+            probe.flush()
+            os.fsync(probe.fileno())
+            with open(probe.name, "rb") as copy:
+                if copy.read() != value:
+                    raise OSError("Läsprovet misslyckades.")
+        return {"path": str(directory)}
 
 
 def create_backup(tag="", path=None):
@@ -28,11 +88,12 @@ def create_backup(tag="", path=None):
 def _create_backup(tag, source):
     ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     name = f"kronsynq-{ts}{('-' + tag) if tag else ''}.sqlite"
-    path = os.path.join(backup_dir(), name)
+    directory = backup_dir()
+    path = os.path.join(directory, name)
     i = 1
     while any(os.path.lexists(path + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
         name = f"kronsynq-{ts}-{tag or 'k'}{i}.sqlite"
-        path = os.path.join(backup_dir(), name)
+        path = os.path.join(directory, name)
         i += 1
     src = db.connect(source)
     try:
@@ -53,36 +114,69 @@ def _create_backup(tag, source):
     return name
 
 
-def _entry(name):
+def _entry(name, directory):
     if not NAME_RE.fullmatch(name or ""):
         raise ValueError("Ogiltigt namn på säkerhetskopia")
-    path = os.path.join(backup_dir(), name)
+    path = os.path.join(directory, name)
     st = os.lstat(path)
     if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
         raise FileNotFoundError(name)
     return path, {"name": name, "size": st.st_size,
-                  "revision": f"{st.st_ino}-{st.st_ctime_ns}-{st.st_size}",
+                  "revision": f"{st.st_dev}-{st.st_ino}-{st.st_ctime_ns}-{st.st_size}",
                   "created": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")}
 
 
-def list_backups():
+def list_backups(source=None):
     out = []
     with db.WRITE_LOCK:
-        for name in sorted(os.listdir(backup_dir()), reverse=True):
+        directory = _directory(source)
+        try:
+            names = os.listdir(directory)
+        except FileNotFoundError:
+            if directory == _locations()["data"]:
+                return []
+            raise
+        for name in sorted(names, reverse=True):
             try:
-                out.append(_entry(name)[1])
+                out.append(_entry(name, directory)[1])
             except (FileNotFoundError, ValueError):
                 continue
     return out
 
 
-def backup_path(name):
-    return _entry(name)[0]
-
-
-def delete_backup(name, revision):
+def overview():
+    locations, copies = [], []
     with db.WRITE_LOCK:
-        path, entry = _entry(name)
+        paths = _locations()
+        active = "external" if "external" in paths else "data"
+        for source, path in paths.items():
+            location = dict(source=source, path=str(path), active=source == active)
+            locations.append(location)
+            try:
+                entries = list_backups(source)
+                copies.extend(dict(entry, source=source) for entry in entries)
+                if source == active:
+                    for entry in sorted(entries, key=lambda e: e["created"], reverse=True):
+                        if not validate_file(backup_path(entry["name"], source, entry["revision"])):
+                            location["verified"] = entry["created"]
+                            break
+                        location["warning"] = "Den senaste kopian kunde inte verifieras."
+            except (OSError, ValueError, OverflowError):
+                location["error"] = "Kan inte läsa mappen. Kontrollera monteringen och behörigheterna."
+    copies.sort(key=lambda entry: entry["created"], reverse=True)
+    return {"locations": locations, "backups": copies}
+
+
+def backup_path(name, source=None, revision=None):
+    path, entry = _entry(name, _directory(source))
+    if revision is not None and revision != entry["revision"]:
+        raise ValueError("Kopian har ändrats. Ladda om listan och kontrollera filen.")
+    return path
+
+
+def delete_backup(name, revision, source=None):
+    with db.WRITE_LOCK:
+        path, entry = _entry(name, _directory(source))
         if entry["revision"] != revision:
             raise ValueError("Kopian har ändrats. Ladda om listan och kontrollera filen.")
         os.unlink(path)

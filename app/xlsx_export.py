@@ -6,10 +6,10 @@ from openpyxl.styles import Font, PatternFill
 
 from . import calc, money
 from .db import reserve_id
-from .formula import Evaluator, FormulaError
+from .formula import Evaluator, FormulaError, plain
 from .xlsx_import import (EXPORT_HEAD, LENSES, MAIN_COLUMNS, METHOD_COLUMNS, OWN_LABELS, RESERVE_PART_CLASS, VEHICLE_TAX,
                           merge_group, payment_type)
-from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, save_with_cache
+from .xlsx_util import MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, debit_text, save_with_cache
 
 SHEET_ORDER = ["ÄNDRA!!"] + [str(i) for i in range(1, 13)] + ["Blad2", "ÅRS Ekonomi", "Spar1", "Underhållstöd",
                                                               "Unerhåll uträkning avdrag", "Blad1"]
@@ -54,8 +54,14 @@ def _recurring(values):
     return None if not values else MIXED if len(values) > 1 else YES if values.pop() else NO
 
 
+def _debit(items):
+    """Dragningsregeln för en eller flera poster. None om ingen av dem dras automatiskt."""
+    rules = {i.get("debit") for i in items}
+    return MIXED if len(rules) > 1 else rules.pop()
+
+
 def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, method_col=None, bad=None,
-          group="", rec=None, parts=None):
+          group="", rec=None, parts=None, debit=None):
     """Fyll rader. Överskott slås ihop på samlingsrader så att summan alltid stämmer.
 
     Varje samlingsrad får en nyckel. Delposterna läggs i parts och skrivs i egna kolumner, så att lån, konton och
@@ -85,6 +91,7 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             kind = "savings_transfer" if saving else "autogiro" if method_col == "AC" else ""
             head.append({"label": f"{label} ({len(members)} poster)", "amount": sum(e["amount"] for e in members),
                          "method": method, "kind": kind, "marker": "", "info": "", "key": key,
+                         "debit": _debit(members),
                          "meta": {"bal_debt": MERGED} if any("bal_debt" in e.get("meta", {}) for e in members) else {}})
         entries = head
     for r, e in zip(rows, entries):
@@ -106,6 +113,8 @@ def _fill(ws, rows, lab_col, val_col, entries, marker_col=None, info_col=None, m
             cell.value = ", ".join(filter(None, (cell.value, e["key"])))
         elif rec and e.get("recurring") is not None:
             ws[f"{META[rec]}{r}"] = _recurring([e["recurring"]])
+        if debit and e.get("debit"):
+            ws[f"{META[debit]}{r}"] = e["debit"]
         _text(ws, f"{lab_col}{r}", e["label"], bad)
         ws[f"{val_col}{r}"] = kr(e["amount"])
         if method_col and e.get("method"):
@@ -124,7 +133,7 @@ def _write_parts(ws, parts, bad):
                             ("part_debt_id", meta.get("pay_debt") or meta.get("bal_debt")),
                             ("part_acc", meta.get("sav_name")), ("part_acc_kind", meta.get("sav_kind")),
                             ("part_acc_id", meta.get("sav_id")), ("part_marker", e.get("marker")),
-                            ("part_note", e.get("note"))):
+                            ("part_note", e.get("note")), ("part_debit", e.get("debit"))):
             if value:
                 _text(ws, f"{META[name]}{row}", value, bad)
         for name, value in (("part_amount", kr(e["amount"])), ("part_amort", kr(e.get("amort"))),
@@ -138,23 +147,24 @@ def _write_parts(ws, parts, bad):
 def _reserve_cell(ws, row, items, parts):
     """Skriver H14 eller H15. Cellen kan vara summan av flera betalningar.
 
-    Ett gemensamt betalsätt står i kolumn AA. Skiljer det sig redovisas varje betalning som delpost, så att till
-    exempel autogiro och manuell betalning hålls isär vid återimport. Returnerar om delposter behövdes.
+    Ett gemensamt betalsätt står i kolumn AA och dragningsregeln i en egen kolumn. Skiljer de sig redovisas varje
+    betalning som delpost, så att till exempel autogiro och manuell betalning hålls isär vid återimport.
+    Returnerar vad som skiljer sig, eller None.
     """
     total = sum(e["amount"] for e in items)
     ws[f"H{row}"] = kr(total) if total else None
     if not total:
-        return False
-    methods = {e["method"] or "" for e in items}
-    if len(methods) == 1:
-        ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"] = methods.pop() or None
-        return False
-    ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"] = MIXED
+        return None
+    methods, debit = {e["method"] or "" for e in items}, _debit(items)
+    ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"] = MIXED if len(methods) > 1 else methods.pop() or None
+    ws[f"{META['debit_fixed']}{row}"] = debit
+    if MIXED not in (ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"].value, debit):
+        return None
     key = RESERVE_PARTS[row]
     cell = ws[f"{META['merged']}{row}"]
     cell.value = ", ".join(filter(None, (cell.value, key)))
     parts.extend((key, e) for e in items)
-    return True
+    return "betalsätt" if ws[f"{METHOD_COLUMNS['fixed'][0]}{row}"].value == MIXED else "dragningsdatum"
 
 
 def _merged_note(sheet, title, parts):
@@ -162,7 +172,7 @@ def _merged_note(sheet, title, parts):
     text = f"Blad {sheet}, {title}: {len(parts)} poster ryms inte på egna rader och visas som samlingsrad"
     if loans:
         text += f", varav {loans} {'lånebetalning' if loans == 1 else 'lånebetalningar'} med lån, ränta och amortering"
-    return text + f". Delposterna finns i kolumn {META['part_of']}–{META['part_note']}."
+    return text + f". Delposterna finns i kolumn {META['part_of']}–{META['part_note']} och {META['part_debit']}."
 
 
 def _supplementary(wb, supp, bad):
@@ -192,11 +202,9 @@ def _supplementary(wb, supp, bad):
             if cell["f"]:
                 if value in (None, cell["f"]):
                     try:
-                        value = evaluator.cell_value(name, cell["c"], cell["r"])
+                        value = plain(evaluator.cell_value(name, cell["c"], cell["r"]))
                     except (FormulaError, RecursionError, TypeError):
                         value = cell["f"]
-                    if isinstance(value, float) and value.is_integer():
-                        value = int(value)
                 shown = cell["f"] if len(cell["f"]) <= 60 else cell["f"][:57] + "…"
                 if value == cell["f"]:
                     unknown.append(f"{cell['ref']} ({shown[1:]})")
@@ -322,6 +330,7 @@ def build_report(conn, year):
                          "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i),
                          "label": _label(i), "amount": calc.eff(i), "marker": i["marker"] or "",
                          "recurring": i["recurring"], "note": i["note"] or "",
+                         "debit": debit_text(i) if calc.direct_debit(i) else None,
                          "info": i["note"] or (f"{i['pay_day']}:e" if i["pay_day"] else "")}
                         for i in items if i["kind"] in kinds]
             parts = []
@@ -334,11 +343,11 @@ def build_report(conn, year):
                     parts.extend(mine)
             fill("inkomster", INCOME_ROWS, "B", "C", ent(calc.INCOME_KINDS), info_col="D", group="inkomst", rec="rec_income")
             fill("fasta räkningar", FIXED_ROWS, "G", "H", ent(("bill", "debt_payment")), marker_col="F", method_col="AA",
-                 group="fast", rec="rec_fixed")
+                 group="fast", rec="rec_fixed", debit="debit_fixed")
             fill("abonnemang", SUB_ROWS, "K", "L", ent(("card_sub",)), marker_col="J", method_col="AB",
-                 group="abonnemang", rec="rec_subs")
+                 group="abonnemang", rec="rec_subs", debit="debit_subs")
             fill("autogiro", AG_ROWS, "N", "O", ent(("autogiro", "savings_transfer")), method_col="AC",
-                 group="autogiro", rec="rec_autogiro")
+                 group="autogiro", rec="rec_autogiro", debit="debit_autogiro")
             main_pay = {14: [], 15: []}
             repeats = {14: [], 15: [], 22: [], 23: []}  # H14, H15, C22 och C23 kan vara summor
             extra = []
@@ -347,15 +356,16 @@ def build_report(conn, year):
                 if i["kind"] == "reserve_payment" and acc and acc["id"] == primary["tax"] and _in_main_cells(i):
                     row = 15 if calc.payment_class(i) == "lenses" else 14
                     main_pay[row].append({"kind": i["kind"], "label": _label(i), "amount": calc.eff(i), "method": i["method"],
-                                          "recurring": i["recurring"], "marker": i["marker"], "note": i["note"]})
+                                          "recurring": i["recurring"], "marker": i["marker"], "note": i["note"],
+                                          "debit": debit_text(i) if calc.direct_debit(i) else None})
                     repeats[row].append(i["recurring"])
                 elif i["kind"] in ("reserve_payment","card_invoice"):
                     extra.append((i,acc))
             ws["G15"] = LENSES
             for row, paid in main_pay.items():
-                if _reserve_cell(ws, row, paid, parts):
-                    notes.append(f"Blad {m}, H{row}: {len(paid)} betalningar ur reserv har olika betalsätt. Varje betalning finns "
-                                 f"i kolumn {META['part_of']}–{META['part_note']}.")
+                if differs := _reserve_cell(ws, row, paid, parts):
+                    notes.append(f"Blad {m}, H{row}: {len(paid)} betalningar ur reserv har olika {differs}. Varje betalning finns "
+                                 f"i kolumn {META['part_of']}–{META['part_note']} och {META['part_debit']}.")
             if extra:
                 for col,label in zip("WXYZ",("Övrig betalning","Belopp","Typ","Reservkonto")):
                     ws[col+"1"] = label
@@ -364,6 +374,8 @@ def build_report(conn, year):
                     ws[f"X{row}"] = kr(calc.eff(i))
                     ws[f"{META['rec_extra']}{row}"] = _recurring([i["recurring"]])
                     ws[f"{META['method_extra']}{row}"] = i["method"] or None
+                    if calc.direct_debit(i):
+                        ws[f"{META['debit_extra']}{row}"] = debit_text(i)
                     if i["kind"]=="card_invoice":
                         ws[f"Y{row}"] = "Kreditkortsfaktura"
                     else:
