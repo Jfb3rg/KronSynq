@@ -1,8 +1,8 @@
-## v1.0.1
+## v1.0.2
 
-- Välj en separat servermapp för säkerhetskopior i Unraid eller Docker Compose. Kontrollera mappen i KronSynq och återställ direkt från servern. Du kan också ladda upp en kopia med samma lösenord som vid inloggning.
-- Se planerat och bokfört saldo var för sig på lönekontot. Låsta kontotyper och reservinställningar skyddar historiken.
-- Få tydliga fel vid felskrivna belopp. Excel-importen hanterar tomma referenser och avrundning till ören. Nya exporter bevarar autogirons dragningsdatum.
+- Välj **Inställningar → Säkerhetskopior → Automatisk säkerhetskopiering**. Ange intervall och serverns klockslag, granska och spara. Schemat fungerar även när webbläsaren är stängd.
+- Alla kopior behålls tills du uttryckligen väljer gallring. Äldre automatiska kopior kan tas bort först efter att en ny kopia har verifierats. Manuella kopior och skyddskopior behålls.
+- Din befintliga kopiemapp fortsätter att fungera. Schemat är avstängt från början och lagras separat från ekonomin.
 
 ## Uppdatera
 

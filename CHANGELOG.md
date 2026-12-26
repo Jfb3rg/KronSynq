@@ -1,5 +1,12 @@
 # Ändringslogg
 
+## 1.0.2 · Förberedd 2026-12-26
+
+- Schemalägg kopior dagligen, veckovis eller månadsvis i serverns lokala tid. Schemat är avstängt tills du själv aktiverar det.
+- Se nästa tid, senaste lyckade automatiska kopia och eventuella fel under Inställningar. Efter omstart tas en missad körning igen.
+- Välj frivilligt antal automatiska kopior att behålla. Granska antal och utrymme före bekräftelse med lösenord. Gallring kräver en ny verifierad kopia och gäller endast registrerade, oförändrade automatiska kopior i aktuell mapp.
+- En separat schemafil skyddar inställningarna vid återställning av ekonomin. Ingen ändring av ekonomidatabasens schema eller befintliga Docker-monteringar.
+
 ## 1.0.1 · Publicerad på main och latest 2026-12-26
 
 - Bankkonton och använda konton skyddas mot typbyte. Reservens syfte och val av separat konto låses när historik finns. Planen på lönekontot räknar även med obetalda utgifter.

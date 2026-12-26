@@ -29,6 +29,8 @@ Om en äldre utvecklingsinstallation finns kvar ska du behålla dess data separa
 
 ## Välj kopiemapp
 
+Har du redan en fungerande kopiemapp och vill aktivera [automatisk säkerhetskopiering](handbok.md#automatisk-säkerhetskopiering)? Behåll din nuvarande konfiguration. Uppdatera som vanligt och välj schemat i KronSynq.
+
 KronSynq sparar normalt säkerhetskopior i `/data/backups`. Du kan välja en egen privat mapp på servern. Du behöver inte installera om eller flytta databasen. Inställningen hör till containern och ändras inte vid återställning.
 
 1. Vid befintlig installation, skapa en kopia och ladda ned den först. [Uppdatera](#uppdatera) till en version med stöd för separat kopiemapp. Välj **Docker → kronsynq → Edit**. Behåll **Data**, port och övriga inställningar.

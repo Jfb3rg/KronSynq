@@ -110,3 +110,9 @@ Behåll installationsskriptets revisionslänk och SHA-256 i README i takt med ä
 Testa alltid lönekontots plan och bokförda saldo separat före och efter betalning. Ett byte av kontotyp eller reservsyfte får aldrig flytta historik. Prova beloppsregler i både Chromium och Python samt tomma referenser, halva ören och autogirons datum i äldre och nyare Excel-filer.
 
 Prova standardmappen och separat kopiemapp med enbart fiktiva uppgifter. Kontrollera källmapp och filrevision vid namnlikhet, bortfall av montering efter containerbyte, skrivskydd, full lagring, avbruten dialog och Unicode-lösenord. Läsning ska aldrig skapa en kopiemapp. Behåll markeringen för en separat montering i datamappen och utanför databasen. Testa manuella mallen och Apps-mallen med respektive användar-ID utan åtkomst till en verklig installation.
+
+## Kontroller från 1.0.2
+
+Använd aldrig installationsdata i schemaprov. Testa omstart, missad körning, korta månader, sommartid, full kopie- och datamapp, trasig verifiering, ändrad fil och avbruten registrering separat. Prova sparat schema och gallring med tillfälliga kopior utan inloggad användare i en isolerad container. Håll schemat utanför ekonomidatabasen så att en återställning aldrig aktiverar gallring.
+
+Starta enbart schemat i serverns main. Ta alltid db.WRITE_LOCK före backup.FILE_LOCK om båda behövs. Den automatiska kopieringen får inte hålla ekonomins skrivlås vid filåtkomst. Behåll standardvalen avstängd automatik och ingen gallring. Granska exakt vilka filer en ny verifierad kopia får ersätta. Val av gallring kräver förhandsvisning och lösenord.

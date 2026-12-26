@@ -36,6 +36,8 @@ Skapa kontot direkt, eftersom den första besökaren kan göra det. Använd ett 
 
 Öppna **Inställningar → Säkerhetskopior**. Klicka på **Skapa säkerhetskopia nu**. Kopian sparas i datamappen om du lämnar **Säkerhetskopior (valfritt)** tomt vid installationen. [Så här väljer du en annan servermapp i Unraid](docs/installation.md#välj-kopiemapp).
 
+Vill du slippa ta varje kopia själv? Öppna **Automatisk säkerhetskopiering**, välj intervall och tid och klicka på **Granska schema**. Bekräfta med **Spara schema**. [Läs om schema och valfri gallring](docs/handbok.md#automatisk-säkerhetskopiering).
+
 Välj **Återställ** vid rätt kopia under **Återställ från server**. Använd **Ladda upp från dator** bara om filen finns på datorn.
 
 ## Uppdatera i Unraid

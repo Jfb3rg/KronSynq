@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import sys
 import threading
@@ -14,11 +15,11 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import reserves, fx_quote, planning, forward, history, backup, calc, db, notify, security, subs, xlsx_export, xlsx_import
+from . import reserves, fx_quote, planning, forward, history, backup, backup_schedule, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -2062,6 +2063,34 @@ def export_xlsx(req, y):
 
 # ---------- säkerhetskopior ----------
 
+@route("GET", "/api/backup-schedule")
+def schedule_status(req):
+    try:
+        return backup_schedule.status()
+    except (OSError, sqlite3.Error, ValueError):
+        raise ApiError(503, backup_schedule.STATE_ERROR)
+
+
+@route("POST", "/api/backup-schedule/preview")
+@route("POST", "/api/backup-schedule")
+def change_schedule(req):
+    data = req.json()
+    try:
+        cfg = backup_schedule.options(data.get("settings"))
+        revision = data.get("revision")
+        if urllib.parse.urlsplit(req.path).path.endswith("/preview"):
+            return backup_schedule.preview(cfg, revision)
+        if cfg["keep"]:
+            require_password(req, data.get("password"))
+        return backup_schedule.save(cfg, revision, data.get("token"))
+    except backup_schedule.ScheduleError as e:
+        raise ApiError(400, str(e))
+    except OSError:
+        raise ApiError(503, backup_schedule.STORAGE_ERROR)
+    except (sqlite3.Error, ValueError):
+        raise ApiError(503, backup_schedule.STATE_ERROR)
+
+
 @route("GET", "/api/backups")
 def get_backups(req):
     return backup.overview()
@@ -2089,7 +2118,7 @@ def check_backup_dir(req):
 @route("GET", r"/api/backups/([\w.-]+)")
 def download_backup(req, name):
     try:
-        with db.WRITE_LOCK, open(backup.backup_path(name, req.query.get("source"), req.query.get("revision")), "rb") as f:
+        with backup.FILE_LOCK, open(backup.backup_path(name, req.query.get("source"), req.query.get("revision")), "rb") as f:
             return Raw(f.read(), "application/vnd.sqlite3", name)
     except (ValueError, OSError):
         raise ApiError(404, "Säkerhetskopian finns inte")
@@ -2336,12 +2365,23 @@ def main():
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8080"))
     httpd = make_server(host, port)
+    stop = threading.Event()
+    scheduler = threading.Thread(target=backup_schedule.worker, args=(stop,), name="kopior", daemon=True)
+    scheduler.start()
+    # HTTPServer.shutdown måste anropas från en annan tråd än serve_forever.
+    def terminate(signum, frame):
+        stop.set()
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, terminate)
     print(f"KronSynq kör på http://{host}:{httpd.server_address[1]} (data: {db.data_dir()})", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
+        scheduler.join(timeout=5)
         httpd.server_close()
 
 

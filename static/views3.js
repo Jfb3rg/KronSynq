@@ -824,7 +824,7 @@ function backupPanel() {
     };
     return h("div",{class:"backup-item"},
       h("div",null,h("strong",null,b.created.replace("T"," · ")," · ",Math.round(b.size/1024)," kB"),
-        h("div",{class:"muted small"},b.path," · ",b.name)),
+        h("div",{class:"muted small"},b.automatic ? "Automatisk · " : "",b.path," · ",b.name)),
       h("div",{class:"row"},
         h("button",{class:"btn",onclick:async()=>download(await api("GET",url+source+"&revision="+b.revision),b.name)},"Ladda ned"),
         h("button",{class:"btn ghost",onclick:restore},"Återställ"),
@@ -868,7 +868,7 @@ function backupPanel() {
     h("p",{class:"small muted"},"Välj en separat mapp i Unraid genom att koppla den till /backup. Behåll även en kopia utanför servern."),
     h("div",{class:"row"},h("button",{class:"btn primary",onclick:create},"Skapa säkerhetskopia nu"),
       h("button",{class:"btn",onclick:check},"Kontrollera mapp")),result,
-    h("h3",null,"Återställ från server"),list,
+    backupSchedule(), h("h3",null,"Återställ från server"),list,
     h("details",null,h("summary",null,"Ladda upp från dator"),
       h("div",{class:"row"},fileField("Välj SQLite-säkerhetskopia",restoreFile),
         h("button",{class:"btn",onclick:upload},"Återställ från fil"))));

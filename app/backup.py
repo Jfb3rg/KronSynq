@@ -7,10 +7,15 @@ import re
 import sqlite3
 import stat
 import tempfile
+import threading
 
 from . import db
 
+# Ta alltid databasens skrivlås först om båda behövs. Automatiken läser en
+# SQLite-ögonblicksbild och håller bara fillåset under långsam lagring.
+FILE_LOCK = threading.RLock()
 NAME_RE = re.compile(r"^kronsynq-[0-9]{8}-[0-9]{6}(-[a-z0-9]+)?\.sqlite$")
+AUTO_NAME = re.compile(r"kronsynq-\d{8}-\d{6}-auto[a-f0-9]{16}\.sqlite")
 MAX_BACKUP = 200 * 1024 * 1024
 
 
@@ -67,7 +72,7 @@ def backup_dir():
 
 
 def check_directory():
-    with db.WRITE_LOCK:
+    with FILE_LOCK:
         directory = _directory(write=True)
         with tempfile.NamedTemporaryFile(dir=directory) as probe:
             value = os.urandom(32)
@@ -81,17 +86,19 @@ def check_directory():
 
 
 def create_backup(tag="", path=None):
-    with db.WRITE_LOCK:
+    with FILE_LOCK:
         return _create_backup(tag, path)
 
 
-def _create_backup(tag, source):
+def _create_backup(tag, source, *, directory=None, reserved=None):
     ts = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = f"kronsynq-{ts}{('-' + tag) if tag else ''}.sqlite"
-    directory = backup_dir()
+    name = reserved or f"kronsynq-{ts}{('-' + tag) if tag else ''}.sqlite"
+    directory = directory or backup_dir()
     path = os.path.join(directory, name)
     i = 1
     while any(os.path.lexists(path + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
+        if reserved:
+            raise FileExistsError(name)
         name = f"kronsynq-{ts}-{tag or 'k'}{i}.sqlite"
         path = os.path.join(directory, name)
         i += 1
@@ -114,6 +121,37 @@ def _create_backup(tag, source):
     return name
 
 
+def create_automatic(directory, name):
+    """Ett reserverat namn per försök. Visa bara färdigkontrollerade kopior."""
+    if not AUTO_NAME.fullmatch(name):
+        raise ValueError("Ogiltigt namn på automatisk kopia.")
+    work = directory / (".prov-" + name)
+    tmp = work / name
+    target = directory / name
+    # Efter en avbruten körning får bara den reserverade arbetsfilen städas.
+    if work.is_symlink():
+        raise OSError("Ogiltig arbetsmapp.")
+    work.mkdir(mode=0o700, exist_ok=True)
+    if os.path.lexists(tmp):
+        _entry(name, work)
+        tmp.unlink()
+    try:
+        _create_backup("", None, directory=work, reserved=name)
+        if validate_file(tmp):
+            raise ValueError("Kunde inte verifiera kopian.")
+        if any(os.path.lexists(str(target) + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
+            raise FileExistsError(name)
+        os.rename(tmp, target)
+        return _entry(name, directory)
+    finally:
+        try:
+            if tmp.is_file() and not tmp.is_symlink():
+                tmp.unlink()
+            work.rmdir()
+        except OSError:
+            pass
+
+
 def _entry(name, directory):
     if not NAME_RE.fullmatch(name or ""):
         raise ValueError("Ogiltigt namn på säkerhetskopia")
@@ -122,13 +160,13 @@ def _entry(name, directory):
     if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
         raise FileNotFoundError(name)
     return path, {"name": name, "size": st.st_size,
-                  "revision": f"{st.st_dev}-{st.st_ino}-{st.st_ctime_ns}-{st.st_size}",
+                  "revision": f"{st.st_dev}-{st.st_ino}-{st.st_ctime_ns}-{st.st_mtime_ns}-{st.st_size}",
                   "created": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")}
 
 
 def list_backups(source=None):
     out = []
-    with db.WRITE_LOCK:
+    with FILE_LOCK:
         directory = _directory(source)
         try:
             names = os.listdir(directory)
@@ -146,7 +184,7 @@ def list_backups(source=None):
 
 def overview():
     locations, copies = [], []
-    with db.WRITE_LOCK:
+    with FILE_LOCK:
         paths = _locations()
         active = "external" if "external" in paths else "data"
         for source, path in paths.items():
@@ -154,7 +192,8 @@ def overview():
             locations.append(location)
             try:
                 entries = list_backups(source)
-                copies.extend(dict(entry, source=source) for entry in entries)
+                copies.extend(dict(entry, source=source, automatic=bool(AUTO_NAME.fullmatch(entry["name"])))
+                              for entry in entries)
                 if source == active:
                     for entry in sorted(entries, key=lambda e: e["created"], reverse=True):
                         if not validate_file(backup_path(entry["name"], source, entry["revision"])):
@@ -175,7 +214,7 @@ def backup_path(name, source=None, revision=None):
 
 
 def delete_backup(name, revision, source=None):
-    with db.WRITE_LOCK:
+    with FILE_LOCK:
         path, entry = _entry(name, _directory(source))
         if entry["revision"] != revision:
             raise ValueError("Kopian har ändrats. Ladda om listan och kontrollera filen.")
@@ -231,7 +270,7 @@ def _check_schema(source, active):
 
 def restore_from_path(path):
     """Migrera och kontrollera i en arbetskopia. Enda ändringen i drift är SQLite:s atomära kopiering."""
-    with db.WRITE_LOCK, tempfile.TemporaryDirectory(dir=backup_dir(), ignore_cleanup_errors=True) as work:
+    with db.WRITE_LOCK, FILE_LOCK, tempfile.TemporaryDirectory(dir=backup_dir(), ignore_cleanup_errors=True) as work:
         err = validate_file(path)
         if err:
             raise ValueError(err)

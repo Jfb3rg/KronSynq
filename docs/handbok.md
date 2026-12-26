@@ -148,6 +148,22 @@ Tema, månadsvy och antal veckor sparas direkt. Avancerade inställningar har en
 
 Lån kan återaktiveras under **Skulder & sparande → Lån, krediter och interna lån**. Lån utan poster under valt år visas i en egen arkivlista. Arkivering och borttagning av en sparad kalkyl kräver bekräftelse.
 
+## Automatisk säkerhetskopiering
+
+Automatiken är avstängd från början. En uppdatering räcker om du vill fortsätta använda din befintliga kopiemapp. Servern sköter kopieringen även när du är utloggad och webbläsaren är stängd.
+
+1. Öppna **Inställningar → Säkerhetskopior**. Kontrollera vilken mapp som visas. Välj gärna **Kontrollera mapp**.
+2. Öppna **Automatisk säkerhetskopiering** och välj **Dagligen**, **Veckovis** eller **Månadsvis**. Välj klockslag och vid behov veckodag eller dag i månaden. Tiden gäller serverns tidszon. Väljer du dag 31 körs kopieringen sista dagen även i kortare månader.
+3. Lämna **Ta bort äldre automatiska kopior** tom om du vill behålla alla. Vill du begränsa antalet, kryssa i rutan och välj hur många automatiska kopior som ska behållas, inklusive den senaste.
+4. Välj **Granska schema**. Kontrollera mapp, nästa tid, antal kopior och utrymme. Om gallring är vald visas även hur många kopior som kan tas bort efter nästa lyckade körning. Bekräfta då med ditt lösenord. Klicka på **Spara schema**. Inga kopior tas bort vid sparningen.
+5. Öppna Inställningar igen efter körningen för att kontrollera tid och resultat. Välj **Av**, **Granska schema** och **Spara schema** för att stoppa schemat. Befintliga kopior ligger kvar.
+
+**Exempel.** Med daglig kopiering och sju sparade kopior tas den äldsta normalt bort först när den åttonde har verifierats. KronSynq hanterar enbart automatiska kopior som den här installationen själv registrerat i den aktuella mappen. Manuella kopior, skyddskopior före större ändringar, ändrade filer och främmande filer lämnas kvar. En filflytt eller ändrade rättigheter kan ändra filens identitet. Kontrollera utrymmet om KronSynq varnar för överhoppade kopior. Högst 50 äldre kopior gallras per körning.
+
+**Om servern varit avstängd** tas en missad körning igen vid start. Det blir en kopia av det aktuella läget. Om lagringen saknas eller kopieringen misslyckas avbryts gallringen. KronSynq försöker normalt igen efter 15 minuter. Om en färdig fil finns efter ett avbrott men saknar registrering lämnas den kvar för manuell kontroll. En varning visas under Inställningar.
+
+**Vid återställning** ligger schema och register kvar i installationens egen fil `/data/backup_schedule.sqlite`. De ingår inte i ekonomikopian. Vid en helt ny installation väljer du schema på nytt. En separat kopiemapp på samma server skyddar inte mot förlust av hela servern. Förvara även en skyddad kopia på annan plats.
+
 ## Uppdatera, säkerhetskopiera och backa
 
 1. Välj **Inställningar → Säkerhetskopior → Skapa säkerhetskopia nu**. Kontrollera mapp och tid. En SQLite-kopia innehåller alla år och inloggningsuppgifter. Ladda även ned en kopia och förvara den skyddat på annan plats. Spara egna filer som `isk-namn.txt` separat.

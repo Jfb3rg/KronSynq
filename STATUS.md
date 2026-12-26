@@ -1,4 +1,14 @@
-# KronSynq · 1.0.1 publicerad på main och latest
+# KronSynq · 1.0.2 förberedd lokalt
+
+## Automatisk säkerhetskopiering 2026-12-26
+
+Ägaren har bekräftat att kopiemappen fungerar i 1.0.1. Den versionen ligger kvar på `latest`. Ändringarna för 1.0.2 väntar på godkännande för publicering. Ingen ändring på Unraid eller i utvecklingsgrenen.
+
+- Punkt 14–15 i granskningen har genomförts och granskats tillsammans med Claude. [Handboken](docs/handbok.md#automatisk-säkerhetskopiering) visar hur man aktiverar schema och valfri gallring. Båda är avstängda från början. En befintlig montering av `/backup` kan användas direkt.
+- Schemat och registret ligger i `/data/backup_schedule.sqlite` utanför ekonomidatabasen. Gallring kräver en ny verifierad kopia. Manuella kopior, skyddskopior och ändrade filer lämnas kvar.
+- Alla 722 tester godkända på Debian i tre grupper med 241, 241 och 240 tester utan överhopp. Av dessa gäller 21 nya tester automatiken. Gränssnittet provat vid 320, 390, 768 och 1 440 pixlar i ljust och mörkt läge.
+- Isolerade Docker-prov med fiktiva uppgifter och användar-ID 1000 och 99. Alla 37 förväntade filer i `/app` kontrollerade. Schemat körde utan webbläsare vid valt klockslag. Omstarter, missad körning, bortkopplad eller skrivskyddad mapp och återställning i en tom installation provades.
+
 
 ## Högprioriterade rättningar 2026-12-26
 
