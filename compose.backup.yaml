@@ -1,0 +1,9 @@
+# Använd tillsammans med compose.yaml för en separat, befintlig kopiemapp.
+services:
+  kronsynq:
+    volumes:
+      - type: bind
+        source: ${BACKUP_PATH:?Ange en befintlig mapp för säkerhetskopior}
+        target: /backup
+        bind:
+          create_host_path: false

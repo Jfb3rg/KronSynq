@@ -252,6 +252,7 @@ class CommunityApps(unittest.TestCase):
             {
                 "8080": "8316",
                 "/data": "/mnt/user/appdata/kronsynq",
+                "/backup": "",
                 "TZ": "Europe/Stockholm",
                 "CHANNEL": "stable",
             },
@@ -283,6 +284,16 @@ class Guide(unittest.TestCase):
         self.assertIn(f"`{image}`", (ROOT / "README.md").read_text())
         digest = hashlib.sha256((ROOT / "unraid/kronsynq.xml").read_bytes()).hexdigest()
         self.assertIn("summa=" + digest, SCRIPT.read_text())
+
+    def test_backup_mount(self):
+        for path in ["unraid/kronsynq.xml", "unraid/community-apps/kronsynq.xml"]:
+            config = ET.parse(ROOT / path).find("Config[@Target='/backup']")
+            self.assertEqual([config.get(k) for k in ("Type", "Mode", "Required", "Default")],
+                             ["Path", "rw", "false", ""])
+            self.assertFalse(config.text)
+        override = (ROOT / "compose.backup.yaml").read_text()
+        self.assertIn("target: /backup", override)
+        self.assertIn("create_host_path: false", override)
 
     def test_command(self):
         doc = (ROOT / "README.md").read_text()

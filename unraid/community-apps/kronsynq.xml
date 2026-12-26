@@ -16,6 +16,7 @@
   <ExtraParams>--user=99:100 --cap-drop=ALL --security-opt=no-new-privileges</ExtraParams>
   <Config Name="Webbport" Target="8080" Default="8316" Mode="tcp" Description="Välj en ledig port för KronSynq." Type="Port" Display="always" Required="true" Mask="false"/>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/kronsynq" Mode="rw" Description="Använd en ny privat mapp vid första installationen. Dela aldrig mappen med dev." Type="Path" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="Säkerhetskopior (valfritt)" Target="/backup" Default="" Mode="rw" Description="Välj en egen privat, skrivbar mapp för KronSynqs kopior. Lämna tomt för standardmappen i Data." Type="Path" Display="always" Required="false" Mask="false"/>
   <Config Name="Tidszon" Target="TZ" Default="Europe/Stockholm" Mode="" Description="Lokal tid för betalningsdatum och säkerhetskopior." Type="Variable" Display="advanced" Required="true" Mask="false"/>
   <Config Name="Kanal" Target="CHANNEL" Default="stable" Mode="" Description="Stabil installation." Type="Variable" Display="advanced-hide" Required="true" Mask="false"/>
 </Container>
