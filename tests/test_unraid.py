@@ -110,21 +110,20 @@ pwd > "$TESTDIR/owner"''',
         original = self.template.read_bytes()
         self.assertEqual(
             original,
-            (ROOT / "unraid/kronsynq.xml").read_bytes().replace(b":latest", b":v1.0.0"),
+            (ROOT / "unraid/kronsynq.xml").read_bytes(),
         )
         self.assertIn("Mallen", self.invoke())
         self.assertEqual(self.template.read_bytes(), original)
 
-    def test_dev_does_not_change_stable(self):
-        stable = self.data / "kronsynq"
-        stable.mkdir()
-        (stable / "prov").touch()
-        self.invoke("dev", ok=True)
-        self.assertTrue((stable / "prov").exists())
-        self.assertEqual(
-            (self.templates / "my-kronsynq-dev.xml").read_bytes(),
-            (ROOT / "unraid/kronsynq-dev.xml").read_bytes(),
-        )
+    def test_existing_dev_is_untouched(self):
+        old = self.data / "kronsynq-dev"
+        old.mkdir()
+        (old / "prov").write_text("bevara")
+        self.invoke("dev")
+        self.assertFalse(self.template.exists())
+        self.invoke(ok=True, CONTAINERS="/kronsynq-dev\n8080/tcp 8315")
+        self.assertEqual((old / "prov").read_text(), "bevara")
+        self.assertFalse((self.templates / "my-kronsynq-dev.xml").exists())
 
     def test_port(self):
         for args in [
@@ -139,7 +138,7 @@ pwd > "$TESTDIR/owner"''',
         ]:
             with self.subTest(args=args):
                 self.invoke(*args)
-        self.invoke("stable", "9001", ok=True)
+        self.invoke("9001", ok=True)
         node = ET.parse(self.template).find("Config[@Type='Port']")
         self.assertEqual(
             (node.text, node.get("Default"), node.get("Target")),
@@ -276,6 +275,15 @@ class CommunityApps(unittest.TestCase):
 
 
 class Guide(unittest.TestCase):
+    def test_latest(self):
+        image = "ghcr.io/jfb3rg/kronsynq:latest"
+        for path in ["unraid/kronsynq.xml", "unraid/community-apps/kronsynq.xml"]:
+            self.assertEqual(ET.parse(ROOT / path).findtext("Repository"), image)
+        self.assertIn(f"image: {image}\n", (ROOT / "compose.yaml").read_text())
+        self.assertIn(f"`{image}`", (ROOT / "README.md").read_text())
+        digest = hashlib.sha256((ROOT / "unraid/kronsynq.xml").read_bytes()).hexdigest()
+        self.assertIn("summa=" + digest, SCRIPT.read_text())
+
     def test_command(self):
         doc = (ROOT / "README.md").read_text()
         cmd = doc.split("```bash\n", 1)[1].split("\n```", 1)[0]
@@ -285,5 +293,5 @@ class Guide(unittest.TestCase):
             cmd,
             r"https://raw\.githubusercontent\.com/Jfb3rg/KronSynq/[a-f0-9]{40}/install-unraid\.sh",
         )
-        self.assertIn('sha256sum -c - && bash "$f" stable)', cmd)
+        self.assertIn('sha256sum -c - && bash "$f")', cmd)
         subprocess.run(["bash", "-n", "-c", cmd], check=True)

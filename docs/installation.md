@@ -15,52 +15,36 @@
 | Containern stannar | Öppna **Logs** via ikonen. Vid skrivfel ska **Data** peka på den förberedda katalogen. Ändra aldrig rättigheter rekursivt i appdata. |
 | Du ser **Logga in** direkt | Kontrollera port och datamapp. Vid en nyinstallation ska du först få skapa ett konto. |
 
-## Välj port eller utvecklingsversion
+## Välj en annan port
 
-Sista ordet i [kommandot](../README.md#1-kopiera-kommandot) är `stable`. Du kan ändra det innanför slutparentesen. Behåll resten av kommandot.
-
-| Du vill ha | Kommandots slut | Container | Datamapp |
-| --- | --- | --- | --- |
-| Stabil 1.0.0 på 8316 | `stable)` | kronsynq | `/mnt/user/appdata/kronsynq` |
-| Stabil 1.0.0 på 8320 | `stable 8320)` | kronsynq | Samma som ovan |
-| Utveckling på 8315 | `dev)` | kronsynq-dev | `/mnt/user/appdata/kronsynq-dev` |
-
-Använd fiktiva uppgifter i dev. Installationerna synkar inte. Kontrollera att porten fortfarande är ledig när du klickar på **Apply**. Portkontrollen reserverar ingen port.
+Port **8316** är förvald. Om den är upptagen kan du lägga till en ledig port sist i [kommandot](../README.md#1-kopiera-kommandot). För port 8320 ändrar du slutet från `bash "$f")` till `bash "$f" 8320)`. Behåll resten av kommandot. Kontrollera porten igen när du klickar på **Apply**.
 
 ## Vad kommandot gör
 
-Kommandot hämtar en bestämd revision av [install-unraid.sh](../install-unraid.sh) i en tillfällig fil. Det kontrollerar SHA-256 före körning. Skriptet verifierar även den hämtade XML-mallen och låser den stabila avbilden till `ghcr.io/jfb3rg/kronsynq:v1.0.0`. Dev följer `:dev`.
+Kommandot hämtar en kontrollerad revision av [install-unraid.sh](../install-unraid.sh) och verifierar dess SHA-256 innan den körs. Skriptet verifierar även XML-mallen. Mallen använder **ghcr.io/jfb3rg/kronsynq:latest**.
 
-Unraids administratörsterminal behövs för att skriva mallen i `/boot/config/plugins/dockerMan/templates-user` och skapa en ny datamapp med behörighet 0700 åt användare 1000. KronSynq kör som användare 1000. Skriptet ändrar inga befintliga mappar eller containrar. Om ett fel avbryter förberedelsen före publicering av mallen försöker skriptet ta bort sin egen nya datamapp endast om den fortfarande är tom.
+Unraids administratörsterminal behövs för att skriva mallen i `/boot/config/plugins/dockerMan/templates-user` och skapa en ny datamapp med behörighet 0700 åt användare 1000. KronSynq kör som användare 1000. Skriptet ändrar inga befintliga mappar eller containrar. Vid avbrott försöker det ta bort sin egen nya datamapp endast om den fortfarande är tom och mallen ännu inte sparats.
+
+Om en äldre utvecklingsinstallation finns kvar ska du behålla dess data separat. Dela aldrig en öppen databas mellan två containrar. En ny installation startar tom.
 
 ## Docker Compose
 
-Kör från projektkatalogen med Docker Compose. Välj en rad för den installation du vill starta. För nya installationer används separata Docker-volymer och projektnamn.
-
-**Stabil 1.0.0** finns på [localhost, port 8316](http://127.0.0.1:8316).
+På Unraid rekommenderas [Docker-mallen](../README.md#installera-på-unraid). Om du väljer Compose i stället, kör följande i projektkatalogen på main för en ny installation.
 
 ```sh
-docker compose -p kronsynq-stable -f compose.yaml up -d --no-build
+docker compose pull && docker compose up -d
 ```
 
-**Utveckling** finns på [localhost, port 8315](http://127.0.0.1:8315).
-
-```sh
-docker compose -p kronsynq-dev -f compose.dev.yaml up -d
-```
-
-Båda lyssnar som standard bara på värddatorn. För lokalt nät anger du serverns lokala IP-adress i `BIND_IP`. Vid HTTPS via omvänd proxy anger du `COOKIE_SECURE=1`. HTTP är okrypterat. Skilda värdnamn ger bättre isolering eftersom webbläsarkakor kan delas mellan portar.
-
-| Inställning | Stabil | Utveckling |
-| --- | --- | --- |
-| Port | `PORT` | `DEV_PORT` |
-| Egen förberedd värdmapp | `DATA_PATH` | `DEV_DATA_PATH` |
-
-På Unraid rekommenderas [Docker-mallen](../README.md#installera-på-unraid) för att lagra uppgifterna i appdata. Om du ändå väljer Compose använder du en egen tom mapp per installation med absolut sökväg, ägare 1000 och behörighet 0700. Låt aldrig en ny installation skriva till en gammal datamapp. En befintlig Compose-installation ska behålla sitt ursprungliga projektnamn, sin volym och sina inställningar.
+Öppna [KronSynq på värddatorn](http://127.0.0.1:8316). Som standard används en beständig Docker-volym och åtkomst från värddatorn. För lokalt nät anger du serverns lokala IP-adress i `BIND_IP`. Valfri port anges i `PORT`. För en egen värdmapp anger du dess absoluta sökväg i `DATA_PATH` och förbereder den med ägare 1000 och behörighet 0700. Vid HTTPS via omvänd proxy anger du `COOKIE_SECURE=1`. HTTP är okrypterat.
 
 ## Uppdatera
 
-1. Skapa och ladda ned en säkerhetskopia under **Inställningar → Säkerhetskopior**. Förvara den skyddat på annan plats. Spara även eventuella lokala regler i `isk-namn.txt`. Excel-exporten är en beloppsöversikt.
-2. Anteckna nuvarande version och sökväg. I **Docker → kronsynq → Edit** visas **Repository**. En låst version som `:v1.0.0` byts först när du själv ändrar taggen till en ny publicerad version. Behåll port och datamapp. Välj **Apply**. För Compose behåller du samma projekt och volym, uppdaterar avbildens tagg och kör samma Compose-kommando igen.
-3. Öppna **WebUI**. Kontrollera version, inloggning och sparade månader. Om du får frågan att skapa ett nytt konto, stanna och kontrollera att rätt mapp eller volym används.
-4. Vid återgång behåller du den nyare databasen orörd. Använd föregående avbild med en separat mapp och en verifierad kompatibel säkerhetskopia. Se [handboken](handbok.md#uppdatera-säkerhetskopiera-och-backa).
+1. Skapa och ladda ned en säkerhetskopia under **Inställningar → Säkerhetskopior**. Förvara den skyddat på annan plats. Spara även eventuella lokala regler i `isk-namn.txt`. Anteckna version och datamapp.
+2. Öppna **Docker** i Unraid och välj **Check for Updates**. Välj uppdateringen för **kronsynq** när du är redo. Undvik automatisk uppdatering av just KronSynq om du vill bestämma tidpunkten själv.
+3. Öppna **WebUI** och kontrollera version, inloggning och sparade månader. Om du uppmanas att skapa ett nytt konto, stanna och kontrollera datamappen.
+
+**Har du redan installerat med en fast version?** Välj **Docker → kronsynq → Edit**. Ändra endast **Repository** från exempelvis `ghcr.io/jfb3rg/kronsynq:v1.0.0` till `ghcr.io/jfb3rg/kronsynq:latest`. Behåll port och datamapp. Välj **Apply**. Det här behöver du bara göra en gång. Använd aldrig utvecklingscontainern för detta.
+
+**Med Compose** behåller du samma projekt, katalog, miljövariabler och volym. Använd `docker compose pull && docker compose up -d` när du vill uppdatera.
+
+**Vid återgång** behåller du den nyare databasen orörd. Använd föregående versionsmärkta avbild med en separat mapp och en verifierad kompatibel säkerhetskopia. Se [handboken](handbok.md#uppdatera-säkerhetskopiera-och-backa).

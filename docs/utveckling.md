@@ -1,18 +1,22 @@
 # Utveckling
 
-## Utveckling och prov
+## Tillfälliga tester på Debian
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 python -m playwright install chromium
-python -m tools.make_test_xlsx
-python -m unittest discover
-DATA_DIR=./data python -m app.server
+tools/test-local.sh
 ```
 
-Testerna använder fiktiva belopp, tillfälliga databaser och lokala portar. SCREENSHOT_DIR kan anges till en plats utanför repot. Egen kod distribueras under MIT. Körberoendet openpyxl har MIT-licens och installeras separat.
+Testerna körs i en tillfällig kopia av den lokala committen med en fiktiv arbetsbok, tillfälliga databaser och lokala portar. Skriptet städar efter sig när provet avslutas. Använd `tools/test-local.sh --staged` för att testa det som förberetts med git add. Lägg till exempelvis `tests.test_unraid` för att köra bara en testmodul.
+
+## Från main till latest
+
+Arbeta på main. Höj programversionen i app/server.py och Dockerfile och uppdatera ändringsloggen vid godkända programändringar. Efter lokala prov kör GitHub Actions hela sviten när avbildens källor ändras. Den nya avbilden provas med tom datamapp och publiceras först med ett nytt versionsnummer. Efter kontroll av publik åtkomst och aktuell revision uppdateras latest. En ändrad installationsguide påverkar inte avbilden.
+
+En GitHub-utgåva är ett separat manuellt steg efter godkännande. Uppdatera `tools/release/versionsinformation.md` i samma revision som programändringen. Lägg in en egen rubrik med versionsnumret, exempelvis `## v1.0.1`. Sätt taggen vX.Y.Z på den verifierade revisionen av main och starta arbetsflödet **KronSynq på main** med samma tagg. Arbetsflödet kontrollerar att den publicerade avbilden kommer från denna revision.
 
 ## Installationsprov
 

@@ -1,5 +1,11 @@
 # Ändringslogg
 
+## En installation med latest · 2026-12-26
+
+- Installationsskriptet, Docker Compose och Unraid-mallarna använder latest. Användaren väljer själv när containern ska uppdateras.
+- Utveckling och tester utgår från main i en tillfällig lokal miljö. Testade programändringar med högre versionsnummer får en egen avbild innan latest uppdateras.
+- Separera godkända GitHub-utgåvor från automatiska Docker-byggen. Behåll tidigare versionsmärkta avbilder för återgång.
+
 ## Installationsstöd på main · 2026-12-26
 
 - Förbered en ny Unraid-installation med ett kommando. Skriptet kontrollerar Docker, ledig TCP-port, nedladdad mall och datamapp innan användaren går vidare under Docker.

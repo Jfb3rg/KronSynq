@@ -1,10 +1,10 @@
 # Arbetsregler för KronSynq
 Vid delegering till Claude Code via Happier för KronSynq väljer du Opus 5.6 med Effort High i varje körning. Ange `modelId=claude-opus-5-6`, `configOptions={"reasoning_effort":"high"}` och `permissionMode=auto`. Vid användningsgräns fortsätter huvudutvecklaren själv.
 
-Arbeta på dev. Inga stabila versioner, ändringar på main eller ingrepp i andra tjänster utan uttryckligt godkännande. Läs STATUS.md och CHANGELOG.md samt START.md och KRAV.md i den separata referenskatalogen om den finns. Skriv svenska användartexter. En skribent per fil vid delegering. Använd enbart fiktiva data i tester. Skicka aldrig arbetsböcker, databaser, driftuppgifter, hemligheter eller skärmbilder till Git eller Docker. Granska filval före publicering.
-Belopp är heltal i ören. Håll beräkningarna i Python. Förhandsvisningar ska vara läsande, skrivningar transaktionella. Säkerhetskopiera före migrering. Kör testerna enligt README och dokumentera utfall och avvikelser vid leverans.
+Arbeta direkt på main för godkända ändringar. Ägaren installerar och uppdaterar själv i Unraid. Rör aldrig servern, containrar, mappar eller ekonomi utan särskilt tillstånd. Behåll grenen dev orörd tills ägaren har bekräftat att installationen fungerar och godkänt att grenen tas bort. Läs STATUS.md och CHANGELOG.md samt START.md och KRAV.md i den separata referenskatalogen om den finns. Skriv svenska användartexter. En skribent per fil vid delegering. Använd enbart fiktiva data i tester. Skicka aldrig arbetsböcker, databaser, driftuppgifter, hemligheter eller skärmbilder till Git eller Docker. Granska filval före publicering.
+Belopp är heltal i ören. Håll beräkningarna i Python. Förhandsvisningar ska vara läsande, skrivningar transaktionella. Säkerhetskopiera före migrering. Kör testerna enligt docs/utveckling.md och dokumentera utfall och avvikelser vid leverans.
 
-Kör python -m tools.make_test_xlsx före unittest discover. Förnya aldrig testdata med en privat fil. Kontrollera både fullständigt testutfall och antal prov. Granska den faktiska avbildens filinnehåll. Håll maskinnamn, lokala driftkommandon och GUI-rapporter utanför Git. Installera endast verifierad dev-revision och lämna första kontot till ägaren.
+Kör python -m tools.make_test_xlsx före unittest discover. Förnya aldrig testdata med en privat fil. Kontrollera både fullständigt testutfall och antal prov. Granska den faktiska avbildens filinnehåll. Håll maskinnamn, lokala driftkommandon och GUI-rapporter utanför Git. Använd tillfällig, isolerad provmiljö med fiktiva uppgifter på Debian.
 
 ## Från 0.2.0-dev
 Håll lönekonto, separata reserver och samlat kassaflöde isär. En betald överföring till separat reserv går ut från lönekontot och in på reserven. Själva fakturan minskar reserven och det samlade kassaflödet. Ändra aldrig ett historiskt valutabelopp när en ny kurs hämtas. Ersätt alltid AUTO_FX_FETCHER med en attrapp i prov som anger valutasuffix. Koppla aldrig tester till den installerade databasen. Testa schema 1 till 2 med fiktiva data och kontrollera backup innan driftsättning.
@@ -100,11 +100,7 @@ Gör hela migreringen på en separat arbetskopia vid återställning. Sista skri
 
 Kontrollera valda prisändringar vid periodbyte i första och senare månader. Prova ursprunglig valuta, oförändrat belopp i kronor, nytt valutabelopp och bekräftat byte till kronor. Stäm av mot nästa förfall med en ny fiktiv kurs. För H14 och H15 används AA och vid blandade betalsätt delposter. BQ hör till W–Z. Testa även arbetsböcker utan dessa uppgifter och giltig skottdag jämte ogiltiga datum.
 
-## Stabila utgåvor
-Förbered godkänd version på main i en separat arbetskatalog. Kontrollera historik, Git-identitet, filurval, versionsnummer och Docker-innehåll. Sätt taggen vX.Y.Z på verifierad revision. Arbetsflödet Stabil version startas manuellt på main med samma tagg. Kontrollera offentlig hämtning och att versionsetikett och latest har samma digest. Håll privata data, migrering och drift utanför GitHub. Behåll dev som separat utvecklingsinstallation.
+## Arbetsflöde på main
+Använd main och ghcr.io/jfb3rg/kronsynq:latest för installation. Publicera aldrig oförberedd programkod. Kontrollera filurval, Git-identitet, versionsnummer, testresultat och Docker-innehåll före push. Vid godkända programändringar höjs versionen i app/server.py och Dockerfile, och CHANGELOG.md uppdateras. En push som ändrar avbildens innehåll startar tester och kan flytta latest. GitHub-utgåvor, taggar, Apps-ansökan och borttagning av grenar kräver separat godkännande. Bevara tidigare utgåvor och bilagor.
 
-## Installationsarbete från 2026-12-26
-
-Förvalta installationsskriptet, installationsguiden för stabil version och Apps-underlaget på main efter godkännande. Håll programutvecklingen på dev. Prova installationen isolerat med fiktiva uppgifter. Ägaren genomför själv installationen på Unraid. Skapa inga mappar, installera inga containrar och flytta inga data på servern utan uttryckligt tillstånd för respektive åtgärd. Begär separat godkännande för ändringar på main, utgåvor och inlämning till Community Applications. Låt tidigare utgåvor och bilagor vara orörda.
-
-Behåll skriptets låsta revisionslänk och SHA-256 i README i takt med ändringar. Kontrollera båda XML-filerna mot deras versionskällor och prova både normala och exklusiva utdelningar. Kontrollera att befintliga mappar, mallar och stoppade containrar skyddas. Se docs/utveckling.md och docs/community-apps.md.
+Behåll installationsskriptets revisionslänk och SHA-256 i README i takt med ändringar. Kontrollera mallen mot versionskällan och prova normala och exklusiva utdelningar. Kontrollera befintliga mappar, mallar och stoppade containrar. Se docs/utveckling.md och docs/community-apps.md.

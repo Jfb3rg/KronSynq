@@ -2,11 +2,13 @@
 
 Stabil version med oförändrat databasschema från 0.4.2-dev. Se [utgåvan](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.0) och [installationsanvisningarna](README.md). Listning i Unraid Apps återstår.
 
-## Installationsstöd på main 2026-12-26
+## Övergång till main och latest 2026-12-26
 
-[Installationsguiden](README.md#installera-på-unraid) hämtar skriptet från revision aa964d0 på main. Standardvalet förbereder stabila v1.0.0 på port 8316. Användaren installerar själv i Unraid. Befintlig compose.yaml är oförändrad. Utvecklingsversionen har ett separat, frivilligt Compose-val med egna variabler och datavolym.
+Arbetet fortsätter på main. Den tidigare utvecklingsgrenen ligger kvar i väntan på ägarens installationsprov och godkännande av borttagning. Ägaren sköter själv Unraid. Befintliga utgåvor och installationer lämnas orörda.
 
-Alla tolv installationsprov gick igenom på main. Kontroll av Compose bekräftade version, kanal, port och separata volymer. Ingen ny utgåva eller ändring av v1.0.0. Ett prov i Unraids gränssnitt och portalens kontroller återstår före eventuell inlämning. Se [checklistan](docs/community-apps.md).
+[Installationsguiden](README.md#installera-på-unraid), båda Unraid-mallarna och Compose använder `ghcr.io/jfb3rg/kronsynq:latest`. Vid övergången pekade latest och v1.0.0 på samma avbild. Installationsskriptet är låst till revision 9cfe79d på main. Programändringar med högre versionsnummer går genom test och bygge före uppdatering av latest. GitHub-utgåvor skapas separat efter godkännande.
+
+Isolerade prov på Debian omfattar installation, portar, filskydd, lokala tester och simulerad publicering. Verklig installation i Unraids gränssnitt, nästa godkända publicering och Apps-granskningen återstår. Se [utvecklingsguiden](docs/utveckling.md) och [checklistan för Apps](docs/community-apps.md).
 
 ## Historik från utvecklingsversionen 0.4.2-dev
 
