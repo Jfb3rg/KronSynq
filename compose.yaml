@@ -1,7 +1,6 @@
 services:
   kronsynq:
-    image: ghcr.io/jfb3rg/kronsynq:v1.0.0
-    build: .
+    image: ghcr.io/jfb3rg/kronsynq:latest
     container_name: kronsynq
     labels:
       net.unraid.docker.icon: https://raw.githubusercontent.com/Jfb3rg/KronSynq/main/static/kronsynq.png

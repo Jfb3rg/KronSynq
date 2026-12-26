@@ -10,36 +10,22 @@ stoppa() {
     exit 1
 }
 
-kanal=${1:-stable}
-(( $# <= 2 )) || stoppa "Använd stable eller dev och eventuellt en port."
-case "$kanal" in
-    stable)
-        namn=kronsynq
-        standardport=8316
-        version=v1.0.0
-        url=https://github.com/Jfb3rg/KronSynq/releases/download/v1.0.0/kronsynq.xml
-        summa=17383cb00fb5f4f8ef06f792134761d0ebce28e510968d8f99d731363f5db2f8
-        ;;
-    dev)
-        namn=kronsynq-dev
-        standardport=8315
-        version=dev
-        url=https://raw.githubusercontent.com/Jfb3rg/KronSynq/1dff6460c6b3c3a0bc2f61b94dcceb90d12665b9/unraid/kronsynq-dev.xml
-        summa=59de28fbbbc6e0d19d69f97d1b725ccaa2167df92f9ad20768dc847b08dda187
-        ;;
+namn=kronsynq
+standardport=8316
+url=https://raw.githubusercontent.com/Jfb3rg/KronSynq/270075595d2cbd7c3deaa5b94fbb09fc32f545f0/unraid/kronsynq.xml
+summa=17383cb00fb5f4f8ef06f792134761d0ebce28e510968d8f99d731363f5db2f8
+case "${1-}" in
     -h|--help)
-        echo "Använd bash install-unraid.sh [stable|dev] [port]. Standard är stable. Du startar själv containern i Unraid."
-        exit 0
-        ;;
-    *) stoppa "Okänt val. Använd stable eller dev." ;;
+        echo "Använd bash install-unraid.sh [port]. Standard är 8316. Du startar själv containern i Unraid."
+        exit 0 ;;
+    stable) shift ;;  # Även äldre anrop utan versionslås fungerar.
+    dev) stoppa "Skriptet förbereder bara den stabila installationen. Befintlig dev lämnas orörd." ;;
 esac
-
-port=${2-$standardport}
+(( $# <= 1 )) || stoppa "Ange högst ett portnummer."
+port=${1-$standardport}
 [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && (( port >= 1024 && port <= 65535 )) ||
     stoppa "Välj ett portnummer mellan 1024 och 65535."
-if [[ "$port" != "$standardport" && ( "$port" == 8315 || "$port" == 8316 ) ]]; then
-    stoppa "Porten är reserverad för den andra versionen av KronSynq."
-fi
+[[ "$port" != 8315 ]] || stoppa "Port 8315 är reserverad för en tidigare utvecklingsinstallation."
 
 bas=/boot/config/plugins/dockerMan
 mallar=$bas/templates-user
@@ -142,7 +128,7 @@ kontrollera_docker() {
 
 kontrollera_mal
 kontrollera_docker
-echo "Hämtar och kontrollerar mallen för $namn ($version) …"
+echo "Hämtar och kontrollerar mallen för $namn (latest) …"
 tmp=$(mktemp /tmp/kronsynq.XXXXXXXX)
 curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 45 --retry 2 "$url" -o "$tmp" ||
     stoppa "Kunde inte hämta mallen från GitHub. Kontrollera internetanslutningen."
@@ -153,8 +139,7 @@ kontrollera_mal
 kontrollera_docker
 mkdir -p -- "$mallar"
 utkast=$(mktemp "$mallar/.kron-XXXXXXXX")
-sed -e "s|ghcr.io/jfb3rg/kronsynq:latest|ghcr.io/jfb3rg/kronsynq:$version|" \
-    -e "/Type=\"Port\"/s/$standardport/$port/g" "$tmp" > "$utkast"
+sed "/Type=\"Port\"/s/$standardport/$port/g" "$tmp" > "$utkast"
 mkdir -m 0700 -- "$data" || stoppa "Kan inte skapa en ny datamapp. Kontrollera appdata."
 ny_mapp=$(identitet "$data")
 # Byt bara ägare på den nya katalogen. Följ inga länkar och ändra inga filer.
