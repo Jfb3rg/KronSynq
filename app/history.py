@@ -6,7 +6,7 @@ from . import calc, db, planning
 
 LIMIT = 10
 CLEAR = ("reset", "remove")
-LABELS = {"reset": "Nollställda betalningar", "remove": "Borttagen månadsbudget",
+LABELS = {"schedule": "Ändrade abonnemangsrader", "reset": "Nollställda betalningar", "remove": "Borttagen månadsbudget",
           "forward": "Ändring framåt", "edit": "Ändrad post", "add": "Ny post",
           "delete": "Borttagen post", "month": "Ändrad månadsuppgift", "status": "Ändrad månadsstatus"}
 
@@ -112,7 +112,8 @@ def changes(before, after):
     now = {i["id"]: i for i in after["rows"]}
     old = {i["id"]: i for i in before["rows"]}
     return {**before, "rows": [i for iid, i in old.items() if now.get(iid) != i],
-            "added": sorted(now.keys() - old.keys()), "after": planning.digest(after)}
+            "added": sorted(now.keys() - old.keys()), "deleted": sorted(old.keys() - now.keys()),
+            "after": planning.digest(after)}
 
 
 def record(conn, before, action, *, label="", sid=None, old_prices=None, inline=None, start=None, stop=None):
@@ -138,7 +139,7 @@ def record(conn, before, action, *, label="", sid=None, old_prices=None, inline=
         new = next(i for i in after[0]["rows"] if i["id"] == old["id"])
         if old["budget"] != new["budget"]:
             budget = [new["budget"], old["budget"]]
-    if action not in CLEAR and action != "delete":
+    if action not in CLEAR and action not in ("delete", "schedule"):
         for state in states:
             state.pop("copy", None)
     entry = dict(budget=budget, token=secrets.token_hex(16), action=action, label=label, states=states,
@@ -159,7 +160,7 @@ def summary(conn, period):
         return None
     token, passed = review_token(item)
     return dict(budget=item["budget"], token=token, passed=passed, action=item["action"], title=LABELS[item["action"]],
-                label=item["label"], periods=[s["period"] for s in item["states"] if s["rows"]],
+                label=item["label"], periods=[s["period"] for s in item["states"] if s["rows"] or s["added"]],
                 price=bool(item["sid"]), password=item["action"] in CLEAR)
 
 
@@ -216,7 +217,7 @@ def moved_snapshot(original, mid, ids):
                 copy=moved_copy(original["copy"], mid, ids))
 
 
-def rebase(conn, entries, restored, mid, ids):
+def rebase(conn, owner, entries, restored, mid, ids):
     """Spela de korta ändringslistorna bakåt i minnet efter en nummerkonflikt.
 
     Kräv att varje ursprunglig kontrollsumma fortfarande stämmer. Andra
@@ -225,29 +226,47 @@ def rebase(conn, entries, restored, mid, ids):
     inverse = {new: old for old, new in ids.items()}
     original = moved_snapshot(snapshot(conn, restored["period"]), restored["month"]["id"], inverse)
     original["copy"] = restored["copy"]
-    for entry in reversed(entries):
-        state = entry["states"][0]
-        if state["after"] != planning.digest(original) or not original["month"]:
-            break
-        rows = {r["id"]: r for r in original["rows"] if r["id"] not in state["added"]}
-        rows.update((r["id"], r) for r in state["rows"])
-        before = dict(period=state["period"], month=state["month"], checks=state["checks"],
-                      rows=sorted(rows.values(), key=lambda r: (r["sort"], r["id"])),
-                      status=state["status"], copy=state.get("copy", original["copy"]))
-        if state.get("transfers"):
-            before["transfers"] = state["transfers"]
-        new_state = changes(moved_snapshot(before, mid, ids), moved_snapshot(original, mid, ids))
-        if "copy" not in state:
-            new_state.pop("copy")
-        entry["states"][0] = new_state
-        if entry["sid"]:
-            args = (conn, entry["sid"], entry["start"], entry["stop"])
-            if entry["price_revision"] == price_revision(*args, original_ids=inverse):
-                entry["price_revision"] = price_revision(*args)
-        original = before
+    # Samma månad kan ingå i ångersteg med olika startmånader. Följ bara
+    # kedjor som matchar exakt, även när en annan månads ångersteg ligger emellan.
+    stacks = {owner: entries}
+    for name, raw in conn.execute("SELECT key,value FROM meta WHERE key LIKE 'history-%' AND key<>?", (owner,)):
+        stacks[name] = json.loads(raw)
+    by_snapshot = {}
+    for name, stack_entries in stacks.items():
+        for entry in stack_entries:
+            for index, state in enumerate(entry["states"]):
+                if state["period"] == restored["period"]:
+                    by_snapshot.setdefault(state["after"], []).append((name, entry, index))
+    changed = set()
+    pending = [original]
+    while pending:
+        original = pending.pop()
+        if not original["month"]:
+            continue
+        for name, entry, index in by_snapshot.pop(planning.digest(original), []):
+            state = entry["states"][index]
+            changed.add(name)
+            rows = {r["id"]: r for r in original["rows"] if r["id"] not in state["added"]}
+            rows.update((r["id"], r) for r in state["rows"])
+            before = dict(period=state["period"], month=state["month"], checks=state["checks"],
+                          rows=sorted(rows.values(), key=lambda r: (r["sort"], r["id"])),
+                          status=state["status"], copy=state.get("copy", original["copy"]))
+            if state.get("transfers"):
+                before["transfers"] = state["transfers"]
+            new_state = changes(moved_snapshot(before, mid, ids), moved_snapshot(original, mid, ids))
+            if "copy" not in state:
+                new_state.pop("copy")
+            entry["states"][index] = new_state
+            if entry["sid"]:
+                args = (conn, entry["sid"], entry["start"], entry["stop"])
+                if entry["price_revision"] == price_revision(*args, original_ids=inverse):
+                    entry["price_revision"] = price_revision(*args)
+            pending.append(before)
+    for name in changed - {owner}:
+        put(conn, name, json.dumps(stacks[name], ensure_ascii=False))
 
 
-def restore(conn, state, action, entries):
+def restore(conn, state, action, entries, owner):
     period = state["period"]
     month = state["month"]
     if month is None:
@@ -261,22 +280,23 @@ def restore(conn, state, action, entries):
     reserved = max((r["id"] for e in entries for r in e["states"][0]["rows"]), default=0)
     reserved = max([reserved, *(r["id"] for r in state["rows"])])
     for row in state["rows"]:
-        ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), action not in ("remove", "delete"), reserved)
+        update = action not in ("remove", "delete") and row["id"] not in state.get("deleted", ())
+        ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), update, reserved)
     if action == "remove":
         conn.executemany("INSERT INTO account_transfers(id,year,month,source,target,amount) "
                          "VALUES(:id,:year,:month,:source,:target,:amount)", state.get("transfers", []))
         conn.executemany("INSERT INTO reserve_checks(account_id,year,month,balance) "
                          "VALUES(:account_id,:year,:month,:balance)", state["checks"])
     moved = mid != month["id"] or any(a != b for a, b in ids.items())
-    if action in CLEAR or action == "delete":
+    if action in CLEAR or action in ("delete", "schedule"):
         copy = state["copy"]
         if moved:
             copy = moved_copy(copy, mid, ids)
         put(conn, planning.undo_key(period), copy)
     # Radutlösarna nollställer status vid ändring. Lägg tillbaka den sist.
     put(conn, f"month-status-{mid}", state["status"])
-    if action in ("remove", "delete") and moved and entries:
-        rebase(conn, entries, state, mid, ids)
+    if action in ("remove", "delete", "schedule") and moved:
+        rebase(conn, owner, entries, state, mid, ids)
 
 
 def undo(conn, period, entries):
@@ -290,6 +310,6 @@ def undo(conn, period, entries):
             elif prev != row:
                 write_row(conn, "sub_prices", prev, update=True)
     for state in entry["states"]:
-        restore(conn, state, entry["action"], entries)
+        restore(conn, state, entry["action"], entries, key(period))
     put(conn, key(period), json.dumps(entries, ensure_ascii=False) if entries else None)
     db.audit(conn, "month_undo", (period, entry["action"]))

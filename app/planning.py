@@ -46,29 +46,33 @@ def charges(conn, dst, existing, *, only_id=None, warnings=None):
                     warnings.append(f'{s["name"]} saknar pris för {date.isoformat()}. Betalningen ingår inte.')
                 continue
             periods.append((first, last))
-            rate, rid, _ = subs.rate_for(conn, p["currency"], date)
-            sek = subs.convert(p["amount"], rate)
-            note = s["note"] or ""
-            if p["currency"] != "SEK":
-                note += f" {money.fmt(p['amount'], False)} {p['currency']} × {rate / 1e6:.4f}"
-            yield dict(
-                kind=s["kind"] if s["kind"] in calc.BILL_KINDS else "card_sub",
-                label=s["name"],
-                category=s["category"] or "Abonnemang",
-                budget=sek,
-                due_date=date.isoformat(),
-                method=s["method"],
-                note=note,
-                recurring=0,
-                subscription_id=s["id"],
-                orig_amount=p["amount"],
-                orig_currency=p["currency"],
-                fx_rate_id=rid,
-                series_key=f"sub-{s['id']}",
-                rate=rate,
-                paid=0,
-                actual=None,
-            )
+            yield charge_row(conn, s, p, date)
+
+
+def charge_row(conn, s, p, date):
+    rate, rid, _ = subs.rate_for(conn, p["currency"], date)
+    sek = subs.convert(p["amount"], rate)
+    note = s["note"] or ""
+    if p["currency"] != "SEK":
+        note += f" {money.fmt(p['amount'], False)} {p['currency']} × {rate / 1e6:.4f}"
+    return dict(
+        kind=s["kind"] if s["kind"] in calc.BILL_KINDS else "card_sub",
+        label=s["name"],
+        category=s["category"] or "Abonnemang",
+        budget=sek,
+        due_date=date.isoformat(),
+        method=s["method"],
+        note=note,
+        recurring=0,
+        subscription_id=s["id"],
+        orig_amount=p["amount"],
+        orig_currency=p["currency"],
+        fx_rate_id=rid,
+        series_key=f"sub-{s['id']}",
+        rate=rate,
+        paid=0,
+        actual=None,
+    )
 
 
 def signature(row):
@@ -534,8 +538,8 @@ def year_undo_preview(conn, dst):
     return dict(year=year, months=months, revision=digest([batch, months]))
 
 
-def insert(conn, mid, record):
-    row = dict(record, month_id=mid)
+def lock_charge(conn, record):
+    row = dict(record)
     if "rate" in row:
         row["fx_rate_id"] = subs.lock_rate_used(
             conn,
@@ -544,6 +548,11 @@ def insert(conn, mid, record):
             row.pop("rate"),
             row["fx_rate_id"],
         )
+    return row
+
+
+def insert(conn, mid, record):
+    row = dict(lock_charge(conn, record), month_id=mid)
     return conn.execute(
         f"INSERT INTO items({','.join(row)}) VALUES({','.join('?' for _ in row)})",
         list(row.values()),

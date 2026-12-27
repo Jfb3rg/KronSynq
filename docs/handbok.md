@@ -49,7 +49,7 @@ Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål,
 
 **Kopiera till hela nästa år.** Öppna månaden du vill utgå från, välj **Kopiera till** och kryssa i **Hela nästa år**. Valet gäller januari till december året efter källmånaden. Redan skapade månader hoppas över, även tomma månader. Under **Välj återkommande poster** kan du kryssa ur rader som inte ska upprepas varje månad. Schemalagda abonnemang följer sina betalningsdatum. Granska beloppen och öppna en månad för att se enskilda poster. Välj sedan **Skapa** följt av antalet nya månader.
 
-Varje månad utgår från samma budget med bruttolön och levnadsbudget. Engångsposter från källan, utfall, betalmarkeringar, månadsanteckning och status följer inte med. Kontrollera lån som tar slut och vanliga räkningar som bara betalas ibland. Ändringar i abonnemangsscheman efter kopieringen uppdaterar inte sparade månadsrader. Nya månader kan påverka saldon som förs vidare. Autogiro räknas vid månadens början eller valt datum, även vid kopiering till passerade månader.
+Varje månad utgår från samma budget med bruttolön och levnadsbudget. Engångsposter från källan, utfall, betalmarkeringar, månadsanteckning och status följer inte med. Kontrollera lån som tar slut och vanliga räkningar som bara betalas ibland. Om schemat ändras efter kopieringen kan du [granska månadsraderna](#granska-månadsrader-efter-en-schemaändring) och välja vilka som ska uppdateras. Nya månader kan påverka saldon som förs vidare. Autogiro räknas vid månadens början eller valt datum, även vid kopiering till passerade månader.
 
 Välj **Ångra kopiering** i en av de nya månaderna. Som standard gäller det bara den månaden. Kryssa i **Ångra årskopieringen** för att se exakt vilka orörda månader som kan tas bort tillsammans. Ändrade månader, månader med egen status, avstämningar eller avlästa värden och månader där en senare kopiering gjorts lämnas kvar vid gemensam ångring.
 
@@ -135,7 +135,22 @@ Under **Nytt abonnemang** väljer du en månadspost eller ett betalningsschema. 
 
 **Nytt betalningsschema** är valfritt. Där kan du planera prisändringar och uppsägning eller låta ett schema styra betalningarna. En årsavgift fördelas på tolv månader i jämförelsen men debiteras bara när den förfaller. Ange sista giltighetsdag vid uppsägning. Välj **Starta igen** på det avslutade schemat och kontrollera nytt pris och datum för första debitering. En tjänst som slutar i februari och börjar igen i augusti skapar inga debiteringar under mars–juli. Befintliga månadsposter ändras aldrig automatiskt vid uppsägning.
 
-Nästa debitering och uppsägningsfrist räknas från vald månads början. Nästa uppsägningsfrist gäller den första förnyelse som fortfarande går att stoppa enligt dina uppgifter. En passerad frist för nästa debitering visas separat.
+**Nästa debitering** utgår från första dagen i den månad du valt. Ett datum som redan har passerat markeras. Om nästa debitering ligger ett annat år kan du öppna det året via länken. En uppsägningsfrist i december syns även när förnyelsen är i januari. Vid noll dagars uppsägningstid visas bara debiteringen.
+
+**Schemalagt per månad** jämför återkommande avgifter. Engångsköp och livstidslicenser har ingen löpande kostnad. Om ett pris eller en valutakurs saknas visar KronSynq hur många scheman som saknas i delsumman. En känd avgift på noll kronor räknas med.
+
+**Betalningskalender** visar schemats pris med kursen för debiteringsdagen. Om det skiljer sig från månadsposten ser du även det sparade beloppet, eventuell låst kurs och skillnaden. Exempelvis kan en ny kurs ge 120 kr i kalendern medan månaden fortfarande har 100 kr. En kursuppdatering ändrar aldrig den sparade posten.
+
+### Granska månadsrader efter en schemaändring
+
+1. Spara det nya priset, sista giltighetsdagen eller återstarten i **Abonnemang**.
+2. Välj första månaden att granska. **Granska månadsrader** visas när det finns skillnader att gå igenom. Granskningen gäller skapade månader från vald månad till december, tidigast från dagens datum. Byt år för att granska nästa år.
+3. Kontrollera vilka rader som föreslås för tillägg, ändring eller borttagning. Inget är förvalt. Markera de rader du vill ändra och tryck **Spara valda rader**.
+4. **Ångra månadsrader** återställer de valda raderna tillsammans. Du kan också ångra under **Månad** i den första berörda månaden. Själva schemat ligger kvar, så samma förslag kan visas igen. Om någon berörd månad ändrats sedan dess kan ångringen stoppas.
+
+Om du har kopierat ett abonnemang till hela året och gör uppehåll från mars till juli kan du ta bort de fem framtida debiteringarna. Vid återstart i augusti kan du välja det nya priset för augusti och framåt. Bokförda rader, rader med utfall samt klara och avstämda månader skyddas. Manuella rader utan schemakoppling skrivs aldrig över.
+
+**Aviseringar** har bara lokal förhandsvisning. Inkomster visas inte som räkningar. Ett synkat abonnemang ger ett gemensamt besked för debiteringen. En tidigare uppsägningsfrist kan ge ett eget besked. Inget skickas till Home Assistant eller Telegram.
 
 Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
 

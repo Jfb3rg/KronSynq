@@ -1116,6 +1116,7 @@ async function undoChange(d) {
   const month=periodName([d.year,d.month]);
   const password=h("input",{type:"password",autocomplete:"current-password"});
   const messages={
+    schedule:"Månadsraderna återställs för "+change.periods.map(p=>periodName(p)).join(", ")+". Betalningsschemat ligger kvar.",
     reset:"Betalmarkeringar, utfall och status återställs för "+month+".",
     remove:"Hela budgeten för "+month+" återställs, inklusive inkomster, anteckning, status och eventuella kontoavstämningar och interna överföringar.",
     forward:change.periods.length?"Budgetbeloppet återställs i "+change.periods.map(p=>periodName(p)).join(", ")+".":"Månadsraderna behålls.",

@@ -632,6 +632,26 @@ const CYCLE = { month: "Månad", quarter: "Kvartal", halfyear: "Halvår", year: 
 const CUR = ["SEK", "EUR", "USD", "GBP"];
 const fmtCur = (minor, cur) => cur === "SEK" ? fmt(minor) : `${fmt(minor, { unit: false })} ${cur}`;
 
+const singleCharge = x => x.cycle === "once" || x.cycle === "lifetime";
+
+// Kursen bakom ett belopp i utländsk valuta. Utan datum är det den manuella reservkursen.
+function rateText(x) {
+  if (!x || !x.rate_micro) return null;
+  const rate = (x.rate_micro/1e6).toLocaleString("sv-SE", {minimumFractionDigits:4, maximumFractionDigits:6});
+  // Hårda mellanslag håller ihop belopp respektive kurs när raden bryts på mobil.
+  return [fmtCur(x.amount, x.currency).replace(" ", NBSP)+" · "+(x.rate_source==="reserv" || !x.rate_date ? "reservkurs" : "kurs")+NBSP+rate,
+    x.rate_date ? [" ", h("span", {class:"num"}, "("+x.rate_date+")")] : null];
+}
+
+// Visas bara när månadens sparade belopp skiljer sig från schemats. Raden ändras aldrig härifrån.
+function registeredNote(reg, currency) {
+  if (!reg || !reg.differs) return null;
+  return h("div", {class:"small registered"},
+    h("span", {class:"badge"}, "avviker"), " ", (reg.booked ? "Bokfört " : "I budgeten ")+fmt(reg.sek),
+    reg.difference == null ? null : h("div", {class:"muted"}, "Skillnad "+fmt(reg.difference,{plus:true})),
+    currency && currency !== "SEK" ? h("div", {class:"muted"}, rateText(reg.fx) || "Eget belopp utan kurs") : null);
+}
+
 function restartMonthly(month,entry) {
   const price=amountInput(entry.previous);
   const info=currencyInput(price);
@@ -745,27 +765,31 @@ function subscriptionHistory(year, rows, schedules) {
 
 VIEWS.abonnemang = async (args, tok) => {
   selectPeriod(args);
-  const [month, d, cal, fx] = await Promise.all([api("GET", `/api/month/${ST.year}/${ST.month}`),
-    api("GET", "/api/subscriptions?year="+ST.year+"&month="+ST.month), api("GET", "/api/subscriptions/calendar?months=12&from="+ST.year+"-01-01"), api("GET", "/api/fx")]);
+  const [month, d, cal, fx, reviewControls] = await Promise.all([api("GET", `/api/month/${ST.year}/${ST.month}`),
+    api("GET", "/api/subscriptions?year="+ST.year+"&month="+ST.month), api("GET", "/api/subscriptions/calendar?months=12&from="+ST.year+"-01-01"), api("GET", "/api/fx"), scheduleReviewControls(ST)]);
   if (stale(tok)) return;
   ST.data = month;
-  const active = d.subscriptions.filter((x) => x.active);
   const byMonth = {};
   for (const e of cal.events) (byMonth[e.date.slice(0, 7)] ||= []).push(e);
   const charges = cal.events.filter((e) => e.type === "charge");
   const yearCharges = charges.reduce((a, e) => a + (e.sek || 0), 0);
   const unknown = charges.filter((e) => e.sek === null).length;
+  const differing = charges.filter((e) => e.registered && e.registered.differs).length;
+  const running = d.monthly_comparable_count, missing = d.monthly_comparable_missing;
   $("#main").replaceChildren(...[
     calendarBar(month),
     h("h1", null, "Abonnemang och prenumerationer"),
     monthlySubscriptions(month, d.subscriptions.length, month.restart),
+    ...reviewControls,
     d.subscriptions.length ? [
     h("div", { class: "hero" },
-      tile("Schemalagt per månad", d.monthly_comparable_total, `${active.length} aktiva scheman · jämförelse`, null),
-      tile("Schemalagda betalningar "+month.year, yearCharges, `${cal.from} – ${cal.to}` + (unknown ? ` · ${unknown} utan känt belopp ingår inte` : ""), null),
-      tile("Nästa debitering", 0, "", null)),
+      tile(missing ? "Schemalagt per månad · Delsumma" : "Schemalagt per månad", missing && missing === running ? null : d.monthly_comparable_total,
+        (running === 1 ? "1 aktivt schema" : running + " aktiva scheman") + " · jämförelse" + (missing ? ` · ${missing} utan känt belopp ingår inte` : ""), null),
+      tile("Schemalagda betalningar "+month.year, unknown && unknown === charges.length ? null : yearCharges, `${cal.from} – ${cal.to}` + (unknown ? ` · ${unknown} utan känt belopp ingår inte` : "") +
+        (differing ? ` · ${differing} avviker från månadens belopp` : ""), null),
+      nextTile(d, month.year)),
     h("section", { class: "card sub-schedules" }, h("h2", null, "Betalningsschema · "+period([month.year,month.month])),
-      h("p", {class:"muted small"}, "Pris och intervall för vald månad. Betalningen bockas av i Månad."),
+      h("p", {class:"muted small"}, "Pris och intervall för vald månad. Nästa betalning räknas från "+d.today+". Betalningen bockas av i Månad."),
       h("div", { class: "tablewrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Namn"), h("th", null, "Nästa betalning"), h("th", { class: "r" }, "Pris"), h("th", null, "Intervall"), h("th", { class: "r" }, "Jämförbar/mån"), h("th", null, "Status"),
         h("th", { "aria-label": "Åtgärder" }))),
@@ -773,35 +797,53 @@ VIEWS.abonnemang = async (args, tok) => {
     subscriptionHistory(month.year,d.history,d.subscriptions),
     d.subscriptions.length ? [
     h("details", { class: "card sub-calendar" }, h("summary", null, h("h2", null, "Betalningskalender "+month.year)),
-      h("p", { class: "muted small" }, "Planerade debiteringar enligt betalningsschemat. Kalendern visar även uppsägningsfrister."),
+      h("p", { class: "muted small" }, "Planerade debiteringar enligt schemats pris och kurs. Avviker månadens sparade belopp visas båda. Sparade belopp ändras inte. Kalendern visar även uppsägningsfrister."),
       Object.keys(byMonth).length ? Object.entries(byMonth).map(([ym, evs]) => h("div", { class: "cal-month" },
         h("h3", null, `${monthName(Number(ym.slice(5)))} ${ym.slice(0, 4)}`),
-        h("table", null, h("tbody", null, evs.map((e) => h("tr", null, h("td", { style: null }, e.date), h("td", null, e.name),
+        h("table", null, h("tbody", null, evs.map((e) => h("tr", null, h("td", null, h("span", { class: "num" }, e.date)), h("td", null, e.name),
           h("td", null, e.type === "charge" ? CYCLE[e.cycle] : e.type === "cancel_deadline" ? h("span", { class: "badge warn" }, "sista uppsägningsdag") : h("span", { class: "badge" }, "upphör")),
-          h("td", { class: "r" }, e.type === "charge" ? e.price_missing ? "pris saknas" : [e.currency !== "SEK" ? h("span", { class: "muted small" }, fmtCur(e.amount, e.currency) + " · ") : null, e.sek === null ? "kurs saknas" : amtSpan(e.sek)] : "")))))))
+          h("td", { class: "r" }, e.type === "charge" ? [e.price_missing ? "pris saknas" : e.sek === null ? [h("span", { class: "muted small" }, fmtCur(e.amount, e.currency) + " · "), "kurs saknas"] : amtSpan(e.sek),
+            rateText(e) ? h("div", { class: "muted small" }, rateText(e)) : null, registeredNote(e.registered, e.currency)] : "")))))))
         : h("p", { class: "muted" }, "Inga händelser."))] : null,
     fxCard(fx)].flat(Infinity).filter(Boolean));
   paintCalendar(month);
-  const nxt = d.subscriptions.filter((x) => x.next_charge && x.next_charge<=cal.to).sort((a, b) => a.next_charge.localeCompare(b.next_charge))[0];
-  const t3 = $$(".hero .tile")[2];
-  if (t3) t3.replaceChildren(h("div", { class: "t-label" }, "Nästa debitering"), h("div", { class: "t-value" }, nxt ? nxt.next_charge : "—"), h("div", { class: "t-sub" }, nxt ? `${nxt.name} · ${nxt.next_price_missing ? "pris saknas" : nxt.next_sek !== null ? fmt(nxt.next_sek) : "kurs saknas"}` : "Inga kommande"));
 };
+
+const yearLink = year => h("a", {href:"#/abonnemang/"+year+"/1"}, "Visa "+year);
+
+// Räknas från den valda månadens första dag. Belopp från nästa år visas först när det året är valt.
+function nextTile(d, year) {
+  const next = d.subscriptions.filter(x => x.next_charge).sort((a, b) => a.next_charge.localeCompare(b.next_charge))[0];
+  const later = d.subscriptions.map(x => x.next_year).filter(Boolean).sort()[0];
+  const reg = next && next.next_registered;
+  return h("div", {class:"tile"}, h("div", {class:"t-label"}, "Nästa debitering från "+d.today),
+    h("div", {class:"t-value"}, next ? next.next_charge : "—"),
+    h("div", {class:"t-sub"}, next ? [next.name+" · "+(next.next_price_missing ? "pris saknas" : next.next_sek === null ? "kurs saknas" : fmt(next.next_sek)),
+      reg && reg.differs ? " · "+(reg.booked ? "bokfört " : "i budgeten ")+fmt(reg.sek) : null,
+      next.next_charge < todayISO() ? " · datumet har passerat" : null]
+      : later ? ["Inga fler "+year+" · ", yearLink(later)] : "Inga kommande"));
+}
 
 function scheduleRow(x, all, month) {
   const foreign = x.current && x.current.currency !== "SEK";
-  const single = ["once", "lifetime"].includes(x.cycle);
+  const single = singleCharge(x), priced = !["future","ended"].includes(x.state);
   const restartable = x.end_date && !single && !all.some(a=>a.name===x.name && a.start_date>x.end_date);
-  const status = x.future ? ["", "kommande"] : !x.active ? ["", "avslutad"]
-    : x.cancelled_on ? [" warn", `uppsagd, gäller t.o.m. ${x.end_date || "?"}`] : [" good", "aktiv"];
-  return h("tr", { class: x.active ? null : "paid" },
-    h("td", null, x.name, h("div",{class:"muted small"},x.start_date+" – "+(x.end_date||"tills vidare")), x.category ? h("div", { class: "muted small" }, x.category) : null),
-    h("td", null, x.next_charge || h("span", { class: "muted" }, x.cycle === "lifetime" ? "förnyas aldrig" : "—"),
+  const status = { future:["", "kommande"], ended:["", "avslutad"], active:[" good", "aktiv"], completed:["", "slutförd"],
+    cancelled:[" warn", `uppsagd, gäller t.o.m. ${x.end_date || "?"}`], license:[" good", "livstidslicens"],
+    unpaid:[" warn", "väntar på betalning"], due:["", "betalas "+x.start_date] }[x.state];
+  const span = x.cycle === "once" ? "Engångsbetalning "+x.start_date
+    : x.cycle === "lifetime" ? "Livstidslicens från "+x.start_date+(x.end_date?" till "+x.end_date:"") : x.start_date+" – "+(x.end_date||"tills vidare");
+  return h("tr", { class: x.active || x.state === "license" ? null : "paid" },
+    h("td", null, x.name, h("div",{class:"muted small"},span), x.category ? h("div", { class: "muted small" }, x.category) : null),
+    h("td", null, x.next_charge || (x.next_year ? yearLink(x.next_year) : h("span", { class: "muted" }, single && !x.future ? "förnyas aldrig" : "—")),
+      x.next_charge && x.next_charge < todayISO() ? h("div", { class: "muted small" }, "datumet har passerat") : null,
       x.cancel_deadline ? h("div", { class: "muted small" }, "Säg upp senast " + x.cancel_deadline) : null,
       x.missed_deadline ? h("div", {class:"muted small"}, "Fristen för förnyelsen " + x.missed_renewal + " gick ut " + x.missed_deadline) : null),
-    h("td", { class: "r" }, !x.active ? "—" : !x.current ? "pris saknas" : x.current_sek == null ? "kurs saknas" : amtSpan(x.current_sek),
-      x.active && foreign ? h("div", { class: "muted small" }, fmtCur(x.current.amount, x.current.currency) + (x.rate_source ? " · " + (x.rate_source === "reserv" ? "reservkurs" : "kurs " + x.rate_source) : "")) : null),
+    h("td", { class: "r" }, !priced ? "—" : !x.current ? "pris saknas" : x.current_sek == null ? "kurs saknas" : amtSpan(x.current_sek),
+      priced && foreign ? h("div", { class: "muted small" }, rateText({...x.current, rate_micro:x.rate_micro, rate_date:x.rate_date, rate_source:x.rate_source}) || fmtCur(x.current.amount, x.current.currency)) : null,
+      priced ? registeredNote(x.registered, x.current && x.current.currency) : null),
     h("td", null, CYCLE[x.cycle]),
-    h("td", { class: "r muted" }, !x.active || x.monthly_comparable == null ? "—" : single ? "ingen löpande" : fmt(x.monthly_comparable)),
+    h("td", { class: "r muted" }, !priced ? "—" : single ? "ingen löpande" : fmt(x.monthly_comparable)),
     h("td", null, h("span", { class: "badge" + status[0] }, status[1])),
     h("td", { class: "r" }, h("button", { class: "btn ghost", onclick: () => subDialog(x) }, "Ändra"),
       restartable ? h("button",{class:"btn",onclick:()=>subDialog(null,x,month)},"Starta igen"):null));
@@ -906,7 +948,7 @@ function fxCard(fx) {
   const parseRate = (t) => { const v = Number(String(t).replace(/\s/g, "").replace(",", ".")); if (!(v > 0)) throw new Error("Ogiltig kurs"); return Math.round(v * 1e6); };
   const originalRates = Object.fromEntries(Object.entries(fx.fallback).map(([k,v])=>["fx_fallback_"+k, String(v)]));
   const fbInputs = ["EUR", "USD", "GBP"].map((c) => [c, h("input", { inputmode: "decimal", value: String(fx.fallback[c] / 1e6).replace(".", ",") })]);
-  return h("section", { class: "card" }, h("h2", null, "Valutakurser"),
+  return h("section", { class: "card sub-rates" }, h("h2", null, "Valutakurser"),
     h("p", { class: "muted small" }, "Daterade kurser används för debiteringar från och med datumet. Saknas kurs används reservkursen. Kurser som använts i historiska poster låses och kan inte ändras."),
     h("div", { class: "row" }, field("Valuta", cur), field("Datum", date), field("Kurs", rate),
       h("button", { class: "btn", onclick: async () => { await api("POST", "/api/fx", { currency: cur.value, date: date.value, rate_micro: parseRate(rate.value) }); toast("Kurs sparad"); route(); } }, "Spara kurs"),

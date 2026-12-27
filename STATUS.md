@@ -1,4 +1,16 @@
-# KronSynq · 1.0.4 publicerad på main och latest
+# KronSynq · 1.0.5 förberedd lokalt
+
+## Abonnemang, valuta och aviseringar 2026-12-27
+
+Punkt 24–29 är genomförda i arbetskopian. Sju av 42 punkter återstår i arbetslistan, nummer 30–35 och 42. Nästa område är månad, år, Excel och kalkyler. Publicering väntar på ägarens godkännande. `latest` är fortfarande 1.0.4. Unraid, dev och tidigare utgåvor är orörda.
+
+- [Granska månadsrader](docs/handbok.md#granska-månadsrader-efter-en-schemaändring) visar möjliga ändringar i redan skapade månader från vald månad, tidigast i dag, till december. Användaren väljer själv varje ändring. Ångra återställer de valda raderna tillsammans och lämnar schemat kvar.
+- Engångsköp och livstidslicenser har egna statusar. Okända priser och kurser markeras i jämförelsen. Nästa debitering visar referensdagen. Kalendern skiljer sparat belopp från aktuell beräkning. Aviseringar är enbart lokala.
+- Claude genomförde punkt 24–27 och 29 och granskade även den samlade lösningen. Regressionstester täcker flytt av startdatum till nästa år, återanvända radnummer i senare månader, egna kategorier och förslag utan synliga skillnader. Även vid återstart till samma utländska pris behålls den låsta kursen.
+- Alla 814 tester godkändes på Debian med enbart fiktiva uppgifter i tre grupper med 272, 271 och 271 tester utan överhopp. Chromium provades i ljust och mörkt läge vid 320, 390, 768 och 1 440 pixlar. Bildrapporten med 24 vyer ligger utanför Git. Ett separat mobilprov sparade ett nytt pris, uppdaterade endast en vald månad och ångrade efter omladdning.
+- Isolerade Docker-prov från 1.0.4 till 1.0.5 med standardmapp och separat kopiemapp godkändes. Databasschema 4 är oförändrat. Proven omfattade hälsa, granskning av tidigare säkerhetskopia, låst valutakurs, förhandsvisning av avisering, prisändring, omstart och ångring. Alla 40 filer i avbildens `/app` stämde med källkoden.
+
+## 1.0.4 publicerad på main och latest
 
 ## Konton, sparande och lån 2026-12-27
 

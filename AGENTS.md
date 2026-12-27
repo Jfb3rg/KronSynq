@@ -132,3 +132,9 @@ Levnadsbudgeten är planerad. Följ upp vardagsutgifter enbart genom månadens s
 Registrera interna flyttar en gång i account_transfers. Prova båda saldona, lönekontots kassaflöde, oförändrad budget och förbrukning, återställning, kopiering, båda rensningsvalen och ångra. Verifiera skyddskopia före övergång från schema 3 till 4 i isolerad miljö. Uppgradering får aldrig starta skrivning av nytt schema om kopieringen misslyckas.
 
 Kontrollera arkivering av extrakonto både före och efter lönekontot. Återaktivering får inte flytta historiska löner eller välja ett extrakonto som lönekonto. Prova även ett äldre arkiv utan årtal med och utan ersättare. En senare arkivering ska lämna tidigare års C22 och C23 i Excel-exporten oförändrade. Skydda även kopplingar vid Excel-import, snabbfält, kopiering och ändring framåt. Prova sparmål med okänt saldo, tom månad och nollställd sparplan samt slutbetalning med flera amorteringar och avläst saldo.
+
+## Kontroller från 1.0.5
+
+Prova Abonnemang med engångsköp, livstidslicens, saknat pris, äkta nollpris och nästa debitering över årsskiftet. Kontrollera att en ändrad kurs visas separat från det låsta kronbeloppet, även vid återstart till samma utländska pris. Aviseringar är enbart lokala. Samma debitering ska ge högst ett betalningsbesked.
+
+Granskningen av månadsrader ska läsa utan att skriva och pröva urval och underlag igen i samma transaktion som sparandet. Kontrollera uppehåll, återstart, flytt till nästa år, kreditköp, samtidiga ändringar och ångring över flera månader med återanvända radnummer. Kontrollera att varken historik, betalda rader, utfall, avstämningar eller klara månader skrivs över. Prova pris, kurs, sparat belopp och kalender på smal mobil.

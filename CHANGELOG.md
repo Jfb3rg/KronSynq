@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 1.0.5 · Förberedd 2026-12-27
+
+- Under Abonnemang kan du granska och välja ändringar i redan skapade månader efter prisbyte, uppsägning eller återstart. Du kan ångra de valda ändringarna tillsammans.
+- Kalendern visar när schemats omräknade pris skiljer sig från sparat belopp. Låsta belopp ligger kvar. Engångsköp och livstidslicenser räknas inte som löpande kostnader.
+- Jämförbar månadskostnad märks som delsumma vid saknade priser eller kurser. Nästa debitering visar referensdatum och en länk vid årsskifte.
+- Den lokala förhandsvisningen av aviseringar utelämnar inkomster och undviker dubbla besked om synkade abonnemang.
+- På små skärmar får betalningsscheman, kalender och valutakurser mer plats.
+
 ## 1.0.4 · Publicerad på main och latest 2026-12-27
 
 - Stäm av månadens slutsaldo på bankkonton, sparkonton och barnsparande. Se differensen och ångra vid behov. Levnadsbudgeten ligger kvar i planen.

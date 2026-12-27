@@ -17,11 +17,12 @@ import urllib.parse
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import schedule_review
 from . import reserves, fx_quote, planning, forward, history, backup, backup_schedule, calc, db, notify, security, subs, xlsx_export, xlsx_import
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -1598,11 +1599,13 @@ def restart_monthly_subscription(req, y, m):
 
 @route("GET", "/api/subscriptions")
 def list_subs(req):
+    from . import sub_status
     today = query_date(req, "today", dt.date.today())
     first = last = today
     if "month" in req.query:
         first, last = subs.month_bounds(*v_ym(req.query.get("year"), req.query["month"]))
         today = first
+    booked = sub_status.rows_by_charge(req.conn)
     out = []
     for s in req.conn.execute("SELECT * FROM subscriptions ORDER BY name, start_date, id"):
         s = dict(s)
@@ -1611,42 +1614,42 @@ def list_subs(req):
         prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (s["id"],))]
         s["revision"] = planning.digest((s, prices))
         s["future"] = s["start_date"] > last.isoformat()
-        s["active"] = not s["future"] and (not s["end_date"] or s["end_date"] >= first.isoformat())
         charges = subs.charge_dates(s, first, last)
-        ref = charges[0] if charges else max(first, subs.parse_date(s["start_date"]))
-        p = subs.price_at(prices, ref) if prices else None
+        single = s["cycle"] in sub_status.SINGLE
+        # Ett engångsköp behåller priset från köpet även i senare månader.
+        ref = charges[0] if charges else subs.parse_date(s["start_date"]) if single else max(first, subs.parse_date(s["start_date"]))
+        matched = sub_status.rows_for(booked, s, ref) if charges or single else []
+        s["state"] = sub_status.state(s, first, last, matched)
+        s["active"] = s["state"] in ("active", "cancelled", "unpaid", "due")
         s["prices"] = prices
-        s["current"] = p
-        if p:
-            try:
-                rate, _rid, src = subs.rate_for(req.conn, p["currency"], ref)
-                s["current_sek"] = subs.convert(p["amount"], rate)
-                s["rate_source"] = src
-            except ValueError:
-                s["current_sek"] = None
-            s["monthly_comparable"] = subs.comparable_monthly(s["cycle"], s["current_sek"] or 0) if s["current_sek"] is not None else None
+        s["current"] = subs.price_at(prices, ref)
+        now = sub_status.quote(req.conn, prices, ref)
+        s.update(current_sek=now["sek"], rate_source=now["rate_source"], rate_micro=now["rate_micro"], rate_date=now["rate_date"],
+                 registered=sub_status.registered(req.conn, matched, now["sek"]))
+        s["monthly_comparable"] = None if now["sek"] is None else subs.comparable_monthly(s["cycle"], now["sek"])
         nxt = subs.next_charge(s, today)
+        s["next_year"] = None
         if "month" in req.query and nxt and nxt.year > first.year:
+            # Inga belopp från nästa år. Året räcker för en länk dit.
+            s["next_year"] = nxt.year if nxt.year <= 2200 else None
             nxt = None
         s["next_charge"] = nxt.isoformat() if nxt else None
-        s["next_sek"] = None
-        price = subs.price_at(prices, nxt) if nxt else None
-        s["next_price_missing"] = bool(nxt and not price)
-        if price:
-            try:
-                rate, _, _ = subs.rate_for(req.conn, price["currency"], nxt)
-                s["next_sek"] = subs.convert(price["amount"], rate)
-            except ValueError:
-                pass  # Samma hantering som i kalendern vid saknad kurs.
-        dl = subs.cancel_deadline(s, today)
+        coming = sub_status.quote(req.conn, prices, nxt) if nxt else None
+        s["next_sek"] = coming and coming["sek"]
+        s["next_price_missing"] = bool(coming and coming["price_missing"])
+        s["next_registered"] = sub_status.registered(req.conn, sub_status.rows_for(booked, s, nxt), s["next_sek"]) if nxt else None
+        # Utan uppsägningstid finns ingen egen frist, precis som i kalendern.
+        dl = subs.cancel_deadline(s, today) if s["notice_days"] else None
         s["cancel_deadline"] = dl.isoformat() if dl and ("month" not in req.query or dl.year <= first.year) else None
         # Förnyelsen kan ligga nästa år. Den visas som besked men räknas inte som årets betalning.
         missed = subs.missed_deadline(s, today)
         if missed:
             s["missed_deadline"], s["missed_renewal"] = (d.isoformat() for d in missed)
         out.append(s)
-    total_monthly = sum(s.get("monthly_comparable") or 0 for s in out if s["active"])
-    result = {"subscriptions": out, "monthly_comparable_total": total_monthly, "today": today.isoformat()}
+    running = [s for s in out if s["state"] in ("active", "cancelled")]
+    known = [s["monthly_comparable"] for s in running if s["monthly_comparable"] is not None]
+    result = {"subscriptions": out, "monthly_comparable_total": sum(known), "monthly_comparable_count": len(running),
+              "monthly_comparable_missing": len(running) - len(known), "today": today.isoformat()}
     if "month" in req.query:
         result["history"] = subscription_history(req.conn, first.year)
     return result
@@ -1712,6 +1715,21 @@ def move_start_price(conn, sid, old_start, new_start):
         conn.execute("UPDATE sub_prices SET valid_from=? WHERE id=?", (new_start, first["id"]))
     elif new_start < old_start:
         raise ApiError(400, f"Pris saknas från {new_start}. Lägg först till ett pris som gäller från det datumet.")
+
+
+@route("GET", r"/api/subscriptions/review/(\d{4})/(\d{1,2})")
+def review_schedule(req, y, m):
+    return schedule_review.preview(req.conn, *v_ym(y, m))[0]
+
+
+@route("POST", r"/api/subscriptions/review/(\d{4})/(\d{1,2})")
+def apply_schedule(req, y, m):
+    data = req.json()
+    with request_tx(req):
+        try:
+            return schedule_review.apply(req.conn, *v_ym(y, m), data.get("revision"), data.get("selected"))
+        except ValueError as exc:
+            raise ApiError(409, str(exc)) from exc
 
 
 @route("POST", "/api/subscriptions")
@@ -1827,28 +1845,22 @@ def delete_price(req, pid):
 
 @route("GET", "/api/subscriptions/calendar")
 def sub_calendar(req):
+    from . import sub_status
     start = query_date(req, "from", dt.date.today().replace(day=1))
     value = req.query.get("months", "12")
     if not re.fullmatch(r"[0-9]{1,2}", value) or not 1 <= int(value) <= 24:
         raise ApiError(400, "Välj mellan 1 och 24 månader.")
     n = int(value)
     end = subs.add_months(start, n) - dt.timedelta(days=1)
+    booked = sub_status.rows_by_charge(req.conn)
     events = []
     for s in req.conn.execute("SELECT * FROM subscriptions"):
         s = dict(s)
         prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=?", (s["id"],))]
         for d in subs.charge_dates(s, start, end):
-            p = subs.price_at(prices, d)
-            sek, src = None, "saknas"
-            if p:
-                try:
-                    rate, _r, src = subs.rate_for(req.conn, p["currency"], d)
-                    sek = subs.convert(p["amount"], rate)
-                except ValueError:
-                    pass
-            events.append({"date": d.isoformat(), "type": "charge", "sub_id": s["id"], "name": s["name"],
-                           "amount": p and p["amount"], "currency": p and p["currency"], "sek": sek,
-                           "rate_source": src, "price_missing": not p, "cycle": s["cycle"]})
+            now = sub_status.quote(req.conn, prices, d)
+            events.append({"date": d.isoformat(), "type": "charge", "sub_id": s["id"], "name": s["name"], "cycle": s["cycle"], **now,
+                           "registered": sub_status.registered(req.conn, sub_status.rows_for(booked, s, d), now["sek"])})
         if s["notice_days"]:
             for dl in subs.cancel_deadlines(s, start, end):
                 events.append({"date": dl.isoformat(), "type": "cancel_deadline", "sub_id": s["id"],
