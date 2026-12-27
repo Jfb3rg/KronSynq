@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.3 · Förberedd 2026-12-27
+## 1.0.3 · Publicerad på main och latest 2026-12-27
 
 - Jämför innehållet i en serverkopia eller uppladdad fil med din nuvarande ekonomi innan du bekräftar. En ändrad kopia kräver ny granskning.
 - KronSynq varnar vid motstridiga ändringar av konton, lån, avlästa saldon, abonnemang, priser, kalkyler och inställningar i flera flikar.
