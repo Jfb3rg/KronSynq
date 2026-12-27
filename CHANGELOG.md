@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.4 · Förberedd 2026-12-27
+## 1.0.4 · Publicerad på main och latest 2026-12-27
 
 - Stäm av månadens slutsaldo på bankkonton, sparkonton och barnsparande. Se differensen och ångra vid behov. Levnadsbudgeten ligger kvar i planen.
 - Registrera och ångra interna överföringar mellan egna konton. Budget, inkomster och förbrukning är oförändrade.

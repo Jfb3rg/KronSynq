@@ -1,8 +1,10 @@
-# KronSynq · 1.0.4 förberedd lokalt
+# KronSynq · 1.0.4 publicerad på main och latest
 
 ## Konton, sparande och lån 2026-12-27
 
-Punkt 17–23 är genomförda i arbetskopian. 13 av 42 punkter återstår i arbetslistan, nummer 24–35 och 42. Nästa område är abonnemang, valuta och aviseringar. Publicering väntar på ägarens godkännande. `latest` är fortfarande 1.0.3. Unraid, dev och tidigare utgåvor är orörda.
+Punkt 17–23 är genomförda. 13 av 42 punkter återstår i arbetslistan, nummer 24–35 och 42. Nästa område är abonnemang, valuta och aviseringar. Efter ägarens godkännande publicerades [ff6b82b](https://github.com/Jfb3rg/KronSynq/commit/ff6b82b135aba44f12252b0a7e4701074c3557e8) på main. Alla 780 tester, bygget och provet med tom datamapp godkändes i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52041213385). Även [installationsprovet](https://github.com/Jfb3rg/KronSynq/actions/runs/52041213340) godkändes.
+
+Docker-taggarna `v1.0.4` och `latest` verifierades anonymt i GHCR. Båda pekade på `sha256:50ea90616bf5c060ed027319bc4048fa3d2059a5420e29034dad06362f1d3448`. Alla 37 filer i `/app` stämde med den publicerade koden. Ingen Git-tagg eller GitHub-utgåva skapades. Unraid och dev är orörda. Ägaren uppdaterar själv i Unraid.
 
 - Ägaren valde månadsvis saldoavstämning för vardagsutgifter och oförändrad beräkning av känt sparande minus skulder. Underlaget visar vilka konton som ingår och vilka saldon som är okända. [Handboken](docs/handbok.md#stäm-av-kontot-vid-månadens-slut) visar hur man stämmer av, ångrar och registrerar en intern överföring.
 - Arkiverade konton och reserver kan återaktiveras. Vid granskningen hittade Claude två fall där återaktivering kunde ändra lönekontots roll och ett fall där en senare arkivering flyttade skatteavsättningen i en äldre Excel-export. Alla tre har rättats och täcks av regressionstester. Sparmål utgår från den senaste återkommande insättningen i årets plan utan antagen avkastning. Slutbetalning av lån visar amortering och ränta var för sig.
