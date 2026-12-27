@@ -37,12 +37,15 @@ function reviewSchedule(path, plan) {
   function line(title, row) {
     if (!row) return null;
     const foreign = row.orig_currency && row.orig_currency !== "SEK";
+    const source = {reserv:"Reservkurs", manual:"Manuell kurs", auto:"Hämtad kurs"}[row.rate_source] || "Kurs";
+    const rate = row.rate_micro ? source + " " + (row.rate_micro / 1e6).toLocaleString("sv-SE", {maximumFractionDigits:6})
+      + (row.rate_date ? " från " + row.rate_date : " från inställningarna") : "";
     return h("span", {class:"review-value"}, title + " ", h("strong", null, fmt(row.budget)),
       foreign ? " (" + fmtCur(row.orig_amount, row.orig_currency) + ")" : "",
-      h("span",{class:"muted small"}, [row.due_date, KINDS[row.kind], METHOD_LABEL[row.method]].filter(Boolean).join(" · ")));
+      h("span",{class:"muted small"}, [row.due_date, KINDS[row.kind], METHOD_LABEL[row.method], rate].filter(Boolean).join(" · ")));
   }
   const rows = plan.changes.map(c=>{
-    const action = !c.before ? "Lägg till" : !c.after ? "Ta bort" : c.restart ? "Byt till återstartat schema" : "Ändra";
+    const action = c.inactive ? "Ersätt inaktiv nollrad med schemats belopp" : !c.before ? "Lägg till" : !c.after ? "Ta bort" : c.restart ? "Byt till återstartat schema" : "Ändra";
     const name = (c.after || c.before).label;
     const old = c.before && c.before.label !== name ? " (" + c.before.label + ")" : "";
     const box = h("input", {type:"checkbox", value:String(c.key), onchange:refresh});

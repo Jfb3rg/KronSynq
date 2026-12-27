@@ -318,7 +318,7 @@ VIEWS.import = async (args, tok) => {
             undoReport(b) ? h("button", { class: "btn ghost small", onclick: () => undoDialog(b) }, "Visa vad som behölls") : null),
           h("td", null, b.sheets.map((sn) => h("button", { class: "btn ghost small", onclick: () => sheetDialog(b.id, sn, b.year) }, sn))),
           h("td", { class: "r" }, b.undone ? null : h("button", { class: "btn", onclick: async () => {
-            if (!(await confirmDialog("Ångra import", "Importerade poster som du inte har ändrat tas bort. Ändrade och egna poster behålls och visas efteråt. Bruttolön och levnadsbudget från filen tas bort. Om något inte går att återställa säkert avbryts ångringen.", "Ångra import", true))) return;
+            if (!(await confirmDialog("Ångra import", "Importerade poster som du inte har ändrat tas bort. Ändrade lån och egna poster behålls och visas efteråt. Bruttolön och levnadsbudget från filen tas bort. Om något inte går att återställa säkert avbryts ångringen.", "Ångra import", true))) return;
             const after = await api("POST", `/api/imports/${b.id}/undo`, {});
             toast("Importen ångrades"); await route();
             const done = after.imports.find((x) => x.id === b.id);
@@ -619,12 +619,14 @@ function skippedDialog(summary) {
 /* Vad en ångrad import lämnade kvar och återställde. Äldre ångringar saknar uppgiften. */
 function undoReport(b) {
   const u = b.undone && b.summary.undo;
-  return u && (u.kept.length || u.cleared.length || u.status.length) ? u : null;
+  return u && (u.kept.length || u.cleared.length || u.status.length || u.debts?.length) ? u : null;
 }
 
 function undoDialog(b) {
   const u = undoReport(b), labels = { new: "Ej påbörjad", started: "Påbörjad", done: "Klar" };
   dialog("Efter ångrad import", h("div", null,
+    u.debts?.length ? [h("h3", null, "Lån som behölls"),
+      u.debts.map(d=>h("p", null, h("strong", null, d.name), " · ", d.reason))] : null,
     u.kept.length ? [h("p", null, "Dessa poster finns kvar:"), h("div", { class: "tablewrap" }, h("table", { class: "small" }, h("tbody", null, u.kept.map((x) => h("tr", null,
       h("td", null, cap(monthName(x.month))), h("td", null, x.label), h("td", { class: "r" }, amtSpan(x.amount)), h("td", null, x.own ? "Egen post" : "Ändrad efter importen"))))))] : null,
     u.cleared.map((x) => h("p", null, `${cap(monthName(x.month))}: bruttolön ${fmt(x.gross)} och levnadsbudget ${fmt(x.living)} kom från filen och togs bort.`)),

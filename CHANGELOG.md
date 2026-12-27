@@ -1,5 +1,15 @@
 # Ändringslogg
 
+## 1.0.7 · Lokalt testunderlag 2026-12-27
+
+- **Ångra import** behåller lån som du ändrat och visar orsaken. Konton från äldre importer behålls om ursprungsuppgifter saknas. Ett nytt konto ärver inte ett borttaget kontos roll.
+- **Kopiera** och **Komplettera** skyddar klara och avstämda månader, låneavläsningar, fondvärden och interna överföringar. Ändringar framåt tar samma hänsyn till status och avläsningar. Underlaget kontrolleras på nytt när du sparar.
+- **Sparande** varnar för äldre rader som går tillbaka till lönekontot. Nya sådana kopplingar stoppas. Vid Excel-import väljer du själv hur sparandet ska hanteras.
+- **Abonnemang** kan ta med två skilda betalningsperioder under en månad. Nya scheman får egna nummer. Du väljer själv om en inaktiv nollrad ska ersättas med schemats belopp.
+- För nya priser har ordinarie valutakurser företräde framför en gammal reservkurs. **Granska månadsrader** visar kursens källa och datum när de finns. Redan sparade betalningar behåller sitt belopp.
+- **Årsprognos** behåller återkommande inkomster och utgifter när en delvis ifylld månad har fristående engångsposter.
+- **Månad** uppdaterar autogiro, filter och summor vid dygnsskifte. En intern överföring ligger kvar när du ångrar vanliga radändringar. Formelknapparna har fått större tryckyta på mobil.
+
 ## 1.0.6 · Publicerad på main och latest 2026-12-27
 
 - **Månad** visar förfallna manuella utgifter, kommande autogiron, kreditköp och interna avsättningar tydligare. Betalningsfiltren visar summan för urvalet. Öppna en grupp för att lägga till en post där.

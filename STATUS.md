@@ -1,4 +1,34 @@
-# KronSynq · 1.0.6 publicerad på main och latest
+# KronSynq · 1.0.7 provad lokalt
+
+## Uppföljning av granskningen 2026-12-27
+
+Alla tio fel och tre observationer i granskningen av 1.0.6 har fått åtgärder. Claude Code arbetade med Excel-importen och ångringen av lån och konton. Utvecklingen sker på main. Den publicerade versionen är fortfarande 1.0.6. Ingen publicering eller installation ingår i provningen. Unraid Apps ligger på vänt.
+
+1. Ångrad import jämför nya lån med uppgifterna vid importen. Ändrade eller osäkra lån behålls och redovisas. Äldre konton utan jämförelseunderlag lämnas kvar.
+2. Kopiering och komplettering kontrollerar målmånaden vid granskning och sparande, även vid kopiering av ett helt år. En intern överföring skyddar också målmånaden.
+3. Två skilda abonnemangsperioder kan ge var sin betalning samma månad. Upprepad synkning skapar ingen dubblett.
+4. Fristående engångsposter i en delvis ifylld månad slår inte ut återkommande poster i prognosen.
+5. Sparande till årets eget lönekonto stoppas vid ny koppling och byte av lönekonto. Importen erbjuder ett val. Befintliga felkopplingar kan fortfarande påverka saldot tills användaren granskat varningen i Månad.
+6. Ett nytt pris använder en ordinarie kurs före en gammal reservkurs. Kursens källa och datum visas vid granskningen när de finns. Redan låsta kurser ersätts inte.
+7. Nya scheman får nummer som tar hänsyn till tidigare kopplingar i månadsrader, ångerhistorik och importer.
+8. När ett nytt konto får samma nummer som ett borttaget konto rensas gamla kontoroller för numret. Konton som användaren valt som lönekonto efter importen behålls.
+9. Framåtriktade ändringar skyddar klara och avstämda månader, avlästa lånesaldon och fondvärden.
+10. Månadens autogiron, filter och summor uppdateras vid ny dag. Pågående inmatning skyddas.
+11. Inaktiva abonnemang på noll behålls tills användaren väljer att ersätta raden med schemats belopp.
+12. En intern överföring ligger kvar vid vanlig ångring. Rensning och kopiering har fortsatt särskilda skydd.
+13. Formelknappar är minst 40 × 40 CSS-pixlar på smal skärm och vid grov pekare.
+
+### Kontroll av 1.0.7 på Debian
+
+- 872 av 872 unika tester godkändes i sex grupper med 146, 146, 145, 145, 145 och 145 tester. Inga hoppades över. 35 nya tester ingår. Alla JavaScript-filer klarade syntaxkontrollen.
+- Vid en tidigare körning avbröts provningen. En senare bakgrundskörning ignorerade SIGINT och fick fel i avbrottsprovet för installation. Provet godkändes i förgrunden och i slutkörningen med normal signalhantering. Installationsskriptet är oförändrat.
+- Alla 208 avstämningar mellan summor och underliggande poster stämde med fiktiva testposter. En reservbetalning i januari ändrade inget i föregående år.
+- Chromium visade åtta huvudvyer i båda temana vid 320, 390, 768 och 1 440 pixlar. Inga skriptfel eller sidöverflöden i de 64 proven. En granskning av ett pris i utländsk valuta visade båda kurskällorna och datumen vid 320 pixlar. Det sparade beloppet stämde med förslaget.
+- I den provade månaden var samtliga åtta synliga formelknappar minst 40 × 40 på de tre smalare skärmarna och minst 28 × 28 på dator. Inga överlapp med andra knappar eller inmatningsfält. Vissa andra länkar och kryssrutor har mindre mått. Proven utgör ingen fullständig tillgänglighetsgranskning.
+- Nätisolerade Docker-prov med både standardmapp och separat kopiemapp. Uppgradering från 1.0.6, omstart, ångring, återställning av tidigare säkerhetskopia, konton, årsbelopp, historik och databasens integritet godkändes. Alla 40 programfiler i avbilden stämde. Databasschema 4 är oförändrat.
+- Tom datamapp, drift utan root, hälsokontroll, nytt konto, utloggning, inloggning och månadsanrop via HTTP godkändes. Installationsskriptet klarade syntaxkontrollen och Compose validerades med båda alternativen för kopiemapp.
+
+## 1.0.6 publicerad på main och latest
 
 ## Månad, prognos, jämförelse och kalkyler 2026-12-27
 

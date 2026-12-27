@@ -4,12 +4,19 @@ from collections import defaultdict
 from . import calc, db, history, money, planning, subs
 
 
-def overview(row):
+def overview(row, conn=None):
     if not row:
         return None
     fields = {k: row[k] for k in ("label", "due_date", "budget", "method", "kind")}
     if row["orig_currency"] not in (None, "SEK") and row["orig_amount"] is not None:
         fields.update(orig_currency=row["orig_currency"], orig_amount=row["orig_amount"])
+        if conn is not None:
+            rate = conn.execute("SELECT source, date, rate_micro FROM fx_rates WHERE id=?",
+                                (row["fx_rate_id"],)).fetchone()
+            if rate:
+                fields.update(rate_source=rate["source"], rate_date=rate["date"], rate_micro=rate["rate_micro"])
+            elif row.get("rate"):
+                fields.update(rate_source="reserv", rate_date=None, rate_micro=row["rate"])
     return fields
 
 
@@ -47,6 +54,7 @@ def preview(conn, year, month):
     for price in db.rows(conn.execute("SELECT * FROM sub_prices ORDER BY sub_id,valid_from")):
         prices[price["sub_id"]].append(price)
     changes, skipped, undo = [], [], []
+    locked = planning.month_locks(conn)
     for num in range(month, 13):
         period = year, num
         if history.value(conn, history.key(period)):
@@ -57,13 +65,10 @@ def preview(conn, year, month):
         if end.isoformat() < start:
             continue
         mo, rows = calc.load_month(conn, *period)
-        if not mo or history.value(conn, f"month-status-{mo['id']}") == "done":
-            continue
-        if conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=? UNION ALL "
-                        "SELECT 1 FROM debt_balances WHERE year=? AND month=? LIMIT 1", period + period).fetchone():
+        if not mo or period in locked:
             continue
         expected, linked = defaultdict(list), defaultdict(list)
-        manual = set()
+        manual = defaultdict(list)
         for s in schedules.values():
             for date in subs.charge_dates(s, first, end):
                 expected[planning.contract_name(s["name"])].append((s, date))
@@ -72,14 +77,30 @@ def preview(conn, year, month):
             if sid in schedules:
                 linked[planning.contract_name(schedules[sid]["name"])].append(row)
             elif row["kind"] in ("card_sub", "autogiro", "bill"):
-                manual.add(planning.contract_name(row["label"]))
+                manual[planning.contract_name(row["label"])].append(row)
+        pairs = []
         for name in sorted(set(expected) | set(linked)):
             current, due = linked[name], expected[name]
             if len(current) > 1 or len(due) > 1:
-                skipped.append(dict(month=num, name=name, reason="Flera rader med samma namn"))
+                # Återstart inom månaden. Para enbart entydiga scheman i skilda perioder.
+                by_id = {r["subscription_id"]: r for r in current}
+                periods = sorted(subs.active_period(s) for s, _ in due)
+                if (manual[name] or len(by_id) != len(current)
+                        or not by_id.keys() <= {s["id"] for s, _ in due}
+                        or any(a[1] >= b[0] for a, b in zip(periods, periods[1:]))):
+                    skipped.append(dict(month=num, name=name, reason="Flera rader med samma namn"))
+                    continue
+                pairs.extend((by_id.get(s["id"]), [(s, date)]) for s, date in due)
                 continue
             old = current[0] if current else None
-            if old and (old["actual"] is not None or calc.booked(old, mo, today)
+            if due and not old and manual[name]:
+                if len(manual[name]) != 1 or not calc.idle_subscription(manual[name][0]):
+                    continue
+                old = manual[name][0]
+            pairs.append((old, due))
+        for old, due in pairs:
+            idle = old and calc.idle_subscription(old)
+            if old and not idle and (old["actual"] is not None or calc.booked(old, mo, today)
                         or (old["due_date"] or first.isoformat()) < start
                         or old["kind"] not in ("card_sub", "autogiro", "bill")
                         or old["account_id"] or old["debt_id"]):
@@ -87,20 +108,23 @@ def preview(conn, year, month):
             new = None
             if due:
                 s, date = due[0]
-                if date.isoformat() < start or (not old and name in manual):
+                if date.isoformat() < start:
                     continue
                 try:
                     new = proposed_row(conn, s, date, prices[s["id"]], old)
                 except ValueError as exc:
                     skipped.append(dict(month=num, name=s["name"], reason=str(exc)))
                     continue
+                if idle:
+                    new.update(recurring=0, anchor_day=None, budget_fx=None)
                 if old and old["subscription_id"] == s["id"] and overview(old) == overview(new):
                     continue
             changes.append(dict(month=num, mid=mo["id"], old=old, new=new))
-    revision = planning.digest([year, month, today, changes])
-    shown = [dict(key=i, month=c["month"], before=overview(c["old"]), after=overview(c["new"]),
+    shown = [dict(key=i, month=c["month"], before=overview(c["old"], conn), after=overview(c["new"], conn),
+                  inactive=bool(c["old"] and calc.idle_subscription(c["old"])),
                   restart=bool(c["old"] and c["new"] and c["old"]["subscription_id"] != c["new"]["subscription_id"]))
              for i, c in enumerate(changes)]
+    revision = planning.digest([year, month, today, changes, shown])
     return dict(year=year, month=month, start=start, changes=shown, skipped=skipped, undo=undo, revision=revision), changes
 
 

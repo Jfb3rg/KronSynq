@@ -116,13 +116,23 @@ def changes(before, after):
             "after": planning.digest(after)}
 
 
+def matches(entry, state, current):
+    """Vanlig ångring rör aldrig överföringar. Kontrollera övriga fält exakt som tidigare."""
+    if entry["action"] not in CLEAR and state["month"] is not None:
+        current = dict(current)
+        current.pop("transfers", None)
+        if state.get("transfers"):
+            current["transfers"] = state["transfers"]
+    return state["after"] == planning.digest(current)
+
+
 def record(conn, before, action, *, label="", sid=None, old_prices=None, inline=None, start=None, stop=None):
     period = before[0]["period"]
     after = [snapshot(conn, state["period"]) for state in before]
     if before == after and (old_prices or []) == prices(conn, sid):
         return
     entries = stack(conn, period)
-    if entries and entries[-1]["states"][0]["after"] != planning.digest(before[0]):
+    if entries and not matches(entries[-1], entries[-1]["states"][0], before[0]):
         entries = []
     states = [changes(a, b) for a, b in zip(before, after)]
     if inline and entries:
@@ -156,7 +166,7 @@ def summary(conn, period):
         return None
     item = entries[-1]
     first = item["states"][0]
-    if first["after"] != planning.digest(snapshot(conn, period)):
+    if not matches(item, first, snapshot(conn, period)):
         return None
     token, passed = review_token(item)
     return dict(budget=item["budget"], token=token, passed=passed, action=item["action"], title=LABELS[item["action"]],
@@ -171,7 +181,7 @@ def checked(conn, period, token):
     entry = entries[-1]
     for state in entry["states"]:
         y, m = state["period"]
-        if planning.digest(snapshot(conn, (y, m))) != state["after"]:
+        if not matches(entry, state, snapshot(conn, (y, m))):
             raise ValueError(f"Budgeten för {y}-{m:02d} har ändrats. Inget har ångrats.")
     if (links(conn, entry["states"]) != entry["links"] or
             price_revision(conn, entry["sid"], entry["start"], entry["stop"]) != entry["price_revision"]):

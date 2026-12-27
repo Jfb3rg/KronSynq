@@ -146,3 +146,11 @@ Prova bokföring, borttagning och nytt kalkylnummer med äldre bokningar, ånger
 Kontrollera manuella förfallodagar, kommande autogiro, kreditköp, interna avsättningar med utfall, tangentbordsfokus och filterbelopp. Granskning framåt får aldrig spara vid dubbelklick eller Enter i beloppsfältet. Prova ändrat underlag, avstämning, klar månad, noll och gemensam ångring över årsskifte.
 
 Stäm av prognosens underlag mot utfall, plan och levnadsbudget. Jämför december med januari, saknad månad, nollrad och flera likadana namn. Kontrollera länkar till rätt underlag på smal mobil och dator.
+
+## Kontroller från 1.0.7
+
+Prova ångring av import med orörda, ändrade och äldre lån samt borttaget extrakonto följt av ett nytt konto. Kontrollera årets lönekonto vid import, kopiering, ändrad sparrad och byte av lönekonto. Ändra aldrig historiska sparrader automatiskt.
+
+Kontrollera låsningen av en månad både före och efter granskning av kopiering och ändringar framåt. Prova status Klar, kontoavstämning, lånesaldo, fondvärde och vid kopiering även intern överföring. Prova två ångringar med en överföring mellan ändringarna. Överföringen ska ligga kvar.
+
+Kontrollera två skilda abonnemangsperioder samma månad, upprepad synkning, frikopplad rad efter borttagning och nytt schema, nollrad med och utan utfall samt ny prisberäkning efter en låst reservkurs. Jämför prognosen efter en fristående engångspost med en avslutad serie och ett uttryckligt nollbelopp. Prova dygnsskifte i öppen flik med osparad text och mät formelknapparna i Chromium.

@@ -98,6 +98,24 @@ def contract_match(row, rows):
     )
 
 
+def charge_conflict(conn, row, existing, warnings):
+    """En tidigare period kan ha en egen debitering under samma månad."""
+    for other in existing:
+        if not contract_match(row, [other]) and signature(row) != signature(other):
+            continue
+        sid = other.get("subscription_id")
+        if sid and sid != row["subscription_id"]:
+            periods = [subs.active_period(dict(r)) for r in conn.execute(
+                "SELECT * FROM subscriptions WHERE id IN (?,?)", (sid, row["subscription_id"]))]
+            if len(periods) == 2 and max(start for start, _ in periods) > min(end for _, end in periods):
+                continue
+        if calc.idle_subscription(other) and warnings is not None:
+            warnings.append(f'{row["label"]} har en inaktiv rad på 0 kr. Behåll nollan eller välj '
+                            'Abonnemang → Granska månadsrader för att använda schemat för kommande betalningar.')
+        return True
+    return False
+
+
 def eligible(i):
     """Uttag ur reserv kopieras aldrig. En kortfaktura kräver att den är återkommande."""
     return (
@@ -285,6 +303,29 @@ def gap_notes(items, planned):
                    for i in items if i["kind"] == "debt_payment" and i.get("debt_id") in ids})
 
 
+def month_locks(conn):
+    """Gemensamt skydd vid kopiering och ändringar i flera månader."""
+    locked = {}
+    for year, month in conn.execute(
+            "SELECT CAST(substr(valued_on,1,4) AS INTEGER), CAST(substr(valued_on,6,2) AS INTEGER) "
+            "FROM investment_values"):
+        locked[year, month] = "Avläst fondvärde"
+    for table, reason in (("debt_balances", "Avläst lånesaldo"), ("reserve_checks", "Avstämd månad")):
+        for period in conn.execute(f"SELECT DISTINCT year,month FROM {table}"):
+            locked[tuple(period)] = reason
+    for period in conn.execute("SELECT year,month FROM months JOIN meta ON key='month-status-'||months.id "
+                               "WHERE value='done'"):
+        locked[tuple(period)] = "Klar månad"
+    return locked
+
+
+def copy_lock(conn, dst):
+    reason = month_locks(conn).get(tuple(dst))
+    if not reason and conn.execute("SELECT 1 FROM account_transfers WHERE year=? AND month=?", dst).fetchone():
+        reason = "Intern överföring"
+    return f"{reason}. Kopiering till {period_name(dst)} är spärrad." if reason else None
+
+
 def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=False,
             *, year_choices=None, excluded=(), planned=()):
     if mode not in ("full", "recurring", "select", "empty"):
@@ -325,10 +366,15 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     # manuell rad från ett äldre blad kopieras till en befintlig månad.
     booked = [i for i in existing if i["subscription_id"]]
     scheduled = scheduled_names(conn, source, dst)
-    keys = {i["series_key"] for i in existing}
+    # Före 1.0.7 kunde ett nytt schema återanvända numret från en frikopplad rad.
+    keys = {i["series_key"] for i in existing if not i["subscription_id"]}
     names = {signature(i) for i in existing + contracts}
+    payroll = calc.payroll_id(conn, dst[0], calc.accounts_by_id(conn))
     archived_accounts, archived_debts = archived_links(conn, dst[0])
     for i in items:
+        if payroll and i["kind"] == "savings_transfer" and i["account_id"] == payroll:
+            notes.append(f"{i['label']} hoppas över eftersom mottagaren är lönekontot.")
+            continue
         if i.get("account_id") in archived_accounts or i.get("debt_id") in archived_debts:
             notes.append(f"{i['label']} hoppas över eftersom kontot eller skulden är arkiverad.")
             continue
@@ -421,9 +467,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
                          f"{' från ' + fx['date'] if fx.get('date') else ''} behålls. Ingen ny kurs hämtas.")
         rows.append(row)
     for row in contracts:
-        if contract_match(row, existing) or signature(row) in {
-            signature(i) for i in existing
-        }:
+        if charge_conflict(conn, row, existing, notes):
             conflicts.append(row["label"])
         else:
             rows.append(row)
@@ -435,6 +479,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     notes += [f"Flera avsättningar går till samma reserv – {labels}. Kontrollera att de är delbetalningar."
               for labels in split_allocs]
     data = dict(
+        blocked=copy_lock(conn, dst) if source else None,
         src=src,
         dst=dst,
         loans=loans,
@@ -478,6 +523,10 @@ def preview_year(conn, src, excluded=()):
             continue
         plan = preview(conn, src, (year, m), mode="recurring",
                        year_choices=choices, excluded=excluded, planned=planned)
+        if plan["blocked"]:
+            warnings.add(plan["blocked"])
+            months.append(dict(month=m, exists=True, partial=False, blocked=plan["blocked"]))
+            continue
         plan["fields"]["note"] = ""
         plans.append(plan)
         rows = [dict(row, actual=None, paid=0) for row in plan["rows"]]
@@ -565,6 +614,10 @@ def undo_key(dst):
 
 def apply(conn, plan, *, batch=None):
     dst = plan["dst"]
+    if plan["src"]:
+        reason = plan.get("blocked") or copy_lock(conn, dst)
+        if reason:
+            raise ValueError(reason)
     mid, created = db.get_or_create_month(conn, *dst)
     if created and plan["fields"]:
         conn.execute(
@@ -668,20 +721,23 @@ def partly_filled(conn, template, month, items):
             return True
     if len(own) >= len(template):
         return False
-    return 2 * sum(any(same_item(i, t) for i in items) for t in template) <= len(template)
+    return 2 * sum(any(same_item(i, t) for i in present) for t in template) <= len(template)
 
 
 def merge_template(template, items):
     """Lägg en delvis ifylld månad ovanpå tidigare budget. Månadens egna rader gäller först."""
+    # En fristående engångspost ersätter bara sin egen månad. Samma serie kan avslutas.
+    stopped = {i["series_key"] for i in items if not i["recurring"] and i["series_key"]}
+    items = recurring_rows(items)
     salaries = [[i for i in rows if i["kind"] == "net_salary"] for rows in (template, items)]
     one_salary = all(len(rows) == 1 for rows in salaries)
     kept = []
     for old in template:
-        if (any(same_item(i, old) for i in items) or separate_allocs(old, template, items)
+        if (old["series_key"] in stopped or any(same_item(i, old) for i in items) or separate_allocs(old, template, items)
                 or (one_salary and old["kind"] == "net_salary")):
             continue
         kept.append(old)
-    return kept + recurring_rows(items)
+    return kept + items
 
 
 def next_basis(conn, basis, month, items):

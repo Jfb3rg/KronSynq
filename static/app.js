@@ -32,6 +32,8 @@ async function boot() {
   });
   $("#logout-btn").addEventListener("click", async () => { await api("POST", "/api/logout", {}).catch(() => {}); S.csrf = null; showAuth(); });
   window.addEventListener("hashchange", route);
+  window.addEventListener("focus", refreshPaymentDay);
+  document.addEventListener("visibilitychange", refreshPaymentDay);
   const st = await api("GET", "/api/state");
   $("#version").textContent = st.version;
   if (st.logged_in) { S.csrf = st.csrf; S.user = st.username; startApp(); }
@@ -178,6 +180,38 @@ function currentPeriod(d) {
   return ["inkomster", "manad"].includes(location.hash.split("/")[1]) && d.year === ST.year && d.month === ST.month;
 }
 
+// En flik kan stå kvar över midnatt. Byt inte ut en pågående inmatning.
+let paymentTimer, checkingDay=false;
+function watchPaymentDay() {
+  clearTimeout(paymentTimer);
+  // Använd serverns dygnsgräns även om telefonen är i en annan tidszon.
+  const delay=ST.data?.next_day*1000-Date.now()+2000;
+  paymentTimer=setTimeout(refreshPaymentDay, delay>0 ? Math.min(delay, 26*3600000) : 60000);
+}
+async function refreshPaymentDay() {
+  const d=ST.data, token=ROUTE_TOK;
+  if (checkingDay || !S.csrf || !d?.exists || !currentPeriod(d) || document.hidden) return;
+  const editing=()=>!!$("dialog[open]") || document.activeElement?.matches("input,textarea,select,[contenteditable]");
+  clearTimeout(paymentTimer);
+  if (editing()) {
+    paymentTimer=setTimeout(refreshPaymentDay,30000);
+    return;
+  }
+  checkingDay=true;
+  try {
+    const next=await api("GET","/api/month/"+d.year+"/"+d.month,undefined,{quiet:true});
+    if (stale(token) || d!==ST.data) return;
+    if (editing()) {
+      paymentTimer=setTimeout(refreshPaymentDay,30000);
+      return;
+    }
+    if (d.today!==next.today) renderMonth(next);
+    else watchPaymentDay();
+  } catch {
+    if (S.csrf && d===ST.data) paymentTimer=setTimeout(refreshPaymentDay,60000);
+  } finally { checkingDay=false; }
+}
+
 async function syncSubscriptions(d) {
   const r = await api("POST", `/api/month/${d.year}/${d.month}/sync-subs`, {});
   const n = r.result.added;
@@ -197,6 +231,7 @@ function renderMonth(d) {
   const expandedAccounts=ST.data?.year===d.year && ST.data.month===d.month ?
     $$(".reserve-card[open]").map(el=>el.dataset.account) : [];
   ST.data = d;
+  watchPaymentDay();
   const focusKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk : null;
   const main = $("#main");
   const title = `${cap(monthName(d.month))} ${d.year}`;
@@ -328,6 +363,11 @@ function tile(label, ore, sub, f) {
 }
 
 function renderWarning(d, w) {
+  if (w.type==="same_account") {
+    const item=d.items.find(i=>i.id===w.item_id);
+    return h("div",{class:"warn",role:"alert"},w.text," ",
+      h("button",{class:"btn",onclick:()=>itemDialog(d,item)},"Kontrollera sparrad"));
+  }
   const acc = d.accounts.find((a) => a.id === w.account_id);
   const payItems = d.items.filter((i) => i.kind === "reserve_payment" && i.account_id === w.account_id);
   const checked = acc?.overview?.current?.check != null;
@@ -772,8 +812,9 @@ async function saveRow(it, patch) {
     if (!currentPeriod(r)) return true;
     const wasInactive = inactiveIncome(it), group = it.display_kind, oldPayment=it.payment_state, oldDebit=it.debit_status;
     Object.assign(it, r.items.find((x) => x.id === it.id) || {});
+    const dayChanged=ST.data?.today!==r.today;
     ST.data = r;
-    if (group !== it.display_kind || (ST.filter && oldPayment!==it.payment_state) || (incomeView() && wasInactive !== inactiveIncome(it))) {
+    if (dayChanged || group !== it.display_kind || (ST.filter && oldPayment!==it.payment_state) || (incomeView() && wasInactive !== inactiveIncome(it))) {
       renderMonth(r);
     } else {
       const row = $(`table.items tr[data-id="${it.id}"]`);

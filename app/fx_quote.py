@@ -142,10 +142,10 @@ def _fetch_rates(url, fetch, today):
 
 
 def _local_rate(conn, currency, today):
-    """Senaste lokala daterade kurs. Låsta reservkurser gäller bara sitt eget datum (som subs.rate_for)."""
+    """Senaste lokala daterade kurs. Låsta reservkurser är historik för enskilda debiteringar."""
     r = conn.execute("SELECT date, rate_micro FROM fx_rates WHERE currency=? AND date<=? "
-                     "AND (source!='reserv' OR date=?) ORDER BY date DESC LIMIT 1",
-                     (currency, today.isoformat(), today.isoformat())).fetchone()
+                     "AND source!='reserv' ORDER BY date DESC LIMIT 1",
+                     (currency, today.isoformat())).fetchone()
     if not r or not (MIN_RATE <= int(r["rate_micro"]) <= MAX_RATE):
         return None
     return int(r["rate_micro"]), r["date"]

@@ -29,7 +29,7 @@ Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa radern
 **Bruttolön och levnadsbudget framåt**
 
 1. Öppna startmånaden i **Månad** eller **Inkomster**. Välj **Månadsval → Ändra belopp framåt** innan du ändrar beloppet.
-2. Välj bruttolön eller levnadsbudget, fyll i nytt belopp och välj **Granska framåt**. Startmånaden och redan skapade senare månader med samma ursprungsbelopp ingår, även över årsskiftet. Klara och avstämda månader är skyddade. En månad med ett annat belopp, även noll, behåller det.
+2. Välj bruttolön eller levnadsbudget, fyll i nytt belopp och välj **Granska framåt**. Startmånaden och redan skapade senare månader med samma ursprungsbelopp ingår, även över årsskiftet. Klara månader och månader med avstämt kontosaldo, avläst lånesaldo eller registrerat fondvärde är skyddade. Samma skydd gäller för ändringar av återkommande rader framåt. En månad med ett annat belopp, även noll, behåller det.
 3. Läs förslaget och välj **Spara framåt**. Från startmånaden kan du ångra ändringen för alla berörda månader tillsammans. Om du bara skriver i det vanliga beloppsfältet ändras en enda månad.
 
 **Ångra i Månad och Inkomster**
@@ -41,6 +41,8 @@ Under **Månadsval → Vad kan jag ångra?** ser du vad historiken omfattar.
 - **Ångra rensning** finns även när månaden är tom. Välj den månad du rensade, kontrollera vad som återställs och bekräfta med lösenord. Tidigare betalningar, utfall, avstämningar, status och möjlighet att ångra en kopiering kommer tillbaka. Andra månaders poster ligger kvar. Saldon som förs vidare kan ändras.
 
 Historiken finns i den lokala databasen och ingår i dess säkerhetskopior. Upp till tio ändringar sparas per startmånad från och med 0.3.14-dev. Senare ändringar i berörda månader eller kopplade uppgifter kan stoppa ångringen. Kontrollera alltid dragningsdatum för autogiro. Ångringen påverkar bara KronSynq.
+
+En intern överföring ligger kvar när du ångrar en vanlig radändring. Använd **Ångra överföring** under **Skulder & sparande** för att ta bort själva överföringen. En ny överföring kan hindra dig från att ångra en rensning eller kopiering.
 
 Kopiering och Excel-import har egna ångrafunktioner. Kontoändringar, nya sparkonton som skapas samtidigt med en post och byten av abonnemangets betalningsperiod ingår inte i månadshistoriken. Återställning av en säkerhetskopia under Inställningar ersätter hela databasen.
 
@@ -55,7 +57,7 @@ Vid månadens namn i Budget, Kassaflöde och Inkomster väljer du **Månadsval �
 
 Båda valen tar bort manuellt vald månadsstatus och möjligheten att ångra kopieringen till just den månaden. Konton, avlästa lånesaldon, fondvärden och betalningsscheman ligger kvar. Saldon som förs vidare kan påverkas. Kontrollera månaden och bekräfta med lösenord. En säkerhetskopia skapas och kontrolleras före ändringen. Återställning under **Inställningar** ersätter hela databasen.
 
-Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, betalningsscheman och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Månadsval → Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Betalningsscheman följer kalendern. Tom månad hoppar över schemalagda betalningar. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Granska vilka rader som tas bort och om hela månaden försvinner. Om någon ändrar underlaget krävs en ny granskning. Klara månader och månader med avstämd reserv, avläst lånesaldo eller fondvärde skyddas. Öppna en klar månad med Påbörjad om du vill ändra den. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
+Välj **Kopiera till** följt av nästa månads namn. Granska källmånad, mål, poster, betalningsscheman och belopp. Knappen visas också när nästa månad redan finns. Från mottagarmånaden kan du välja **Månadsval → Komplettera**. Hela budgeten utgår från återkommande poster och kan även ta med engångsposter. Välj poster kopierar enskilda rader. Betalningsscheman följer kalendern. Tom månad hoppar över schemalagda betalningar. Komplettera bevarar befintliga rader och månadsvärden. Ångra gäller senaste kopieringen till respektive månad och behåller senare ändrade rader. Granska vilka rader som tas bort och om hela månaden försvinner. Om någon ändrar underlaget krävs en ny granskning. Kopiering och komplettering spärras om målmånaden är klar eller har en kontoavstämning, ett avläst lånesaldo, ett fondvärde eller en intern överföring. Du ser orsaken i förhandsgranskningen. Öppna en klar månad med Påbörjad om du vill ändra den. Om en befintlig månad saknar rader och har noll i både bruttolön och levnadsbudget kan du välja att fylla i dessa belopp från källan. Kontrollera förhandsgranskningen före bekräftelse.
 
 **Kopiera till hela nästa år.** Öppna månaden du vill utgå från, välj **Kopiera till** och kryssa i **Hela nästa år**. Valet gäller januari till december året efter källmånaden. Redan skapade månader hoppas över, även tomma månader. Under **Välj återkommande poster** kan du kryssa ur rader som inte ska upprepas varje månad. Schemalagda abonnemang följer sina betalningsdatum. Granska beloppen och öppna en månad för att se enskilda poster. Välj sedan **Skapa** följt av antalet nya månader.
 
@@ -75,9 +77,11 @@ Välj **År → Jämför månader**. Ange två månader och år, till exempel de
 
 Välj ett månadsnamn i **Årsprognos**. Där ser du vilka poster som ingår, vad som är bokfört och varifrån levnadsbudgeten kommer. När en delvis ifylld månad har levnadsbudgeten 0 kr gäller noll den månaden. En senare månad utan egen budget kan fortfarande använda en tidigare levnadsbudget. Om noll ska gälla framåt, kontrollera först att alla återkommande poster är med. När du väljer **Klar** blir hela månaden nytt underlag.
 
-Årsprognosen visar sparade månader med deras registrerade belopp. Om en månad verkar delvis ifylld visas det i tabellen. För senare luckor används då den tidigare budgeten tillsammans med nya återkommande poster. Markera en månad som **Klar** om den är komplett och ska bli nytt underlag. För lån med känt saldo, amortering och ränta anpassas den sista betalningen vid kopiering och i prognosen. Om det finns luckor antar prognosen att amorteringen fortsätter genom luckorna, även över ett årsskifte. Kopieringsförslaget visar antagandet. Inga betalningar sparas för de saknade månaderna. En ny avläsning av skulden får företräde. Kontrollera räntan mot långivarens uppgifter. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
+Årsprognosen visar sparade månader med deras registrerade belopp. Om en månad verkar delvis ifylld visas det i tabellen. För senare luckor används då den tidigare budgeten tillsammans med nya återkommande poster. En fristående engångsräkning med namnet El låter din återkommande elräkning ligga kvar i prognosen. Om du i stället ändrar den återkommande raden till 0 kr gäller nollan framåt. Markera en månad som **Klar** om den är komplett och ska bli nytt underlag. För lån med känt saldo, amortering och ränta anpassas den sista betalningen vid kopiering och i prognosen. Om det finns luckor antar prognosen att amorteringen fortsätter genom luckorna, även över ett årsskifte. Kopieringsförslaget visar antagandet. Inga betalningar sparas för de saknade månaderna. En ny avläsning av skulden får företräde. Kontrollera räntan mot långivarens uppgifter. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
 
 ## Autogiro
+
+Vid midnatt och när du återgår till fliken kontrollerar KronSynq datumet. Rader, filter och summor uppdateras tillsammans. Om du håller på att skriva eller har en dialog öppen väntar uppdateringen.
 
 Välj **Ändra** på raden. Under **Räkna autogiro** väljer du **Från månadens början** eller **På valt datum**. Välj ett dragningsdatum för det senare alternativet. Båda fungerar utan avbockning. Byter du till månadens början tas radens dragningsdatum bort när du sparar. Befintliga datum och tomma datum behåller sin tidigare betydelse. Vid kopiering följer datumets dag med så långt månaden tillåter. En ändring på en schemalagd månadsrad gäller bara den månaden. Excel sparar inte dragningsdatum. Förhandsvisningen varnar om datum kan förloras vid Ersätt. KronSynq kontrollerar inte bankens dragningar. Ange utfall om beloppet avviker, även 0 kr om inget drogs. En uttrycklig betalmarkering eller ett utfall har företräde. För en tidigare manuellt betald rad finns markeringen kvar i detaljerna.
 
@@ -90,6 +94,8 @@ Bankkonton och konton med historik har låst typ. På en använd reserv är äve
 För lönekontot visar **Enligt plan** inkomsten minus räkningar, överföringar till separata reserver, kortfakturor och levnadsbudgeten. En betalning direkt ur en separat reserv belastar den reserven. Köp på kredit räknas vid kortfakturan. **Bokfört** följer registrerade betalningar, utfall och autogirons dragningsregler.
 
 ## Sparande
+
+Välj ett annat mottagarkonto än årets lönekonto. Om en äldre sparrad pekar på lönekontot visas **Kontrollera sparrad**. Granska raden eftersom den kan minska det beräknade saldot trots att pengarna aldrig lämnade kontot. KronSynq ändrar inga äldre belopp automatiskt. Vid byte av lönekonto behöver du först se över eventuella sparrader till det nya lönekontot.
 
 Öppna **Månad → Sparande** och skriv beloppet på rätt rad under **Budget**. Tryck Enter för att spara. Om du anger **Utfall** används det beloppet i stället, även om det är noll. Lämna utfallet tomt för att använda budgeten. Gruppens summa följer de visade raderna och det valda filtret. Räkningarna tar med varje sparrad en gång, med utfall om det finns och annars budget. **Kan sparas extra** visar utrymmet efter levnadsbudgeten.
 
@@ -155,7 +161,7 @@ Under **Nytt abonnemang** väljer du en månadspost eller ett betalningsschema. 
 
 **Schemalagt per månad** jämför återkommande avgifter. Engångsköp och livstidslicenser har ingen löpande kostnad. Om ett pris eller en valutakurs saknas visar KronSynq hur många scheman som saknas i delsumman. En känd avgift på noll kronor räknas med.
 
-**Betalningskalender** visar schemats pris med kursen för debiteringsdagen. Om det skiljer sig från månadsposten ser du även det sparade beloppet, eventuell låst kurs och skillnaden. Exempelvis kan en ny kurs ge 120 kr i kalendern medan månaden fortfarande har 100 kr. En kursuppdatering ändrar aldrig den sparade posten.
+**Betalningskalender** visar schemats pris med kursen för debiteringsdagen. Om det skiljer sig från månadsposten ser du även det sparade beloppet, eventuell låst kurs och skillnaden. Exempelvis kan en ny kurs ge 120 kr i kalendern medan månaden fortfarande har 100 kr. En kursuppdatering ändrar aldrig den sparade posten. I **Granska månadsrader** ser du kurs, källa och eventuellt kursdatum för utländska priser. För nya prisförslag används i första hand den senaste ordinarie kursen till och med debiteringsdagen. En låst reservkurs kan därför ligga kvar på en tidigare betalning även när ett nytt pris räknas om med en annan kurs. En låst kurs kan inte ersättas för samma datum.
 
 ### Granska månadsrader efter en schemaändring
 
@@ -164,11 +170,11 @@ Under **Nytt abonnemang** väljer du en månadspost eller ett betalningsschema. 
 3. Kontrollera vilka rader som föreslås för tillägg, ändring eller borttagning. Inget är förvalt. Markera de rader du vill ändra och tryck **Spara valda rader**.
 4. **Ångra månadsrader** återställer de valda raderna tillsammans. Du kan också ångra under **Månad** i den första berörda månaden. Själva schemat ligger kvar, så samma förslag kan visas igen. Om någon berörd månad ändrats sedan dess kan ångringen stoppas.
 
-Om du har kopierat ett abonnemang till hela året och gör uppehåll från mars till juli kan du ta bort de fem framtida debiteringarna. Vid återstart i augusti kan du välja det nya priset för augusti och framåt. Bokförda rader, rader med utfall samt klara och avstämda månader skyddas. Manuella rader utan schemakoppling skrivs aldrig över.
+Om du har kopierat ett abonnemang till hela året och gör uppehåll från mars till juli kan du ta bort de fem framtida debiteringarna. Vid återstart i augusti kan du välja det nya priset för augusti och framåt. Bokförda rader, rader med utfall samt klara och avstämda månader skyddas. Om en inaktiv abonnemangsrad på 0 kr krockar med schemat får du välja. Låt raden stå kvar för att behålla nollan eller välj förslaget i **Granska månadsrader** för att använda schemat. Ett registrerat utfall på 0 kr räknas som ett eget val och skyddas.
 
 **Aviseringar** har bara lokal förhandsvisning. Inkomster visas inte som räkningar. Ett synkat abonnemang ger ett gemensamt besked för debiteringen. En tidigare uppsägningsfrist kan ge ett eget besked. Inget skickas till Home Assistant eller Telegram.
 
-Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
+Använd **Synka abonnemang** i en befintlig månad för att hämta saknade debiteringar. Nya månader som skapas genom kopiering får schemalagda debiteringar direkt. En befintlig månadspost med samma namn behåller belopp och betalmarkering. Om du avslutar och startar om ett abonnemang samma månad kan båda perioderna ha var sin debitering. Synkar du igen tillkommer ingen extra kopia. Använd olika namn för skilda tjänster. Stavningsskillnader kan göra att programmet ser två olika kostnader. Kontrollera alltid förhandsgranskningen.
 
 ### Excel och reservkonton
 
@@ -241,6 +247,10 @@ Automatiken är avstängd från början. En uppdatering räcker om du vill forts
 I **Inställningar → Säkerhetskopior** väljer du **Ta bort** vid en kopia. Kontrollera filnamnet, ange ditt lösenord och välj **Ta bort permanent**. Bekräftelsen gäller bara den valda serverkopian. Åtgärden går inte att ångra. Den sista kopian ger en extra varning. Ladda gärna ned en kopia först.
 
 ## Excel och begränsningar
+
+Om sparandet i filen går till lönekontot får du välja ett annat konto eller hoppa över sparandet. Du kan också importera utan konto. Då minskar lönekontot och ingen mottagare registreras.
+
+När du ångrar importen behålls lån som du ändrat efter importen. Det gäller även om du bara har skrivit en anteckning. Lån och konton från äldre importer behålls om ursprungsuppgifterna saknas. Öppna **Visa vad som behölls** under **Import/Export** för att se varför ett lån finns kvar.
 
 Import sker lokalt med förhandsgranskning. Du ser antalet poster som väntas sparas inklusive avsättningar. Frågor som kräver svar samlas överst. Kontrollera flaggor, år och kolumnmappning. Sammanfoga behåller befintliga poster. Vid namnbyte eller annan oklar träff får du välja om raden ska läggas till. Kontrollera förhandsgranskningen för överhoppade rader. Tomma månadsblad hoppas normalt över. Ett inskrivet nollbelopp räknas som ett värde. Kontrollera flaggor för flyttade rader och ändra mappning om förslaget inte stämmer. Ersätt används bara när du vill byta ut en månad. Ångra kan stoppas om underlaget ändrats. Makron och externa länkar körs inte. Komplexa formler och avvikande layout kan behöva manuell hantering.
 

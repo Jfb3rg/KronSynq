@@ -427,13 +427,13 @@ class AccountTest(Base):
         self.assertTrue(all(i["account_id"] for i in self.items(2030) if i["kind"].startswith("reserve_")))
 
     def test_sparoverforing_till_befintligt_bankkonto(self):
-        aid = self.conn.execute("SELECT id FROM accounts WHERE kind='bank'").fetchone()[0]
+        aid = self.account("Separat bankkonto", "bank")
         self.add("savings_transfer", "Överföring", kr(500), account_id=aid)
         p = self.preview(self.export(), 2030)
         self.assertFalse(self.flags(p, "account_link"))
         self.commit(p)
         self.assertEqual(self.items(2030, kind="savings_transfer")[0]["account_id"], aid)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM accounts WHERE kind='bank'").fetchone()[0], 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM accounts WHERE kind='bank'").fetchone()[0], 2)
 
     def test_okant_skuld_saldo_efter_ersatt(self):
         did = self.debt("Prov", opening=kr(20000))

@@ -15,8 +15,9 @@ import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
 from . import history, money
-from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, archived_in_year, direct_debit, eff, payment_class, summarize
-from .db import new_series, reserve_id, audit
+from .calc import (ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, accounts_by_id, archived_in_year, direct_debit, eff,
+                   payment_class, payroll_id, summarize)
+from .db import new_series, reserve_id, audit, forget_account
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, plain, references, tokenize
 from .xlsx_util import (DEBIT_START, MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, move_years,
                         read_debit)
@@ -1369,7 +1370,7 @@ def _resolve_items(month, decisions):
         fid = it.get("flag")
         if it.get("role") and (it["role"] == "total") != (decisions.get(it["merged_flag"]) == "total"):
             continue  # antingen samlingsraden eller dess delposter
-        if decisions.get(it.get("empty_flag")) == "ignore":
+        if decisions.get(it.get("empty_flag")) == "ignore" or decisions.get(it.get("own_flag")) == "ignore":
             continue
         if fid:
             choice = decisions.get(fid)
@@ -1849,6 +1850,32 @@ def _link_plan(conn, preview):
 
     accounts = [dict(r, archived=archived_in_year(conn, r, preview["year"]))
                 for r in conn.execute("SELECT * FROM accounts ORDER BY id")]
+    payroll = payroll_id(conn, preview["year"], accounts_by_id(conn))
+
+    def ask_bank(key, name, why, fresh, target, rows, text):
+        """Sparande till ett bankkonto. Lönekontot kan aldrig ta emot det, eftersom pengarna redan ligger där."""
+        options = [(f"new:{fresh}", f"Skapa nytt konto '{fresh}'")]
+        question = f"Kontot '{name}' {why or 'finns inte i appen'}."
+        if target == f"account:{payroll}":
+            target, options = None, []
+            question = f"Sparandet går till lönekontot '{name}'. Pengarna ligger redan där, så inget flyttas."
+        elif payroll is None:
+            if not (target or "").startswith("account:"):
+                target = None
+            options = []
+            question += (f" {preview['year']} saknar lönekonto. Ett nytt bankkonto skulle bli lönekonto och ta emot "
+                         "sitt eget sparande.")
+        elif any(_norm(a["name"]) == _norm(name) and a["id"] == payroll for a in accounts):
+            question += " Lönekontot kan inte ta emot sparande."
+        saving = [a for a in accounts if a["kind"] in ("savings", "child_savings")]
+        options += choices(rows + saving, "account", name, text)
+        options += [("ignore", "Importera inte sparandet (inget flyttas)"),
+                    ("none", "Importera utan konto (räknas som sparande och minskar lönekontot)")]
+        plan[key]["target"] = target
+        ask(key, "account_link", f"{question} Välj ett annat konto eller importera inte sparandet.", options, target)
+        for _, x in uses[key]:
+            x["own_flag"] = plan[key]["flag"]["id"]
+
     for cls in ("bank", "savings", "isk", "other", "transport", "tax"):
         if cls == "bank":
             rows = [a for a in accounts if a["kind"] == "bank"]
@@ -1867,9 +1894,12 @@ def _link_plan(conn, preview):
         def account_text(a):
             return f"Kontot {a['name']} (nr {a['id']}" + (", arkiverat)" if a["archived"] else ")")
 
+        # Sparande kan aldrig gå till lönekontot, där pengarna redan ligger.
+        allowed = [a for a in rows if a["id"] != payroll]
+
         for k in [k for k in keys if not k[2]]:
             plan[k] = {"target": "none", "flag": None, "name": "", "scope": cls}
-            options = choices(rows, "account", "Övriga reserver", account_text)
+            options = choices(allowed, "account", "Övriga reserver", account_text)
             if k[2] is None:  # äldre fil med en enda summa för alla reserver
                 named = [a for a in active if _norm(a["name"]) == "övriga reserver"]
                 options.insert(0, ("new:Övriga reserver", "Skapa kontot Övriga reserver"))
@@ -1905,6 +1935,9 @@ def _link_plan(conn, preview):
                 purposes = {it["account_ref"].get("purpose") for _, it in uses[k]} - {None}
                 if len(purposes) == 1:
                     plan[k]["purpose"] = purposes.pop()
+            if cls == "bank" and (not sure or target == f"account:{payroll}" or target.startswith("new:")):
+                ask_bank(k, account_name(k), why, fresh[0], target, allowed, account_text)
+                continue
             new = [(f"new:{fresh[0]}", f"Skapa nytt konto '{fresh[0]}'")]
             if sure and target.startswith("new:"):
                 why = "finns inte i appen"
@@ -1914,7 +1947,7 @@ def _link_plan(conn, preview):
             elif sure:
                 continue
             options = new + choices(rows, "account", account_name(k), account_text)
-            if cls in ("savings", "bank", "isk"):
+            if cls in ("savings", "isk"):
                 options.append(("none", "Importera utan konto"))
             ask(k, "account_link", f"Kontot '{account_name(k)}' {why}. Välj vilket konto uppgifterna gäller.", options, target)
     return plan
@@ -2238,8 +2271,8 @@ def commit(conn, preview, decisions=None, strategies=None):
     cur = conn.execute("INSERT INTO import_batches(file_sha256, filename, year) VALUES(?,?,?)",
                        (preview["sha256"], preview["filename"], year))
     batch = cur.lastrowid
-    snapshot = {"months": [], "deleted_items": [], "debt_balances": [], "created_debts": [], "new_reserves": [],
-                "account_rows": [], "statuses": {}, "basis": {}}
+    snapshot = {"months": [], "deleted_items": [], "debt_balances": [], "created_debts": [], "debt_rows": [],
+                "new_reserves": [], "account_rows": [], "statuses": {}, "basis": {}}
     summary = {"months_created": 0, "months_merged": 0, "months_replaced": 0, "months_skipped": [],
                "months_empty": [], "items": 0, "debt_balances": 0, "ignored": 0, "skipped_items": []}
     tr = reserve_id(conn, "transport")
@@ -2269,6 +2302,7 @@ def commit(conn, preview, decisions=None, strategies=None):
             if key[0] == "loan":
                 made[slot] = conn.execute("INSERT INTO debts(name, kind) VALUES(?,?)", (name, _debt_kind(name))).lastrowid
                 snapshot["created_debts"].append(made[slot])
+                snapshot["debt_rows"].append(dict(conn.execute("SELECT * FROM debts WHERE id=?", (made[slot],)).fetchone()))
             else:
                 purpose = link.get("purpose") or link["scope"]
                 kind = "reserve"
@@ -2281,6 +2315,7 @@ def commit(conn, preview, decisions=None, strategies=None):
                     kind = "child_savings" if link.get("kind") == "child_savings" else "savings"
                 made[slot] = aid = conn.execute("INSERT INTO accounts(name, kind, purpose) VALUES(?,?,?)",
                                                 (name, kind, purpose)).lastrowid
+                forget_account(conn, aid)
                 snapshot["new_reserves"].append(aid)
                 snapshot["account_rows"].append(dict(conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()))
         return made[slot]
@@ -2512,6 +2547,34 @@ def import_state(conn, year):
         "SELECT * FROM debts WHERE id IN (SELECT debt_id FROM debt_balances WHERE year=?) ORDER BY id")])
 
 
+def _remove_account(conn, aid):
+    if conn.execute("DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE account_id=accounts.id)",
+                    (aid,)).rowcount:
+        forget_account(conn, aid)
+
+
+def _remove_debts(conn, snap, verified):
+    """Tar bort orörda lån som importen skapade. Returnerar de lån som behålls, med skäl."""
+    kept = []
+    rows = {r["id"]: r for r in snap.get("debt_rows", [])}
+    for did in snap.get("created_debts", []):
+        now = conn.execute("SELECT * FROM debts WHERE id=?", (did,)).fetchone()
+        if not now:
+            continue
+        if did in rows and dict(now) != rows[did]:
+            reason = "Lånet har ändrats efter importen."
+        elif conn.execute("SELECT 1 FROM debt_balances WHERE debt_id=? UNION SELECT 1 FROM items WHERE debt_id=?",
+                          (did, did)).fetchone():
+            reason = "Lånet används av andra poster eller saldon."
+        elif did not in rows and did not in verified:
+            reason = "Importen gjordes i en äldre version. Det går inte att se om lånet har ändrats efteråt."
+        else:
+            conn.execute("DELETE FROM debts WHERE id=?", (did,))
+            continue
+        kept.append({"id": did, "name": now["name"], "reason": reason})
+    return kept
+
+
 class UndoConflict(ImportFailure):
     """En återställd post kan inte längre kopplas till samma underlag."""
 
@@ -2539,6 +2602,8 @@ def undo(conn, batch):
         if actual != snap.get("replace_links", history.links(conn, [])):
             raise UndoConflict("En koppling från före importen kan inte verifieras. Inget har ångrats.")
     status = _statuses(conn, b["year"])
+    # Kontrollsumman ovan omfattar hela raden för lån med avläst saldo under året. De är bevisat oförändrade.
+    verified = {r[0] for r in conn.execute("SELECT debt_id FROM debt_balances WHERE year=?", (b["year"],))}
     for old in snap["items"]:
         row = conn.execute("SELECT * FROM items WHERE id=? AND import_batch=?", (old["id"], batch)).fetchone()
         if row and all(row[k]==old.get(k) for k in row.keys()):
@@ -2550,19 +2615,22 @@ def undo(conn, batch):
         "WHERE i.import_batch=? OR mo.import_batch=? ORDER BY mo.month, i.id", (batch, batch))], "cleared": [], "status": []}
     conn.execute("UPDATE items SET import_batch=NULL WHERE import_batch=?", (batch,))
     rows = {r["id"]: r for r in snap.get("account_rows", [])}
-    for aid in snap.get("new_reserves",[]):
+    # Tidiga importer sparade bara numret. En senare ändring kan då inte uteslutas.
+    for aid in snap.get("new_reserves", []):
+        if aid not in rows:
+            continue
         now = conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
         if conn.execute("SELECT 1 FROM account_transfers WHERE source=? OR target=?", (aid, aid)).fetchone():
             continue
         if conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
             continue
-        if now and aid in rows and (dict(now) != rows[aid] or conn.execute(
-                "SELECT 1 FROM reserve_checks WHERE account_id=?", (aid,)).fetchone()):
+        if not now or dict(now) != rows[aid] or conn.execute(
+                "SELECT 1 FROM reserve_checks WHERE account_id=?", (aid,)).fetchone():
             continue  # kontot har fått egna uppgifter efter importen
-        conn.execute("DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE account_id=accounts.id)",(aid,))
-    if snap.get("created_reserve"):
-        conn.execute("DELETE FROM accounts WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE account_id=accounts.id)",
-                     (snap["created_reserve"],))
+        if conn.execute("SELECT 1 FROM meta WHERE (key=? AND value<>'extra') OR (key LIKE 'payroll-from-%' AND value=?)",
+                        (f"secondary-bank-{aid}", str(aid))).fetchone():
+            continue  # kontot har valts som lönekonto efter importen
+        _remove_account(conn, aid)
     conn.execute("DELETE FROM debt_balances WHERE import_batch=?", (batch,))
     for it in snap.get("deleted_items", []):
         cols = list(it.keys())
@@ -2585,10 +2653,7 @@ def undo(conn, batch):
         report["cleared"].append({"month": m["month"], "gross": m["gross"] or 0, "living": m["living_budget"] or 0})
     conn.execute("UPDATE months SET gross=0, living_budget=0 WHERE import_batch=?", (batch,))
     conn.execute("UPDATE months SET import_batch=NULL WHERE import_batch=?", (batch,))
-    for did in snap.get("created_debts", []):
-        if not conn.execute("SELECT 1 FROM debt_balances WHERE debt_id=? UNION SELECT 1 FROM items WHERE debt_id=?",
-                            (did, did)).fetchone():
-            conn.execute("DELETE FROM debts WHERE id=?", (did,))
+    report["debts"] = _remove_debts(conn, snap, verified)
     conn.execute("DELETE FROM supplementary_sheets WHERE import_batch=?", (batch,))
     _restore_statuses(conn, b["year"], snap, status, report)
     summary = {**json.loads(b["summary"] or "{}"), "undo": report}

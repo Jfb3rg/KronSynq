@@ -152,7 +152,7 @@ def rate_for(conn, currency, date):
     if currency == "SEK":
         return 1_000_000, None, "SEK"
     r = conn.execute("SELECT id, rate_micro, source FROM fx_rates WHERE currency=? AND date<=? "
-                     "AND (source!='reserv' OR date=?) ORDER BY date DESC LIMIT 1",
+                     "AND (source!='reserv' OR date=?) ORDER BY (source='reserv'), date DESC LIMIT 1",
                      (currency, date.isoformat(), date.isoformat())).fetchone()
     if r:
         return r["rate_micro"], r["id"], r["source"]

@@ -107,7 +107,12 @@ input, select { max-width: 100%; }
 .tile .t-value { font-size: 30px; font-weight: 700; letter-spacing: -.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .tile .t-sub { color: var(--text-2); font-size: 13px; }
 .tile .fx { position: absolute; top: 10px; right: 10px; }
-.fxbtn { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); border-radius: 999px; font-size: 12px; padding: 1px 8px; cursor: pointer; min-height: 24px; }
+.fxbtn { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); border-radius: 999px; font-size: 12px; padding: 1px 8px; cursor: pointer; min-width: 28px; min-height: 28px; flex-shrink: 0; }
+@media (max-width: 768px), (pointer: coarse) {
+  .fxbtn { min-width: 40px; min-height: 40px; }
+  .hero .tile .t-label { padding-right: 68px; min-height: 32px; }
+  .sumgrid .k { overflow-wrap: anywhere; }
+}
 .fxbtn:hover { color: var(--text); }
 
 .sumgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); margin-bottom: 16px; }

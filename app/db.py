@@ -235,6 +235,7 @@ def init_db(path=None, *, disposable=False):
                       DELETE FROM meta WHERE key='month-status-'||NEW.month_id;
                     END""")
                 mark_calc_ids(conn)
+                mark_series_ids(conn, "sub")
                 for k, v in DEFAULT_SETTINGS.items():
                     conn.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
                 if not conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
@@ -267,25 +268,40 @@ def new_series():
     return uuid.uuid4().hex[:16]
 
 
-def mark_calc_ids(conn):
-    """Spara det högsta kalkylnummer som någonsin använts.
+def forget_account(conn, aid):
+    """Numret kan återanvändas. Lämna inga roller eller arkiveringsår till nästa konto. Rensa bara vid borttagning eller när numret precis tilldelats på nytt."""
+    conn.execute("DELETE FROM meta WHERE key IN (?,?) OR (key LIKE 'payroll-from-%' AND value=?)",
+                 (f"secondary-bank-{aid}", f"archived-accounts-{aid}", str(aid)))
 
-    Bokförda rader hör till kalkylen genom series_key calc-<nummer> och ligger kvar när den tas bort.
-    Räkna även med rader som kan komma tillbaka genom Ångra eller en ångrad import.
-    """
-    last = conn.execute("SELECT COALESCE(MAX(id),0) FROM calcs").fetchone()[0]
-    saved = conn.execute("SELECT value FROM meta WHERE key='calc-last-id'").fetchone()
+
+def mark_calc_ids(conn):
+    return mark_series_ids(conn, "calc")
+
+
+def mark_series_ids(conn, prefix):
+    """Skydda serienummer som finns i bokningar, ångerhistorik eller importögonblicksbilder."""
+    table = {"calc": "calcs", "sub": "subscriptions"}[prefix]
+    marker = prefix + "-last-id"
+    last = conn.execute(f"SELECT COALESCE(MAX(id),0) FROM {table}").fetchone()[0]
+    saved = conn.execute("SELECT value FROM meta WHERE key=?", (marker,)).fetchone()
     last = max(last, int(saved[0]) if saved else 0)
-    for (key,) in conn.execute("SELECT DISTINCT series_key FROM items WHERE series_key LIKE 'calc-%'"):
-        if match := re.fullmatch(r"calc-([0-9]{1,9})", key):
+    pattern = prefix + "-%"
+    for (key,) in conn.execute("SELECT DISTINCT series_key FROM items WHERE series_key LIKE ?", (pattern,)):
+        if match := re.fullmatch(prefix + r"-([0-9]{1,9})", key):
             last = max(last, int(match[1]))
     # Ett ångersteg kan ligga som text inuti ett annat och har då extra omvända snedstreck.
-    for (text,) in conn.execute("SELECT value FROM meta WHERE value LIKE '%calc-%' UNION ALL "
-                                "SELECT snapshot FROM import_batches WHERE snapshot LIKE '%calc-%'"):
-        for number in re.findall(r'series_key\\*": *\\*"calc-([0-9]{1,9})\\*"', text):
+    for (text,) in conn.execute("SELECT value FROM meta WHERE value LIKE ? UNION ALL "
+                                "SELECT snapshot FROM import_batches WHERE snapshot LIKE ?", ("%" + pattern,) * 2):
+        for number in re.findall(r'series_key\\*": *\\*"' + prefix + r'-([0-9]{1,9})\\*"', text):
             last = max(last, int(number))
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('calc-last-id',?)", (str(last),))
+    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", (marker, str(last)))
     return last
+
+
+def new_subscription_id(conn):
+    number = mark_series_ids(conn, "sub") + 1
+    conn.execute("UPDATE meta SET value=? WHERE key='sub-last-id'", (str(number),))
+    return number
 
 
 def new_calc_id(conn):

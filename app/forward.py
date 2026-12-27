@@ -50,7 +50,9 @@ def preview(conn, source, before, amount, fx):
         periods[row["year"], row["month"]].append(row)
     if len(periods.get(start, [])) > 1:
         raise ValueError("Flera rader delar samma koppling i den här månaden. Ändra dem var för sig.")
-    checked = set(map(tuple, conn.execute("SELECT year,month FROM reserve_checks")))
+    checked = planning.month_locks(conn)
+    if start in checked:
+        raise ValueError(checked[start] + ". Välj en annan startmånad.")
     statuses = []
     ids = []
     archived = {y: planning.archived_links(conn, y) for y in {p[0] for p in periods}}
@@ -66,10 +68,8 @@ def preview(conn, source, before, amount, fx):
             reason = "Ändrad rad"
         elif row["account_id"] in archived[period[0]][0] or row["debt_id"] in archived[period[0]][1]:
             reason = "Arkiverat konto eller lån"
-        elif row["status"] == "done":
-            reason = "Klar månad"
         elif period in checked:
-            reason = "Avstämd månad"
+            reason = checked[period]
         elif row["actual"] is not None or calc.booked(row, row, today):
             reason = "Betald eller har utfall"
         elif row["budget"] != before or row["budget_fx"] != source["budget_fx"]:
@@ -110,16 +110,13 @@ def month_preview(conn, start, field, before, amount):
         "WHERE (year,month)>=(?,?) ORDER BY year,month", start))
     if not rows or (rows[0]["year"], rows[0]["month"]) != start or rows[0][field] != before:
         raise ValueError("Startmånaden har ändrats. Ladda om månaden.")
-    checks = set(map(tuple, conn.execute(
-        "SELECT year,month FROM reserve_checks UNION SELECT year,month FROM debt_balances")))
+    checks = planning.month_locks(conn)
     months = []
     for row in rows:
         period = row["year"], row["month"]
         reason = None
-        if row["status"] == "done":
-            reason = "Klar månad"
-        elif period in checks:
-            reason = "Avstämd månad"
+        if period in checks:
+            reason = checks[period]
         elif row[field] != before:
             reason = "Eget belopp"
         months.append(dict(period=period, amount=row[field], reason=reason))

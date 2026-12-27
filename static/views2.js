@@ -258,6 +258,7 @@ function transferControls(d,month) {
     from.onchange=to.onchange=amount.oninput=refresh;
     dialog("Överför mellan konton",h("div",null,h("strong",null,date),
       h("p",null,"Registrera en flytt som redan är gjord. Inga pengar skickas till banken. En överföring som redan finns under Månad ska bara registreras där."),
+      h("p",{class:"small muted"},"Vanliga radändringar kan fortfarande ångras. En överföring kan däremot spärra ångring av rensning eller kopiering tills du tar bort den."),
       field("Från konto",from),field("Till konto",to),field("Belopp i kronor",amount),preview),
       [{label:"Avbryt"},{label:"Spara överföring",cls:"primary",onClick:async()=>{
         const source=selected(from),target=selected(to),n=readAmount(amount,{allowEmpty:false});
@@ -932,7 +933,8 @@ function subDialog(x, previous=null, month=null) {
     const wanted = target && include.checked && dueInMonth(p.start_date, p.end_date, p.cycle, month.year, month.month);
     if (wanted) p.include_period = {year:month.year, month:month.month};
     const saved = await api(isNew ? "POST" : "PATCH", isNew ? "/api/subscriptions" : `/api/subscriptions/${x.id}`, p, isNew ? {} : matchRecord(x));
-    toast(!wanted ? "Sparat" : saved.included_count ? "Schemat är sparat och betalningen ligger i " + target + "."
+    if (saved.warnings?.length) toast(saved.warnings.join(" "),true);
+    else toast(!wanted ? "Sparat" : saved.included_count ? "Schemat är sparat och betalningen ligger i " + target + "."
       : "Schemat är sparat. Ingen ny betalning lades in i " + target + ".");
     route();
   } });

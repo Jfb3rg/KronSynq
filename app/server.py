@@ -22,7 +22,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.6"
+VERSION = "1.0.7"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -337,7 +337,12 @@ def month_payload(conn, y, m):
     restart = restart_candidates(conn, y, m, mo, items)
     schedules = item_schedules(conn, y, m)
     today = calc.iso_today()
+    payroll = calc.payroll_id(conn, y, calc.accounts_by_id(conn))
     for i in items:
+        if payroll and i["kind"] == "savings_transfer" and i["account_id"] == payroll:
+            s["warnings"].append(dict(type="same_account", item_id=i["id"],
+                                      text=f'{i["label"]} går till lönekontot självt. Kontrollera sparandet. '
+                                           'Raden minskar saldot tills du rättar den.'))
         # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
         i["revision"] = planning.digest(dict(i, year=y, month=m))
         if i["kind"] == "card_sub" or i["subscription_id"]:
@@ -365,7 +370,8 @@ def month_payload(conn, y, m):
         if mo and a["kind"]=="reserve" and not a["simple_transport"]:
             a["overview"] = reserves.overview(conn,a,y,m)
     undo = planning.undo_preview(conn, (y, m))
-    return {"year": y, "month": m, "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
+    midnight = dt.datetime.combine(dt.date.today() + dt.timedelta(days=1), dt.time())
+    return {"year": y, "month": m, "today": today, "next_day": int(midnight.timestamp()), "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
             "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
             "last_change": history.summary(conn, (y, m)),
@@ -485,7 +491,10 @@ def create_month(req, y, m):
     with request_tx(req):
         if d.get("copy_from"):
             sy, sm = v_ym(d["copy_from"].get("year"), d["copy_from"].get("month"))
-            res = calc.copy_month(req.conn, (sy, sm), (y, m))
+            try:
+                res = calc.copy_month(req.conn, (sy, sm), (y, m))
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from exc
         else:
             mid, created = db.get_or_create_month(req.conn, y, m)
             warnings = []
@@ -628,6 +637,7 @@ def create_savings_for_item(req, fields, year, month, old=None):
     fields["account_id"] = req.conn.execute(
         "INSERT INTO accounts(name,kind,owner,opening,opening_year,opening_month,purpose) VALUES(?,?,?,?,?,?,?)",
         (name, kind, owner, opening, year, month, purpose)).lastrowid
+    db.forget_account(req.conn, fields["account_id"])
 
 
 def require_active(conn, table, key, year):
@@ -667,6 +677,9 @@ def item_details(req, fields, old=None):
         if account and year and (calc.archived_in_year(req.conn, account, int(year)) or
                                  not calc.visible_in_year(req.conn, account, int(year))):
             raise ApiError(400, "Välj ett konto som är aktivt det här året.")
+        if account and account["kind"] == "bank" and account["id"] == calc.payroll_id(
+                req.conn, int(year), calc.accounts_by_id(req.conn)):
+            raise ApiError(400, "Välj ett annat konto än lönekontot för sparandet.")
         if not account or account["kind"] == "reserve":
             raise ApiError(400, "Välj ett sparkonto, barnsparande eller bankkonto för sparöverföringen.")
     if fields.get("account_id") and not req.conn.execute(
@@ -954,6 +967,7 @@ def set_item_period(req, fields, year, month, old=None):
             for key in ("end_date", "cancelled_on", "notice_days", "note"):
                 values[key] = schedule[key]
     if not schedule or schedule["start_date"] < first.isoformat():
+        values["id"] = db.new_subscription_id(conn)
         sid = conn.execute(f"INSERT INTO subscriptions({','.join(values)}) "
                            f"VALUES({','.join('?' for _ in values)})", list(values.values())).lastrowid
         # När perioden delas finns hela den tidigare prislistan kvar på det avslutade schemat.
@@ -1197,6 +1211,14 @@ def payroll_years(conn, *years):
     return {y: calc.payroll_id(conn, y, accounts) for y in sorted(points)}
 
 
+def check_payroll_target(conn, aid, start):
+    accounts = calc.accounts_by_id(conn)
+    for year, in conn.execute("SELECT DISTINCT year FROM months m JOIN items i ON i.month_id=m.id "
+                              "WHERE i.kind='savings_transfer' AND i.account_id=? AND m.year>=?", (aid, start)):
+        if calc.payroll_id(conn, year, accounts) == aid:
+            raise ApiError(409, f"Kontot tar emot sparande under {year}. Kontrollera sparraderna innan du byter lönekonto.")
+
+
 def preserve_payroll(req, aid):
     """Behåll lönekontots historik och skilj befintliga extrakonton från ett framtida lönekonto."""
     year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
@@ -1407,6 +1429,7 @@ def select_payroll(req, aid):
             raise ApiError(409, "Kontona har ändrats. Ladda om och kontrollera lönekontot.")
         req.conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
                          (f"secondary-bank-{int(aid)}", str(year)))
+        check_payroll_target(req.conn, int(aid), year)
     return {"ok": True}
 
 
@@ -1418,7 +1441,8 @@ def add_account(req):
     validate_investment(f)
     validate_opening(f)
     with request_tx(req):
-        req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
+        cur = req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
+        db.forget_account(req.conn, cur.lastrowid)
     return accounts(req)
 
 
@@ -1452,6 +1476,8 @@ def patch_account(req, aid):
         for year, owner in payroll.items():
             if owner and calc.payroll_id(req.conn, year, calc.accounts_by_id(req.conn)) != owner:
                 req.conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (f"payroll-from-{year:04d}", str(owner)))
+        if reactivate_bank:
+            check_payroll_target(req.conn, int(aid), 1900)
     return accounts(req)
 
 
@@ -1468,9 +1494,7 @@ def delete_account(req, aid):
             req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
         else:
             req.conn.execute("DELETE FROM accounts WHERE id=?", (int(aid),))
-            # Numret kan återanvändas. Lämna inga roller eller arkiveringsår till nästa konto.
-            req.conn.execute("DELETE FROM meta WHERE key IN (?,?) OR (key LIKE 'payroll-from-%' AND value=?)",
-                             (f"secondary-bank-{int(aid)}", f"archived-accounts-{int(aid)}", str(int(aid))))
+            db.forget_account(req.conn, int(aid))
     return accounts(req)
 
 
@@ -1780,11 +1804,13 @@ def add_sub(req):
             if planning.contract_name(f["name"]) != planning.contract_name(original["name"]):
                 raise ApiError(409, "Behåll namnet vid återstart eller skapa ett nytt betalningsschema.")
         guard_schedule(req.conn, f)
+        f["id"] = db.new_subscription_id(req.conn)
         sid = req.conn.execute(f"INSERT INTO subscriptions({', '.join(f)}) VALUES({', '.join('?' for _ in f)})",
                                list(f.values())).lastrowid
         req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?)",
                          (sid, f["start_date"], amount, cur))
         included = 0
+        warnings = []
         period = d.get("include_period")
         if period is not None:
             if not isinstance(period, dict):
@@ -1798,12 +1824,11 @@ def add_sub(req):
             except ValueError as exc:
                 raise ApiError(400, str(exc)) from exc
             for row in charges:
-                if planning.contract_match(row, items) or any(
-                        planning.signature(row) == planning.signature(i) for i in items):
+                if planning.charge_conflict(req.conn, row, items, warnings):
                     continue
                 planning.insert(req.conn, mo["id"], row)
                 included += 1
-    return dict(list_subs(req), included_count=included)
+    return dict(list_subs(req), included_count=included, warnings=warnings)
 
 
 @route("PATCH", r"/api/subscriptions/(\d+)")
@@ -1834,6 +1859,7 @@ def patch_sub(req, sid):
 def delete_sub(req, sid):
     with request_tx(req):
         checked_record(req, "subscriptions", sid)
+        db.mark_series_ids(req.conn, "sub")
         req.conn.execute("DELETE FROM subscriptions WHERE id=?", (int(sid),))
     return list_subs(req)
 
@@ -1919,6 +1945,9 @@ def fx_add(req):
     with request_tx(req):
         ex = req.conn.execute("SELECT * FROM fx_rates WHERE currency=? AND date=?", (cur, date)).fetchone()
         if ex and ex["locked"]:
+            if ex["source"] == "reserv":
+                raise ApiError(409, "Dagens reservkurs är låst för en tidigare betalning. "
+                                    "En ordinarie kurs från ett tidigare datum har företräde vid nya beräkningar.")
             raise ApiError(409, "Kursen är låst eftersom den använts i historiska poster")
         req.conn.execute("INSERT INTO fx_rates(currency, date, rate_micro, source) VALUES(?,?,?, 'manual') "
                          "ON CONFLICT(currency, date) DO UPDATE SET rate_micro=excluded.rate_micro, source='manual'",

@@ -662,8 +662,8 @@ def sync_subscriptions(conn, year, month, *, warnings=None):
     from . import planning
     mid, _ = get_or_create_month(conn, year, month)
     _, items = load_month(conn, year, month)
-    names = {planning.signature(i) for i in items}
-    rows = [r for r in planning.charges(conn, (year, month), items, warnings=warnings) if planning.signature(r) not in names and not planning.contract_match(r, items)]
+    rows = [r for r in planning.charges(conn, (year, month), items, warnings=warnings)
+            if not planning.charge_conflict(conn, r, items, warnings)]
     for row in rows:
         planning.insert(conn, mid, row)
     return len(rows)

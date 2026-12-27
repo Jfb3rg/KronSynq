@@ -65,7 +65,7 @@ function yearCopySummary(plan) {
   for (const entry of plan.months) {
     const name=cap(monthName(entry.month));
     if (entry.exists) {
-      list.append(h("div",{class:"year-existing muted"},name,h("span",null,"Finns redan · behålls")));
+      list.append(h("div",{class:"year-existing muted"},name,h("span",null,entry.blocked || "Finns redan · behålls")));
       continue;
     }
     const amount=(text,value)=>h("div",{class:"planline"},text,amtSpan(value));
@@ -240,6 +240,15 @@ async function createMonth(y,m,src) {
       targetExists=!plan.created;
       submit.textContent=targetExists?"Komplettera":"Skapa månad";
       showDirection();
+    }
+    if (plan.blocked) {
+      request=null;
+      submit.disabled=true;
+      submit.textContent="Kan inte kopiera";
+      fillBox.hidden=true;
+      choices.replaceChildren();
+      summary.replaceChildren(h("p",{class:"info",role:"alert"},plan.blocked));
+      return;
     }
     fillBox.hidden=!plan.can_fill;
     if(reset && mode.value==="select") choices.replaceChildren(...plan.choices.map(i=>

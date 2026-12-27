@@ -251,7 +251,8 @@ class ForecastBasis(ServerMixin, unittest.TestCase):
         self.assertEqual((rows[3]["income"], rows[3]["bills"]), (kr(32000), kr(10000)))
 
     def test_single_occurrence_stops_and_zero_is_a_choice(self):
-        add(self.conn, 2032, 3, "bill", "El", kr(1000), recurring=0)
+        series = self.conn.execute("SELECT series_key FROM items WHERE label='El'").fetchone()[0]
+        add(self.conn, 2032, 3, "bill", "El", kr(1000), recurring=0, series_key=series)
         self.assertEqual(self.forecast()[3]["bills"], kr(9000))
         self.conn.execute("DELETE FROM months WHERE year=2032")
         add(self.conn, 2032, 3, "net_salary", "Lön", 0)
