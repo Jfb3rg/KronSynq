@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.6 · Förberedd lokalt
+## 1.0.6 · Publicerad på main och latest 2026-12-27
 
 - **Månad** visar förfallna manuella utgifter, kommande autogiron, kreditköp och interna avsättningar tydligare. Betalningsfiltren visar summan för urvalet. Öppna en grupp för att lägga till en post där.
 - Under **Månadsval** kan du granska och ändra bruttolön eller levnadsbudget framåt. Du kan ångra hela ändringen i startmånaden och se vad historiken omfattar.

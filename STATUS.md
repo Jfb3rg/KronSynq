@@ -1,8 +1,10 @@
-# KronSynq · 1.0.6 förberedd lokalt
+# KronSynq · 1.0.6 publicerad på main och latest
 
 ## Månad, prognos, jämförelse och kalkyler 2026-12-27
 
-Punkt 30–35 är genomförda i den lokala koden. Av arbetslistans 42 punkter återstår punkt 42, underlaget för Unraid Community Applications. Publicering på main och latest inväntar godkännande. Publicerad version är fortfarande 1.0.5. Ingen ändring av Unraid, dev, Git-taggar eller GitHub-utgåvor.
+Punkt 30–35 är genomförda. Av arbetslistans 42 punkter återstår punkt 42, underlaget för Unraid Community Applications. Efter ägarens godkännande publicerades [5fa1fa9](https://github.com/Jfb3rg/KronSynq/commit/5fa1fa97ac4d92ea553eba99ebaa02ad21d02c7f) på main. Alla 837 tester, bygget och provet med tom datamapp godkändes i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52134344533).
+
+Docker-taggarna `v1.0.6` och `latest` verifierades anonymt i GHCR. Båda pekade på `sha256:f4980cb5dac2cf4259c750d60f6de57bed5b7e9bd2600c41a86b3b41297a403a`. Alla 40 filer i `/app` stämde med den publicerade koden. Ingen Git-tagg eller GitHub-utgåva skapades. Unraid och dev är orörda. Ägaren uppdaterar själv i Unraid.
 
 - **Månadsval → Ändra belopp framåt** för bruttolön och levnadsbudget skyddar klara och avstämda månader samt egna belopp. Förhandsgranskning och sparande har skilda knappar. Ångra gäller hela ändringen från startmånaden.
 - **År → Jämför månader** skiljer saknad månad från noll. Prognosen visar källmånader och när en äldre levnadsbudget används. Beräkningsregeln är oförändrad.
