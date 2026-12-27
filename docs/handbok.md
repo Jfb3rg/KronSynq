@@ -22,9 +22,19 @@ På datorn syns nettoinkomster, räkningar, transport, skattereserv och levnadsb
 
 Tryck på beloppet **Kvar att betala själv** för att se de obetalda posterna. Vid månadsbyte återgår filtret till **Alla**. Länkar från årsdetaljerna och abonnemangshistoriken öppnar rätt grupp och markerar raden. Klicka på antalet betalda poster eller på formelknapparna för att se hur beloppen räknats fram. Under **År** kan du öppna både vanliga årssummor och beloppen för skatt och linser. Årsjämförelsen använder bokförda skattebetalningar. **Bokfört** utgår från ingående saldo, avläsningar, avstämningar, autogiro och bekräftade betalningar. För manuella utgifter krävs en betalmarkering även när utfall finns. **Enligt plan** tar även med obetalda poster. Lönekontot följer det faktiska kassaflödet. En senare start för ingångssaldot flyttar inga inbetalningar till andra konton. Om du arkiverar lönekontot behåller befintliga extrakonton sina egna flöden. Om det nya kontot redan är upplagt väljer du **Använd som lönekonto** under **Skulder & sparande** när det gamla lönekontot har arkiverats. Valet gäller från januari det valda året. Det första bankkonto du skapar efter arkiveringen tar annars över automatiskt. Datumet vid bokfört saldo anger senaste underlagets månad när den är känd.
 
-Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
+**Förfallen** betyder att datumet har passerat för en obetald manuell utgift. **Faktura** vid ett kreditköp betyder att du betalar via kortfakturan. **Senare** gäller en kommande automatisk dragning. En intern avsättning flyttar pengar inom din ekonomi. När du filtrerar ser du summan för hela urvalet, även om du fäller ihop en grupp.
+
+Tryck på en grupprubrik under **Månad** för att fälla ihop eller visa raderna. När gruppen är öppen kan du använda **Lägg till** eller plustecknet på mobil. Du kan alltid välja **+ Ny post** ovanför grupperna. Summan syns även när gruppen är stängd. Webbläsaren minns ditt val. Lånebetalningar ligger under **Lån** och sparöverföringar under **Sparande**. Även räkningar och autogiron med tydliga namn som slutar på exempelvis ”lån” eller ”billån” visas under Lån. Detta påverkar bara grupperingen. Ange typen Lånebetalning och koppla en skuld när amorteringen ska minska skuldsaldot.
+
+**Bruttolön och levnadsbudget framåt**
+
+1. Öppna startmånaden i **Månad** eller **Inkomster**. Välj **Månadsval → Ändra belopp framåt** innan du ändrar beloppet.
+2. Välj bruttolön eller levnadsbudget, fyll i nytt belopp och välj **Granska framåt**. Startmånaden och redan skapade senare månader med samma ursprungsbelopp ingår, även över årsskiftet. Klara och avstämda månader är skyddade. En månad med ett annat belopp, även noll, behåller det.
+3. Läs förslaget och välj **Spara framåt**. Från startmånaden kan du ångra ändringen för alla berörda månader tillsammans. Om du bara skriver i det vanliga beloppsfältet ändras en enda månad.
 
 **Ångra i Månad och Inkomster**
+
+Under **Månadsval → Vad kan jag ångra?** ser du vad historiken omfattar.
 
 - Välj **Ångra senaste** vid månadens namn. Granska ändringen och bekräfta. Fortsätt en ändring i taget för att gå längre tillbaka. Vanliga poster, betalmarkeringar, utfall, bruttolön, levnadsbudget, snabbfälten för transport och skattereserv, anteckning och månadsstatus stöds.
 - **Ångra ändring framåt** finns i månaden där du började. Granska listan över månader och beloppet som ska återställas. En direktredigering följd direkt av ändring framåt hör ihop. Om du sparat något annat emellan visas vilka månader som faktiskt ingår. En tillhörande schemalagd prisändring ångras samtidigt.
@@ -58,6 +68,12 @@ Budgeten räknar med angivet utfall när det finns. **Kassaflöde** visar vad so
 **Kopiering och kortfakturor.** Kreditkortsfaktura är normalt en engångspost. Markera den som återkommande för att ta med budgetbeloppet i kopiering och kassaflödesprognos. Betalstatus och utfall nollställs. En räkning som förfaller månaden före eller efter budgetmånaden behåller den förskjutningen. Ligger datumet längre bort visas ett förslag i målmånaden som behöver kontrolleras. Valutabelopp kopieras med ursprungligt kursunderlag. Skriv in beloppet på nytt om du vill hämta en annan kurs.
 
 **Lånebetalningar.** Om du inte fyllt i utfall används planen. Utfall på 0 kr ger ingen amortering. Om ett annat utfall avviker från fördelningen mellan ränta och amortering blir beräknat saldo okänt. Kontrollera fördelningen i månaden eller registrera ett avläst saldo under Historik. Årsvyn visar inga saldon före kontots eller skuldens startår.
+
+## Jämför månader och följ prognosen
+
+Välj **År → Jämför månader**. Ange två månader och år, till exempel december och januari. Välj **Jämför**. Förändringen är det andra beloppet minus det första. Klicka på en summa för att se underlaget. Under **Ändrade poster** kan du öppna den berörda raden. Rader med samma typ, namn, konto och lån visas tillsammans. Utfall ersätter budget när det finns. Ett streck betyder att en post saknas. Om en hel månad saknas beräknas ingen skillnad. Årsjämförelsen visar hur många månader som finns i respektive år.
+
+Välj ett månadsnamn i **Årsprognos**. Där ser du vilka poster som ingår, vad som är bokfört och varifrån levnadsbudgeten kommer. När en delvis ifylld månad har levnadsbudgeten 0 kr gäller noll den månaden. En senare månad utan egen budget kan fortfarande använda en tidigare levnadsbudget. Om noll ska gälla framåt, kontrollera först att alla återkommande poster är med. När du väljer **Klar** blir hela månaden nytt underlag.
 
 Årsprognosen visar sparade månader med deras registrerade belopp. Om en månad verkar delvis ifylld visas det i tabellen. För senare luckor används då den tidigare budgeten tillsammans med nya återkommande poster. Markera en månad som **Klar** om den är komplett och ska bli nytt underlag. För lån med känt saldo, amortering och ränta anpassas den sista betalningen vid kopiering och i prognosen. Om det finns luckor antar prognosen att amorteringen fortsätter genom luckorna, även över ett årsskifte. Kopieringsförslaget visar antagandet. Inga betalningar sparas för de saknade månaderna. En ny avläsning av skulden får företräde. Kontrollera räntan mot långivarens uppgifter. Sparande ingår i räkningar. Kontantflödet för planerade levnadskostnader uppskattas med levnadsbudgeten. Prognosen skapar inga poster.
 
@@ -173,6 +189,12 @@ Transport är normalt ett månadsbelopp. Ange 0 om kostnaden redan ingår i en r
 **Saldots datum.** Ange år och månad för ett nytt ingångssaldo. Startmånaden för ett känt saldo är låst. Stäm av saldo gäller vid månadens slut och förs vidare utan att skapa transaktioner. Ett senare daterat ingångssaldo gäller från den månad det avser. För lån finns avläst saldo i Historik. Äldre odaterade saldon behåller sin tidigare beräkningsstart när äldre månader tillkommer. Beräknad årskostnad under Ändra konto ger ett sparförslag. Utan angiven kostnad används registrerade uttag för valt år.
 
 Om ett avstämt slutsaldo är negativt, välj **Kontrollera avstämning**. En ny avsättning ändrar inte ett låst slutsaldo. Behåll saldot om det var korrekt. Ändra eller ta bort avstämningen bara om den var felaktig. Kontrollera beloppet innan du använder **Täck från disponibelt**.
+
+## Kalkyler
+
+För underhåll visas resultatet före en eventuell begränsning. Om avdragen överstiger beloppet visas först det negativa resultatet. **Aldrig under 0 kr** begränsar sedan beloppet för varje person separat innan beloppen summeras.
+
+Nya kalkyler får ett eget nummer även om du tar bort en äldre kalkyl. Om ett nummer redan hade återanvänts i en tidigare version kan du fortfarande få en varning. Kontrollera de angivna posterna och det ursprungliga namnet när det finns.
 
 Ange fler än noll månader och minst noll dagar i kalkylerna. Om du bokför samma kalkyl igen i samma månad får du granska de befintliga posterna före en eventuell extra bokning. Det gäller även kopierade kalkylposter.
 

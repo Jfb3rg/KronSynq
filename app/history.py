@@ -160,7 +160,7 @@ def summary(conn, period):
         return None
     token, passed = review_token(item)
     return dict(budget=item["budget"], token=token, passed=passed, action=item["action"], title=LABELS[item["action"]],
-                label=item["label"], periods=[s["period"] for s in item["states"] if s["rows"] or s["added"]],
+                label=item["label"], periods=[s["period"] for s in item["states"] if item["action"] == "month" or s["rows"] or s["added"]],
                 price=bool(item["sid"]), password=item["action"] in CLEAR)
 
 

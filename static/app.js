@@ -166,7 +166,12 @@ function monthOptions(d) {
     actions.append(h("button",{class:"btn",onclick:()=>{menu.close(); action();}},label));
   }
   if (d.available.length>1) add("Komplettera",()=>createMonth(d.year,d.month,d.prev));
+  add("Ändra belopp framåt",()=>forwardMonth(ST.data));
   add("Rensa månad",()=>clearMonth(d));
+  actions.append(h("details",null,h("summary",null,"Vad kan jag ångra?"),
+    h("p",null,"Ångra senaste sparar upp till tio steg per startmånad för rader, belopp, status och rensning. Ändringar framåt ångras tillsammans där du började. Nyare ändringar kan stoppa ångringen."),
+    h("p",null,"Kopiering och Excel-import har egna knappar för att ångra."),
+    h("p",null,"Kontoändringar och byten av betalningsperiod ligger utanför månadshistoriken. För att få tillbaka hela det tidigare läget krävs en säkerhetskopia. Återställning ersätter hela databasen.")));
 }
 
 function currentPeriod(d) {
@@ -200,7 +205,7 @@ function renderMonth(d) {
       h("button", { class: "btn icon", "aria-label": "Föregående månad", disabled: d.prev.year < 1900, onclick: () => gotoPeriod(d.prev.year, d.prev.month) }, "◀"),
       h("h1", { class: "label", style: null }, title),
       h("button", { class: "btn icon", "aria-label": "Nästa månad", disabled: d.next.year > 2200, onclick: () => gotoPeriod(d.next.year, d.next.month) }, "▶")),
-    d.exists ? h("button",{class:"btn month-options-button",onclick:()=>monthOptions(ST.data)},"Månadsval") : null,
+    d.exists ? h("button",{class:"btn month-options-button","aria-label":"Månadsval",onclick:()=>monthOptions(ST.data)},"Månadsval",h("span",{class:"mobile-clear"}," · Rensa")) : null,
     h("button", { class: "btn today", onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
     h("div", { class: "spacer" }),
     d.exists && !incomes ? h("div", { class: "seg", role: "group", "aria-label": "Visa" },
@@ -396,7 +401,7 @@ function paymentField(f) {
 function subscriptionStatus(i) {
   if (!i.eff) return "Ingen kostnad";
   if (i.credit_purchase) return "På kortfaktura";
-  if (i.payment_state==="pending") return i.due_date?"Dras "+i.due_date:"Dras vid månadens början";
+  if (i.payment_state==="pending") return i.due_date?"Dras "+(i.debit_on||i.due_date):"Dras vid månadens början";
   if (i.debit_status) return debitLabel(i);
   if (i.paid) return "Betald";
   return i.method?"Kvar att betala själv":"Betalning ej vald · räknas manuellt";
@@ -412,11 +417,19 @@ function debitLabel(i) {
 }
 
 function paymentBadge(i) {
-  if (i.credit_purchase && i.kind==="card_sub")
+  if (i.credit_purchase)
     return h("span",{class:"auto-debit",title:"Betalas via separat kortfaktura"},"Faktura");
   if (!i.debit_status) return null;
   return h("span",{class:"auto-debit",title:debitLabel(i),"aria-label":debitLabel(i)},
     {pending:"Senare",empty:"—",automatic:"Auto",recorded:i.actual===null?"Betald":"Utfall"}[i.debit_status]);
+}
+
+function paymentNote(it) {
+  if (it.overdue) return h("span",{class:"neg small"},"Förfallen "+it.due_date);
+  if (it.credit_purchase && it.eff) return "Kreditköp · betalas på kortfakturan";
+  if (it.kind==="reserve_alloc") return it.paid || it.actual!==null?"Intern avsättning · överförd":"Intern avsättning";
+  if (it.payment_state==="pending") return it.due_date?"Autogiro "+it.debit_on:"Autogiro vid månadens början";
+  return null;
 }
 
 function sectionItems(d, sec) {
@@ -581,6 +594,7 @@ function itemRow(d, it, sec) {
   bind(method, () => ({ method: method.value }));
   bind(note, () => ({ note: note.value }));
   const badges = [];
+  if (it.overdue || it.kind==="reserve_alloc") badges.push(paymentNote(it));
   if (it.kind==="card_sub") badges.push(monthlyRestart(d,it));
   if (it.kind==="savings_transfer") badges.push(savingsTarget(d,it));
   if (it.kind !== it.display_kind || (it.kind !== sec.add && sec.kinds.length > 1)) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
@@ -637,11 +651,18 @@ function itemCard(d, it, sec) {
   const outflow = sec.key !== "income" && sec.key !== "allocs";
   const chk = paymentBadge(it) || h("input", { type: "checkbox", checked: !!it.paid, "aria-label": `${sec.key === "income" ? "Mottagen" : "Betald"}: ${it.label}`,
     onchange: () => changePaid(it, chk) });
-  const meta = it.kind==="card_sub" ? subscriptionStatus(it) : [it.due_date ? `förfaller ${it.due_date}` : (it.pay_day ? `den ${it.pay_day}:e` : null), it.debit_status?"Autogiro":METHOD_LABEL[it.method || ""] !== "—" ? METHOD_LABEL[it.method] : null,
-    it.actual !== null ? `utfall ${fmt(it.actual)}` : null].filter(Boolean).join(" · ");
+  const note=paymentNote(it);
+  const method=it.debit_status?"Autogiro":METHOD_LABEL[it.method || ""];
+  const details=[
+    !note && it.kind==="card_sub" ? subscriptionStatus(it) : null,
+    it.due_date && !it.overdue && it.payment_state!=="pending" ? "förfaller "+it.due_date : null,
+    it.pay_day ? "den "+it.pay_day+":e" : null,
+    !it.credit_purchase && it.payment_state!=="pending" && method!=="—" ? method : null,
+    it.actual!==null ? "utfall "+fmt(it.actual) : null
+  ].filter(Boolean).join(" · ");
   li.append(
     h("label", { class: "chk" }, chk),
-    h("div", { class: "body clickable", onclick: () => itemDialog(d, it) }, h("div", { class: "name" }, it.label), h("div", { class: "meta" }, meta || (outflow ? "" : d.kinds[it.kind])),it.kind==="savings_transfer"?savingsTarget(d,it):it.kind==="card_sub"?monthlyRestart(d,it):null),
+    h("div", { class: "body clickable", onclick: () => itemDialog(d, it) }, h("div", { class: "name" }, it.label), h("div", { class: "meta" }, note,note && details?" · ":null,details || (note || outflow ? "" : d.kinds[it.kind])),it.kind==="savings_transfer"?savingsTarget(d,it):it.kind==="card_sub"?monthlyRestart(d,it):null),
     h("div", { class: "amtcol clickable", onclick: () => itemDialog(d, it) }, amtSpan(it.eff)),
     h("button", { class: "btn ghost open", "aria-label": `Ändra ${it.label}`, onclick: () => itemDialog(d, it) }, "Ändra"));
   return li;
@@ -652,10 +673,14 @@ function itemRequest(it, method, data, suffix="") {
 }
 
 async function changePaid(it, box) {
+  const focused=document.activeElement===box;
   box.disabled = true;
   try {
     if (!await saveItem(it, {paid:box.checked})) box.checked = !!it.paid;
-  } finally { box.disabled = false; }
+  } finally {
+    box.disabled=false;
+    if(focused && box.isConnected && document.activeElement===document.body) box.focus({preventScroll:true});
+  }
 }
 
 // Varje svar innehåller hela månaden. Spara i ordning så äldre svar inte ersätter nya summor.
@@ -759,9 +784,10 @@ async function saveRow(it, patch) {
         const sec = incomeView() ? {key:"income"} : SECTIONS.find(sec => sec.kinds.includes(it.display_kind));
         const checkbox = $('input[type="checkbox"]',row);
         if ("due_date" in patch) $(".c-date input",row).classList.toggle("dated",!!it.due_date);
-        if (oldDebit!==it.debit_status || (it.debit_status && "actual" in patch) || ("method" in patch && it.kind==="card_sub")) {
+        if (oldDebit!==it.debit_status || (it.debit_status && "actual" in patch) || "method" in patch ||
+            "due_date" in patch || oldPayment!==it.payment_state || (it.kind==="reserve_alloc" && ("paid" in patch || "actual" in patch))) {
           const fresh=itemRow(r,it,sec);
-          $(".c-paid",row).replaceWith($(".c-paid",fresh));
+          if (!checkbox || !$("input[type=checkbox]",fresh)) $(".c-paid",row).replaceWith($(".c-paid",fresh));
           const badges=$(".lbl > .row:nth-child(2)",row);
           const updated=$(".lbl > .row:nth-child(2)",fresh);
           if(badges) badges.remove();
@@ -779,8 +805,9 @@ async function saveRow(it, patch) {
           buttons[0].setAttribute("aria-label","Ändra " + it.label);
           buttons[1].setAttribute("aria-label","Ta bort " + it.label);
         }
-        if ("paid" in patch && !it.debit_status && it.kind!=="card_sub") {
+        if ("paid" in patch && !it.debit_status && !it.credit_purchase) {
           $('input[type="checkbox"]',card).checked = !!it.paid;
+          $(".meta",card).replaceWith($(".meta",itemCard(r,it,sec)));
           card.classList.toggle("paid", !!it.paid);
         } else card.replaceWith(itemCard(r,it,sec));
       }
@@ -1124,7 +1151,7 @@ async function undoChange(d) {
     delete:"Posten läggs tillbaka i "+month+".",
     edit:"Posten återställs i "+month+".",
     status:"Föregående månadsstatus återställs för "+month+".",
-    month:"Uppgiften återställs för "+month+"."
+    month:"Uppgiften återställs för "+change.periods.map(periodName).join(", ")+"."
   };
   const body=h("div",{class:"forward-preview"},
     h("h3",null,change.title),
@@ -1159,7 +1186,7 @@ function paintUndo(d) {
   button.hidden=!d.last_change;
   if (!d.last_change) return;
   const c=d.last_change;
-  button.textContent=c.password?"Ångra rensning":c.action==="forward"?"Ångra ändring framåt":"Ångra senaste";
+  button.textContent=c.password?"Ångra rensning":(c.action==="forward" || (c.action==="month" && c.periods.length>1))?"Ångra ändring framåt":"Ångra senaste";
   button.title=c.title+(c.label?" · "+c.label:"");
   button.onclick=()=>undoChange(d);
 }

@@ -692,8 +692,9 @@ def next_basis(conn, basis, month, items):
         rows = [dict(i, origin=i.get("origin", period)) for i in merge_template(template, items)]
         fields = {k: month[k] or basis["month"][k] for k in ("gross", "living_budget")}
         return dict(basis, month=dict(basis["month"], **fields), rows=rows,
+                    living_origin=period if month["living_budget"] else basis["living_origin"],
                     partial=[*basis["partial"], period]), True
-    return dict(month=month, period=period, partial=[],
+    return dict(month=month, period=period, living_origin=period, partial=[],
                 rows=[dict(i, origin=period) for i in recurring_rows(items)]), False
 
 
@@ -756,6 +757,11 @@ def forecast(conn, year):
                 month=m,
                 planned=bool(month), schedule_warnings=schedule_warnings,
                 partial=partial, basis=source, warnings=warnings,
+                living=sm["living_budget"],
+                allocations=sm["allocs_total"],
+                living_origin=basis["living_origin"] if basis else None,
+                next_living=basis["month"]["living_budget"] if basis else 0,
+                entries=forecast_entries(items, (year, m) if month else None),
                 income=sm["income_total"],
                 bills=sm["bills_total"],
                 savings=sm["savings_budget"],
@@ -766,3 +772,48 @@ def forecast(conn, year):
             )
         )
     return result
+
+
+def forecast_entries(items, period):
+    """Samma tecken och undantag som i det samlade kassaflödet."""
+    result = []
+    today = calc.iso_today()
+    for item in items:
+        kind = item["kind"]
+        value = calc.eff(item)
+        credit = calc.is_credit_purchase(item)
+        cash = 0 if kind == calc.ALLOC_KIND or credit else value if kind in calc.INCOME_KINDS else -value
+        result.append(dict(
+            label=item["label"], kind=kind, id=item.get("id"), origin=period or item.get("origin"),
+            amount=value, cash=cash, credit=credit, budget=item["budget"],
+            actual=cash if period and calc.booked(item, dict(year=period[0], month=period[1]), today) else 0,
+        ))
+    return result
+
+
+def compare_months(conn, first, second):
+    """Jämför effektiva belopp. Behåll källraderna även vid namnlikhet."""
+    accounts = calc.accounts_by_id(conn)
+    columns = []
+    groups = {}
+    for index, period in enumerate((first, second)):
+        month, items = calc.load_month(conn, *period)
+        if not month:
+            columns.append(None)
+            continue
+        totals = calc.summarize(month, items, accounts)
+        columns.append({k: totals[k] for k in calc.METRICS})
+        for item in items:
+            key = signature(item)
+            pair = groups.setdefault(key, [[], []])
+            pair[index].append(dict(id=item["id"], kind=item["kind"], label=item["label"],
+                                    amount=calc.eff(item), source_ref=item.get("source_ref")))
+    diffs = []
+    if all(columns):
+        for (kind, _, aid, did), pair in groups.items():
+            if sorted(r["amount"] for r in pair[0]) == sorted(r["amount"] for r in pair[1]):
+                continue
+            values = [sum(r["amount"] for r in side) if side else None for side in pair]
+            diffs.append(dict(kind=kind, label=(pair[0] or pair[1])[0]["label"], rows=pair,
+                              amounts=values, difference=(values[1] or 0) - (values[0] or 0)))
+    return dict(columns=columns, changes=diffs)

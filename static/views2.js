@@ -64,6 +64,7 @@ VIEWS.ar = async (args, tok) => {
   const main = $("#main");
   main.replaceChildren(
     h("div", { class: "toolbar" }, h("h1", null, "Årsöversikt"), h("div", { class: "spacer" }), ysel, csel,
+      h("button",{class:"btn",onclick:()=>compareMonths(d)},"Jämför månader"),
       h("button", { class: "btn", onclick: async () => download(await api("GET", `/api/export/${y}.xlsx`), `kronsynq-${y}.xlsx`) }, "Exportera XLSX")),
     tiles,
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Månad för månad"), h("span", { class: "muted small" }, "Klicka på en månad för att öppna den")),
@@ -205,7 +206,11 @@ async function drillDialog(year, metric, month, label) {
 }
 
 function compareCard(a, b) {
+  const count=d=>d.months.filter(m=>m.exists).length;
+  const coverage=d=>d.year+" · "+count(d)+" av 12 månader";
   return h("section", { class: "card" }, h("h2", null, `Jämförelse ${a.year} mot ${b.year}`),
+    h("p",{class:count(a)===count(b)?"muted":"info"},coverage(a)+" · "+coverage(b)+
+      (count(a)===count(b)?"":". Åren har olika många registrerade månader. Summorna gäller bara registrerade månader.")),
     h("div", { class: "tablewrap" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, "Post"), h("th", { class: "r" }, a.year), h("th", { class: "r" }, b.year), h("th", { class: "r" }, "Skillnad"))),
       h("tbody", null, [...YEAR_ROWS, ["tax_actual","Faktisk skattekostnad"],["lenses_actual","Betalda linser"]].map(([k, label]) => {
@@ -960,4 +965,57 @@ function fxCard(fx) {
     h("h3", { style: null }, "Manuella reservkurser"),
     h("div", { class: "row" }, fbInputs.map(([c, i]) => field(c, i)),
       h("button", { class: "btn", onclick: async () => { const p = {}; for (const [c, i] of fbInputs) p[`fx_fallback_${c}`] = parseRate(i.value); try { await saveSettings(originalRates,p); toast("Reservkurser sparade"); } catch (e) { toast(e.message,true); } } }, "Spara reservkurser")));
+}
+
+function compareMonths(d) {
+  const last=d.months.filter(m=>m.exists).at(-1)?.month || ST.month || 1;
+  const end=d.year===1900 && last===1?2:last;
+  const defaults=[[end===1?d.year-1:d.year,end===1?12:end-1],[d.year,end]];
+  const pickers=defaults.map(([y,m],i)=>{
+    const label=i?"Till":"Från";
+    const year=h("input",{type:"number",min:1900,max:2200,value:y,"aria-label":label+" år"});
+    const month=select(MONTHS.map((n,j)=>[j+1,cap(n)]),m,{"aria-label":label+" månad"});
+    return {box:h("div",{class:"compare-period"},h("strong",null,label),month,year),
+      value:()=>[year.valueAsNumber,Number(month.value)]};
+  });
+  const result=h("div",{"aria-live":"polite",class:"year-detail"});
+  let generation=0;
+  const controls=h("div",{class:"compare-controls",oninput:()=>{generation++; result.replaceChildren();}},
+    pickers.map(p=>p.box));
+  dialog("Jämför månader",h("div",null,controls,result),[{label:"Stäng"},
+    {label:"Jämför",cls:"primary",keepOpen:true,onClick:async()=>{
+      const periods=pickers.map(p=>p.value());
+      if(periods.some(([y])=>!Number.isInteger(y)||y<1900||y>2200)) throw new Error("Välj år mellan 1900 och 2200.");
+      const version=++generation;
+      const comparison=await api("GET","/api/compare/"+periods.flat().join("/"));
+      if(version===generation) result.replaceChildren(comparisonTable(periods,comparison));
+    }}],{wide:true,noFocus:true});
+}
+
+function comparisonTable(periods,{columns,changes}) {
+  const missing=columns.includes(null);
+  const number=(value,action)=>value==null?"–":h("button",{class:"amount-link",onclick:action},amtSpan(value));
+  const heading=()=>h("thead",null,h("tr",null,h("th",null,"Post"),
+    periods.map(p=>h("th",{class:"r"},period(p))),h("th",{class:"r"},"Förändring")));
+  const table=rows=>detailTable(h("table",null,heading(),h("tbody",null,rows)));
+  const diff=v=>h("td",{class:"r"},v==null?"–":amtSpan(v,{plus:true}));
+  const lines=YEAR_ROWS.filter(([k])=>YEAR_SUMS.includes(k)||["living_budget","gross","allocs_total"].includes(k));
+  return h("div",null,periods.map((p,i)=>columns[i]?null:h("p",{class:"info"},period(p)+" saknar budget. Ingen skillnad beräknas.")),
+    h("p",{class:"small muted"},"Välj ett belopp för att öppna underlaget. Förändringen räknas från första till andra månaden."),
+    table(lines.map(([k,label])=>h("tr",null,h("td",null,label),periods.map(([y,m],i)=>
+      h("td",{class:"r"},number(columns[i]?.[k],()=>drillDialog(y,k,m,label)))),diff(missing?null:columns[1][k]-columns[0][k])))),
+    missing?null:h("section",null,h("h3",null,"Ändrade poster"),
+      !changes.length?h("p",null,"Inga ändrade radbelopp."):h("div",null,
+        h("p",{class:"small muted"},"Utfall går före budget. Samma namn, typ, konto och lån grupperas. Streck betyder att posten saknas."),
+        table(changes.map(c=>h("tr",null,
+          h("td",null,c.label,h("div",{class:"small muted"},KINDS[c.kind])),
+          c.rows.map((rows,i)=>{
+            const [year,month]=periods[i];
+            const open=row=>openYearItem({...row,year,month});
+            return h("td",{class:"r"},number(c.amounts[i],()=>{
+              if(rows.length===1) return open(rows[0]);
+              dialog(c.label+" · "+periodName(periods[i]),h("div",null,rows.map(row=>
+                h("p",null,h("button",{class:"amount-link",onclick:()=>open(row)},row.label+" · "+fmt(row.amount)+" "+(row.source_ref||""))))));
+            }));
+          }),diff(c.difference)))))));
 }

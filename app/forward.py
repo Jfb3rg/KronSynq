@@ -96,3 +96,45 @@ def apply(conn, source, plan, ids, amount, fx):
                      "orig_amount=CASE WHEN orig_currency='SEK' THEN ? ELSE orig_amount END WHERE id=?",
                      [(amount, fx, amount, iid) for iid in ids])
     db.audit(conn, "budget_forward", (source["id"], len(ids)))
+
+
+MONTH_FIELDS = {"gross": "Bruttolön", "living_budget": "Levnadsbudget"}
+
+
+def month_preview(conn, start, field, before, amount):
+    """Följ bara samma belopp i redan skapade månader. En nolla är också ett belopp."""
+    if field not in MONTH_FIELDS or amount == before:
+        raise ValueError("Ange ett nytt belopp för bruttolön eller levnadsbudget.")
+    rows = db.rows(conn.execute(
+        "SELECT m.*,s.value AS status FROM months m LEFT JOIN meta s ON s.key='month-status-'||m.id "
+        "WHERE (year,month)>=(?,?) ORDER BY year,month", start))
+    if not rows or (rows[0]["year"], rows[0]["month"]) != start or rows[0][field] != before:
+        raise ValueError("Startmånaden har ändrats. Ladda om månaden.")
+    checks = set(map(tuple, conn.execute(
+        "SELECT year,month FROM reserve_checks UNION SELECT year,month FROM debt_balances")))
+    months = []
+    for row in rows:
+        period = row["year"], row["month"]
+        reason = None
+        if row["status"] == "done":
+            reason = "Klar månad"
+        elif period in checks:
+            reason = "Avstämd månad"
+        elif row[field] != before:
+            reason = "Eget belopp"
+        months.append(dict(period=period, amount=row[field], reason=reason))
+    if months[0]["reason"]:
+        raise ValueError("Välj en startmånad som varken är klar eller avstämd.")
+    return dict(months=months, revision=planning.digest([field, amount, rows, months]))
+
+
+def apply_month(conn, plan, field, amount):
+    from . import history
+
+    if field not in MONTH_FIELDS:
+        raise ValueError("Okänd månadsuppgift.")
+    states = [history.snapshot(conn, row["period"]) for row in plan["months"] if not row["reason"]]
+    conn.executemany(f"UPDATE months SET {field}=? WHERE id=?",
+                     [(amount, state["month"]["id"]) for state in states])
+    history.record(conn, states, "month", label=MONTH_FIELDS[field])
+    db.audit(conn, "month_forward", (field, len(states)))

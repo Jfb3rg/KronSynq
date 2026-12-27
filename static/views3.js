@@ -135,6 +135,13 @@ function calcEditor(c) {
   dialog(c.id ? c.name : "Ny kalkyl – " + CALC_TYPES[c.type], h("div", { class: "calc-editor" }, field("Kalkylens namn", name), rowsBox, out), btns);
 }
 
+/* Numret kan ha återanvänts före 1.0.6. Visa radens ursprung när det skiljer sig från kalkylens namn. */
+function calcOrigin(rows, name) {
+  const names = rows.map((r) => /^Från kalkyl: (.+?)\. (?:Underhåll totalt|Per månad) = /.exec(r.note || "")?.[1])
+    .filter((n) => n && n !== name);
+  return names.length ? ` Bokfört från ${[...new Set(names)].map((n) => `”${n}”`).join(", ")}, ett tidigare namn eller en borttagen kalkyl.` : "";
+}
+
 function bookCalc(c) {
   if (c.preview.error) { toast(c.preview.error, true); return; }
   const y = h("input", { type: "number", value: ST.year }), m = select(MONTHS.map((n, i) => [i + 1, cap(n)]), ST.month);
@@ -149,13 +156,13 @@ function bookCalc(c) {
       const data = {year:Number(y.value), month:Number(m.value), kind:kind.value,
         label:label.value, expected_total:c.preview.total};
       const month = await api("GET",`/api/month/${data.year}/${data.month}`);
-      const rows = month.items.filter(i=>i.series_key==="calc-"+c.id)
-        .map(({id,label,budget,actual,paid})=>({id,label,budget,actual,paid})).sort((a,b)=>a.id-b.id);
+      const booked = month.items.filter(i=>i.series_key==="calc-"+c.id);
+      const rows = booked.map(({id,label,budget,actual,paid})=>({id,label,budget,actual,paid})).sort((a,b)=>a.id-b.id);
       if(rows.length) {
         const existing=rows.map(r=>r.label+" ("+fmt(r.actual??r.budget)+")").join(", ");
         const confirmed=await confirmDialog("Kalkylen finns redan",
           period([data.year,data.month])+" innehåller redan "+existing+
-          ". Vill du lägga till ytterligare "+fmt(data.expected_total)+"?", "Lägg till en gång till");
+          "."+calcOrigin(booked, c.name)+" Vill du lägga till ytterligare "+fmt(data.expected_total)+"?", "Lägg till en gång till");
         if(!confirmed) return false;
         data.confirmed_rows=rows;
       }

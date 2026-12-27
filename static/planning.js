@@ -282,6 +282,9 @@ function payments(d) {
     h("progress",{value:paid,max:total||1,"aria-label":"Betalningar"}),
     pending || ST.filter===3 ? h("button",{class:"btn","aria-pressed":String(ST.filter===3),
       onclick:()=>{ST.filter=ST.filter===3?0:3;renderMonth(ST.data);}},"Kommande autogiro ("+pending+")"):null,
+    ST.filter?h("strong",{class:"filter-total small",role:"status"},
+      ["","Kvar att betala själv","Betalda","Kommande autogiro"][ST.filter]+" · "+
+      fmt([0,d.summary.remaining,d.summary.paid_total,d.summary.auto_pending][ST.filter])):null,
     h("div",{class:"spacer"}),
     h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
     h("div",{class:"seg layout-choice",role:"group","aria-label":"Månadsvy"},
@@ -300,10 +303,114 @@ function forecastCard(d) {
     (r.basis ? "Från "+periodName([r.basis.year, r.basis.month]) : "Bara scheman");
   return h("section",{class:"card"},h("h2",null,"Årsprognos · "+d.year),
     h("p",null,"Faktiskt kassaflöde + återstående plan = prognos. Utfall ersätter budget. Markera manuella utgifter som betalda när pengarna har dragits. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Betalda poster utan angivet utfall räknas till budgetbeloppet. Levnadsbudgeten ingår i planen."),
-    h("p",{class:"muted small"},"Sparade månader visar sina egna poster. För månader som saknas används återkommande poster från tidigare budget och schemalagda abonnemang. Prognosen sparar inga rader."),
+    h("p",{class:"muted small"},"Sparade månader visar sina egna poster. För månader som saknas används återkommande poster från tidigare budget och schemalagda abonnemang. Välj månaden i tabellen för att se underlaget. Prognosen sparar inga rader."),
     warnings.length?h("div",{class:"info small"},warnings.map(text=>h("p",null,text))):null,
     h("div",{class:"tablewrap"},h("table",{class:"forecast"},
       h("thead",null,h("tr",null,h("th",null,"Månad"),cols.map(c=>h("th",{class:"r"},c[1])))),
-      h("tbody",null,d.forecast.map(r=>h("tr",null,h("th",null,cap(MONTHS_SHORT[r.month-1]),h("div",{class:"small muted"},source(r))),values([r])))),
+      h("tbody",null,d.forecast.map(r=>h("tr",null,h("th",null,
+        h("button",{class:"amount-link","aria-label":"Visa prognos för "+periodName([d.year,r.month]),
+          onclick:()=>forecastDetails(d.year,r)},cap(MONTHS_SHORT[r.month-1])),
+        h("div",{class:"small muted"},source(r),r.partial && r.living===0 && r.next_living?
+          " · 0 kr här, "+fmt(r.next_living)+" förs vidare":null)),values([r])))),
       h("tfoot",null,h("tr",null,h("th",null,"Året"),values(d.forecast))))));
+}
+
+function forwardMonth(d) {
+  const keys=[["living_budget","Levnadsbudget"],["gross","Bruttolön"]];
+  const choice=select(keys,incomeView()?"gross":"living_budget");
+  const input=amountInput(d.data[choice.value]);
+  const result=h("div",{class:"forward-preview","aria-live":"polite"});
+  const path="/api/month/"+d.year+"/"+d.month+"/forward/";
+  let approved=null, generation=0;
+  function reset() {
+    generation++;
+    approved=null;
+    submit.hidden=true;
+    $(".dialog-error",el)?.remove();
+    result.replaceChildren();
+  }
+  const body=h("div",null,
+    h("p",null,"Ändra från "+periodName([d.year,d.month])+" och framåt i redan skapade månader med samma belopp."),
+    field("Månadsuppgift",choice),field("Nytt belopp",input),result);
+  const {el}=dialog("Ändra belopp framåt",body,[{label:"Avbryt"},{label:"Granska framåt",cls:"review-month",keepOpen:true,onClick:async()=>{
+    if(approved) return;
+    const version=generation;
+    const data={field:choice.value,before:d.data[choice.value],amount:readAmount(input,{allowEmpty:false})};
+    const plan=await api("POST",path+"preview",data);
+    if(version!==generation) return false;
+    approved={...data,revision:plan.revision};
+    const count=plan.months.filter(r=>!r.reason).length;
+    submit.hidden=false;
+    result.replaceChildren(h("p",{class:"info"},fmt(data.before)+" → "+fmt(data.amount)+" · "+
+      count+(count===1?" månad":" månader")+". Ångra allt tillsammans i "+periodName([d.year,d.month])+"."),
+      ...plan.months.map(r=>h("div",{class:"planline"},period(r.period),
+        h("span",{class:r.reason?"muted":"pos"},r.reason?r.reason+" · behåller "+fmt(r.amount):"Ändras"))));
+  }},{label:"Spara framåt",cls:"primary",onClick:async()=>{
+    if(!approved) return false;
+    const payload=approved;
+    reset();
+    input.disabled=choice.disabled=true;
+    try {
+      const saved=await api("POST",path+"apply",payload);
+      if (currentPeriod(saved)) renderMonth(saved);
+      toast("Beloppet har sparats.");
+    } finally {input.disabled=choice.disabled=false;}
+  }}]);
+  const submit=$(".d-foot .primary",el), review=$(".review-month",el);
+  // Granska stannar vid fältet. Varken dubbelklick eller Enter i fältet kan bekräfta.
+  body.insertBefore(review,result);
+  submit.hidden=true;
+  input.onkeydown=e=>{
+    if(e.key==="Enter") {
+      e.stopPropagation();
+      e.preventDefault();
+      if(!e.repeat) review.click();
+    }
+  };
+  choice.onchange=()=>{input.value=fmtIn(d.data[choice.value]);reset();};
+  input.oninput=reset;
+}
+
+function detailTable(table) {
+  const labels=$$("thead th",table).map(th=>th.textContent);
+  for(const row of $$("tbody tr,tfoot tr",table)) {
+    let col=0;
+    for(const cell of row.cells) {
+      if(col) cell.dataset.title=labels[col];
+      col+=cell.colSpan;
+    }
+  }
+  return h("div",{class:"tablewrap"},table);
+}
+
+function forecastDetails(year,r) {
+  const selected=[year,r.month];
+  const zero=r.partial && r.living===0 && r.next_living!==0;
+  const origin=r.living_origin;
+  const note=zero?"Här gäller 0 kr. För senare tomma månader används "+fmt(r.next_living)+" från "+
+    periodName(origin)+". Komplettera först alla återkommande poster. När du markerar månaden som klar ersätter hela månaden det tidigare underlaget, även levnadsbudgeten på 0 kr.":
+    !r.planned && origin?"Levnadsbudgeten kommer från "+periodName(origin)+".":
+    !r.planned?"Ingen tidigare budget. Bara schemalagda debiteringar ingår.":
+    r.living===0?"Levnadsbudgeten är 0 kr och förs vidare som noll.":"Månadens egen levnadsbudget används.";
+  const num=v=>h("td",{class:"r"},amtSpan(v));
+  const entry=i=>{
+    const [y,m]=i.origin||[];
+    const label=i.id && i.origin?h("button",{class:"amount-link",onclick:()=>openYearItem({...i,year:y,month:m})},i.label):i.label;
+    const type=i.credit?"Kreditköp · betalas via faktura":i.kind==="reserve_alloc"?"Intern avsättning":KINDS[i.kind];
+    return h("tr",null,h("td",null,label,h("div",{class:"muted small"},type+" · "+(i.origin?periodName(i.origin):"Betalningsschema"),
+      i.budget!==i.amount?" · budget "+fmt(i.budget):null)),
+      num(i.amount),num(i.actual),num(i.cash));
+  };
+  dialog("Prognos för "+periodName(selected),h("div",{class:"year-detail"},
+    h("p",null,"Utfall "+fmt(r.actual)+" och återstående plan "+fmt(r.remaining)+" ger "+fmt(r.cash)+" netto."),
+    h("p",{class:zero?"info":"muted"},note),
+    [...r.schedule_warnings,...r.warnings].map(w=>h("p",{class:"small"},w)),
+    detailTable(h("table",null,
+      h("thead",null,h("tr",null,["Underlag","Belopp","Utfall netto","Prognos netto"].map((t,i)=>h("th",{class:i?"r":null},t)))),
+      h("tbody",null,r.entries.map(entry),h("tr",null,h("td",null,"Levnadsbudget"),num(r.living),num(0),num(-r.living))),
+      h("tfoot",null,h("tr",null,h("th",{colspan:2},"Netto"),num(r.actual),num(r.cash))))),
+    h("p",{class:"small muted"},"Belopp visar utfall om angivet, annars budget. Interna avsättningar och kreditköp påverkar budgeten. Kreditkortsfakturan räknas i kassaflödet."),
+    h("p",null,"Möjligt extra sparande "+fmt(r.extra)+" efter inkomster "+fmt(r.income)+", räkningar "+fmt(r.bills)+
+      ", avsättningar "+fmt(r.allocations)+" och levnadsbudget "+fmt(r.living)+". Planerat sparande "+fmt(r.savings)+" ingår i räkningarnas budget.")),
+    [{label:"Stäng"}],{wide:true,noFocus:true});
 }

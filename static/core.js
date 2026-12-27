@@ -153,6 +153,7 @@ function dialog(title, body, buttons = [], opts = {}) {
       onclick: async (e) => {
         e.preventDefault();
         const button=e.currentTarget;
+        $(".dialog-error",d)?.remove();
         button.disabled=true; button.setAttribute("aria-busy","true");
         try {
           const r = b.onClick ? await b.onClick(close) : undefined;

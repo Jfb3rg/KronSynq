@@ -867,11 +867,12 @@ def calc_preview(ctype, params):
             other = _amt(p, "other_deduction")
             ded = _calc_ore(days * per_day, 1, name) + other
             res = base - ded
+            text = f"{name}: {_f(base)} − ({float(days):g} dagar × {_f(per_day)} + {_f(other)}) = {_f(res)}"
             if params.get("floor_zero", True) and res < 0:
                 res = 0
+                text += f". Aldrig under 0 kr ger {_f(res)}"
             total += res
-            lines.append({"label": name, "amount": res,
-                          "text": f"{name}: {_f(base)} − ({float(days):g} dagar × {_f(per_day)} + {_f(other)}) = {_f(res)}"})
+            lines.append({"label": name, "amount": res, "text": text})
         return {"lines": lines, "total": total, "text": f"Underhåll totalt = {_f(total)}"}
     if ctype in ("boende", "parkering", "fordon", "fri"):
         total = 0

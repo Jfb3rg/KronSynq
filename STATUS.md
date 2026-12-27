@@ -1,4 +1,17 @@
-# KronSynq · 1.0.5 publicerad på main och latest
+# KronSynq · 1.0.6 förberedd lokalt
+
+## Månad, prognos, jämförelse och kalkyler 2026-12-27
+
+Punkt 30–35 är genomförda i den lokala koden. Av arbetslistans 42 punkter återstår punkt 42, underlaget för Unraid Community Applications. Publicering på main och latest inväntar godkännande. Publicerad version är fortfarande 1.0.5. Ingen ändring av Unraid, dev, Git-taggar eller GitHub-utgåvor.
+
+- **Månadsval → Ändra belopp framåt** för bruttolön och levnadsbudget skyddar klara och avstämda månader samt egna belopp. Förhandsgranskning och sparande har skilda knappar. Ångra gäller hela ändringen från startmånaden.
+- **År → Jämför månader** skiljer saknad månad från noll. Prognosen visar källmånader och när en äldre levnadsbudget används. Beräkningsregeln är oförändrad.
+- Kalkylnummer reserveras även utifrån äldre bokningar och ångerhistorik. Om samma nummer redan återanvänts kan det vara omöjligt att skilja ett namnbyte från en borttagen kalkyl. Då visas fortfarande en varning med ursprungsnamnet när det går att läsa ut. Historiska poster skrivs inte om.
+- Alla 837 tester godkändes i tre grupper med 279 unika prov vardera. Inga hoppades över. 23 nya tester ingår.
+- Chromium på 320, 390, 768 och 1 440 pixlar i ljust och mörkt tema. Samtliga 32 vyer för månad, ändring framåt, jämförelse och prognos öppnades utan registrerade sidfel eller sidöverflöde. Alla JavaScript-filer klarade syntaxkontrollen.
+- Nätisolerade Docker-prov med fiktiva uppgifter från 1.0.5 och med tom datamapp. Både standardmapp och separat kopiemapp provades. Omstart, ångring, återställning, konton, historik, årssummor och alla 40 programfiler verifierades. Databasschema 4 är oförändrat. Även start utan root, hälsokontroll, ikon, nytt konto, jämförelse och årsprognos via HTTP godkändes.
+
+## 1.0.5 publicerad på main och latest
 
 ## Abonnemang, valuta och aviseringar 2026-12-27
 

@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 1.0.6 · Förberedd lokalt
+
+- **Månad** visar förfallna manuella utgifter, kommande autogiron, kreditköp och interna avsättningar tydligare. Betalningsfiltren visar summan för urvalet. Öppna en grupp för att lägga till en post där.
+- Under **Månadsval** kan du granska och ändra bruttolön eller levnadsbudget framåt. Du kan ångra hela ändringen i startmånaden och se vad historiken omfattar.
+- **År** kan jämföra två valfria månader, även över årsskiftet. Du kan öppna ändrade poster och se hur många månader som ingår i varje år.
+- **Årsprognos** visar underlaget för varje månad och förklarar när en tidigare levnadsbudget förs vidare.
+- Nya kalkyler får egna nummer även efter borttagning. Underhåll visar resultatet före begränsning till noll för varje person.
+
 ## 1.0.5 · Publicerad på main och latest 2026-12-27
 
 - Under Abonnemang kan du granska och välja ändringar i redan skapade månader efter prisbyte, uppsägning eller återstart. Du kan ångra de valda ändringarna tillsammans.

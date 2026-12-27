@@ -138,3 +138,11 @@ Kontrollera arkivering av extrakonto både före och efter lönekontot. Återakt
 Prova Abonnemang med engångsköp, livstidslicens, saknat pris, äkta nollpris och nästa debitering över årsskiftet. Kontrollera att en ändrad kurs visas separat från det låsta kronbeloppet, även vid återstart till samma utländska pris. Aviseringar är enbart lokala. Samma debitering ska ge högst ett betalningsbesked.
 
 Granskningen av månadsrader ska läsa utan att skriva och pröva urval och underlag igen i samma transaktion som sparandet. Kontrollera uppehåll, återstart, flytt till nästa år, kreditköp, samtidiga ändringar och ångring över flera månader med återanvända radnummer. Kontrollera att varken historik, betalda rader, utfall, avstämningar eller klara månader skrivs över. Prova pris, kurs, sparat belopp och kalender på smal mobil.
+
+## Kontroller från 1.0.6
+
+Prova bokföring, borttagning och nytt kalkylnummer med äldre bokningar, ångerhistorik, kopior och återläst databas. Håll kvar varningen vid osäker äldre koppling. Ändra aldrig historiska rader utifrån en gissning om kalkylens namn. Prova underhåll med två personer och regeln Aldrig under 0 kr både på och av.
+
+Kontrollera manuella förfallodagar, kommande autogiro, kreditköp, interna avsättningar med utfall, tangentbordsfokus och filterbelopp. Granskning framåt får aldrig spara vid dubbelklick eller Enter i beloppsfältet. Prova ändrat underlag, avstämning, klar månad, noll och gemensam ångring över årsskifte.
+
+Stäm av prognosens underlag mot utfall, plan och levnadsbudget. Jämför december med januari, saknad månad, nollrad och flera likadana namn. Kontrollera länkar till rätt underlag på smal mobil och dator.

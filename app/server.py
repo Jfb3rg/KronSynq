@@ -22,7 +22,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -336,6 +336,7 @@ def month_payload(conn, y, m):
     labels = investment_labels()
     restart = restart_candidates(conn, y, m, mo, items)
     schedules = item_schedules(conn, y, m)
+    today = calc.iso_today()
     for i in items:
         # Samma råa rad som i _item_month, före härledda fält och JSON-avkodning.
         i["revision"] = planning.digest(dict(i, year=y, month=m))
@@ -344,8 +345,11 @@ def month_payload(conn, y, m):
         i["eff"] = calc.eff(i)
         i["forward"] = forward.supported(i)
         i["idle_subscription"] = calc.idle_subscription(i)
-        i["debit_status"] = calc.debit_status(i, mo)
+        i["debit_status"] = calc.debit_status(i, mo, today)
+        if i["debit_status"] == "pending":
+            i["debit_on"] = max(i["due_date"] or "", f"{y:04d}-{m:02d}-01")
         i["payment_state"] = calc.payment_state(i, i["debit_status"])
+        i["overdue"] = bool(i["payment_state"] == "unpaid" and i["due_date"] and i["due_date"] < today)
         i["investment"] = is_investment(i, accounts, labels)
         i["display_kind"] = calc.display_kind(i)
         i["credit_purchase"] = calc.is_credit_purchase(i)
@@ -1099,6 +1103,31 @@ def cover_shortage(req, iid):
                                                      f"Underskott vid {it['label']}"))
         req.conn.execute("UPDATE items SET ack=1 WHERE id=?", (it["id"],))
     return month_payload(req.conn, it["year"], it["month"])
+
+
+@route("POST", r"/api/month/(\d{4})/(\d{1,2})/forward/(preview|apply)")
+def month_forward(req, y, m, action):
+    period = v_ym(y, m)
+    data = req.json()
+    field = v_str(data.get("field"), "Månadsuppgift")
+    before = v_int(data.get("before"), "Tidigare belopp", 0)
+    amount = v_int(data.get("amount"), "Nytt belopp", 0)
+    try:
+        with request_tx(req):
+            plan = forward.month_preview(req.conn, period, field, before, amount)
+            if action == "preview":
+                return plan
+            if data.get("revision") != plan["revision"]:
+                raise ApiError(409, "Underlaget har ändrats. Granska månaderna igen.")
+            forward.apply_month(req.conn, plan, field, amount)
+    except ValueError as exc:
+        raise ApiError(400, str(exc))
+    return month_payload(req.conn, *period)
+
+
+@route("GET", r"/api/compare/(\d{4})/(\d{1,2})/(\d{4})/(\d{1,2})")
+def compare_months(req, y, m, other_y, other_m):
+    return planning.compare_months(req.conn, v_ym(y, m), v_ym(other_y, other_m))
 
 
 # ---------- år ----------
@@ -2038,7 +2067,8 @@ def calc_prev(req):
 def add_calc(req):
     t, name, params, _ = _calc_body(req.json())
     with request_tx(req):
-        req.conn.execute("INSERT INTO calcs(type, name, params) VALUES(?,?,?)", (t, name, json.dumps(params)))
+        req.conn.execute("INSERT INTO calcs(id, type, name, params) VALUES(?,?,?,?)",
+                         (db.new_calc_id(req.conn), t, name, json.dumps(params)))
     return list_calcs(req)
 
 

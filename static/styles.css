@@ -580,3 +580,27 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
   .top-inner .brand .version-label {display:inline-block;font-size:12px}
   nav.tabs a {min-height:36px;padding:7px 4px}
 }
+
+/* Visa gruppens egna kommandon först när innehållet är framme. */
+.bill-group details:not([open]) + .group-add,.mobile-clear {display:none}
+.bill-group details:not([open]) > summary {padding-right:0}
+.payment-tools .filter-total {grid-column:1/-1;overflow-wrap:anywhere}
+.month-options summary {display:list-item;cursor:pointer;color:var(--accent)}
+@media(max-width:600px) {
+  .mobile-clear {display:inline}
+  .payment-tools .credit-info {grid-column:1/-1}
+}
+.year-detail {min-width:0;overflow-wrap:anywhere}
+.year-detail td:first-child,.year-detail th:first-child {white-space:normal;min-width:8rem}
+.year-detail td:first-child button {white-space:normal;text-align:left;overflow-wrap:anywhere}
+.compare-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:10px}
+.compare-period {display:grid;align-items:center;gap:6px;grid-template-columns:3em minmax(0,1fr) 5.5em}
+.compare-period>* {min-width:0}
+@media(max-width:680px) {
+  .year-detail table,.year-detail tbody,.year-detail tfoot,.year-detail tr {display:block}
+  .year-detail thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .year-detail td:first-child,.year-detail tfoot th {display:block;font-weight:600;background:var(--surface-2)}
+  .year-detail td[data-title] {display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;align-items:center;padding:4px 8px}
+  .year-detail td[data-title]::before {content:attr(data-title);font-size:.875rem;color:var(--text-2)}
+  .year-detail .amt {white-space:normal;overflow-wrap:anywhere}
+}
