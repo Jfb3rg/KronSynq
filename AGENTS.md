@@ -124,3 +124,11 @@ Kontrollera serverkopians mapp och filrevision samt innehållet som granskades f
 Testa motstridiga ändringar i två flikar. Kontrollera den lästa versionen i skrivtransaktionen även vid borttagning. Hantera ett avläst nollsaldo separat från ett saknat saldo. Prova att läsfel i ekonomidatabasen ger fel i hälsokontrollen medan fel i kopiemappen redovisas separat. Behåll installationsproven utan publiceringsrätt.
 
 Prova prisändring och borttagning från en äldre abonnemangsflik. Kontrollera sessionen i skrivtransaktionen även efter väntan på återställning. Provkör långsam hämtning utan att skicka ett andra svar efter påbörjad nedladdning. En granskning i en privat arbetskopia får aldrig ta ekonomins skrivlås medan den håller kopiemappens lås.
+
+## Kontroller från 1.0.4
+
+Levnadsbudgeten är planerad. Följ upp vardagsutgifter enbart genom månadens saldoavstämning. Behåll känt sparande minus skulder med bankkonton utanför. Prova okända saldon, noll, årsskifte, ändrat underlag i en annan flik och ångrad avstämning. ISK använder enbart marknadsvärden för saldo.
+
+Registrera interna flyttar en gång i account_transfers. Prova båda saldona, lönekontots kassaflöde, oförändrad budget och förbrukning, återställning, kopiering, båda rensningsvalen och ångra. Verifiera skyddskopia före övergång från schema 3 till 4 i isolerad miljö. Uppgradering får aldrig starta skrivning av nytt schema om kopieringen misslyckas.
+
+Kontrollera arkivering av extrakonto både före och efter lönekontot. Återaktivering får inte flytta historiska löner eller välja ett extrakonto som lönekonto. Prova även ett äldre arkiv utan årtal med och utan ersättare. En senare arkivering ska lämna tidigare års C22 och C23 i Excel-exporten oförändrade. Skydda även kopplingar vid Excel-import, snabbfält, kopiering och ändring framåt. Prova sparmål med okänt saldo, tom månad och nollställd sparplan samt slutbetalning med flera amorteringar och avläst saldo.

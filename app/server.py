@@ -21,7 +21,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -175,7 +175,7 @@ def health():
                                    ("sub_prices", "sub_id,amount"), ("fx_rates", "rate_micro"),
                                    ("investment_values", "account_id,amount"), ("reserve_checks", "balance"),
                                    ("import_batches", "id,year"), ("supplementary_sheets", "id"),
-                                   ("audit", "id")):
+                                   ("account_transfers", "id,year,month,source,target,amount"), ("audit", "id")):
                 conn.execute(f"SELECT {columns} FROM {table} LIMIT 1").fetchone()
         return True
     except (sqlite3.Error, OSError, RuntimeError):
@@ -533,7 +533,8 @@ def sync_subs(req, y, m):
 def clear_state(conn, period, status_revision):
     checks = db.rows(conn.execute(
         "SELECT * FROM reserve_checks WHERE year=? AND month=? ORDER BY account_id", period))
-    return dict(revision=planning.digest([period, status_revision, checks]), checks=len(checks))
+    moves = db.rows(conn.execute("SELECT * FROM account_transfers WHERE year=? AND month=? ORDER BY id", period))
+    return dict(revision=planning.digest([period, status_revision, checks, moves]), checks=len(checks), transfers=len(moves))
 
 
 @route("DELETE", r"/api/month/(\d{4})/(\d{1,2})")
@@ -572,6 +573,7 @@ def clear_month(req, y, m, *, remove):
         name = checked_backup("foremanadsrensning")
         before = history.snapshot(req.conn, period)
         if remove:
+            req.conn.execute("DELETE FROM account_transfers WHERE year=? AND month=?", period)
             req.conn.execute("DELETE FROM reserve_checks WHERE year=? AND month=?", period)
             req.conn.execute("DELETE FROM months WHERE id=?", (mo["id"],))
         else:
@@ -623,6 +625,24 @@ def create_savings_for_item(req, fields, year, month, old=None):
         (name, kind, owner, opening, year, month, purpose)).lastrowid
 
 
+def require_active(conn, table, key, year):
+    """En ny koppling kräver ett konto eller lån som inte är arkiverat det året."""
+    row = conn.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+    if row and calc.archived_in_year(conn, row, int(year), debt=table == "debts"):
+        what = ("Lånet {} är arkiverat" if table == "debts" else
+                "Reserven {} är arkiverad" if row["kind"] == "reserve" else "Kontot {} är arkiverat")
+        raise ApiError(400, what.format(row["name"]) + f" {year}. Välj ett annat eller återaktivera det först.")
+
+
+def check_new_links(req, row, old):
+    """En befintlig rad får behålla sitt arkiverade underlag så länge kopplingen och typen är desamma."""
+    for field, table, kinds in (("account_id", "accounts", ("reserve_alloc", "reserve_payment", "savings_transfer")),
+                                ("debt_id", "debts", ("debt_payment",))):
+        same = row.get(field) == old.get(field) and (row["kind"] == old.get("kind") or row["kind"] not in kinds)
+        if row.get(field) and not same:
+            require_active(req.conn, table, row[field], old.get("year") or req.json().get("year"))
+
+
 def item_details(req, fields, old=None):
     old = old or {}
     merged = {**old, **fields}
@@ -650,6 +670,7 @@ def item_details(req, fields, old=None):
     if fields.get("debt_id") and not req.conn.execute(
             "SELECT 1 FROM debts WHERE id=?", (fields["debt_id"],)).fetchone():
         raise ApiError(404, "Skulden finns inte.")
+    check_new_links(req, {**old, **fields}, old)
     for key in ("budget","actual"):
         name = key+"_fx"
         data = req.json().get(name)
@@ -680,11 +701,23 @@ def quote_amount(req):
 def check_balance(req,aid):
     d=req.json()
     y,m=v_ym(d.get("year"),d.get("month"))
+    if "balance" not in d:
+        raise ApiError(400, "Ange ett saldo eller ångra avstämningen.")
     balance=v_int(d.get("balance"),"Avstämt saldo",null=True)
     with request_tx(req):
-        account = req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve'", (aid,)).fetchone()
-        if not account or not calc.visible_in_year(req.conn, account, y):
-            raise ApiError(400,"Välj en aktiv reserv.")
+        account = req.conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
+        if not account or account["purpose"] == "isk" or not calc.visible_in_year(req.conn, account, y):
+            raise ApiError(400, "Välj ett konto för året. Använd Marknadsvärde för ISK.")
+        regular = account["kind"] != "reserve"
+        start = calc.opening_period(req.conn, "accounts", account)
+        if balance is not None and (calc.archived_in_year(req.conn, account, y) or
+                                    (regular and start and start > (y, m))):
+            raise ApiError(400, "Välj ett aktivt konto för månaden.")
+        if regular or "expected" in d:
+            row = calc.account_ledger(req.conn, int(aid), calendar_year=y)["rows"][m-1]
+            if ("before" not in d or "expected" not in d or d["expected"] != row["before_check"]
+                    or d.get("revision") != planning.digest(dict(account))):
+                raise ApiError(409, "Underlaget har ändrats. Ladda om och kontrollera saldot på nytt.")
         if not calc.load_month(req.conn,y,m)[0]:
             raise ApiError(400,"Skapa månaden först.")
         if "before" in d:
@@ -695,7 +728,8 @@ def check_balance(req,aid):
         if balance is None:
             req.conn.execute("DELETE FROM reserve_checks WHERE account_id=? AND year=? AND month=?",(aid,y,m))
         else:
-            req.conn.execute("UPDATE accounts SET budget_only=0 WHERE id=?", (aid,))
+            if not regular:
+                req.conn.execute("UPDATE accounts SET budget_only=0 WHERE id=?", (aid,))
             req.conn.execute("INSERT OR REPLACE INTO reserve_checks VALUES(?,?,?,?)",(aid,y,m,balance))
     return month_payload(req.conn,y,m)
 
@@ -749,6 +783,7 @@ def set_allocation(req,y,m):
         if row:
             req.conn.execute("UPDATE items SET budget=?,budget_fx=NULL WHERE id=?",(value,row["id"]))
         else:
+            require_active(req.conn, "accounts", aid, y)
             req.conn.execute("INSERT INTO items(month_id,kind,label,budget,account_id,series_key) "
                              "VALUES(?,'reserve_alloc',?,?,?,?)",(mo["id"],acc["name"],value,aid,db.new_series()))
         history.record(req.conn, [before], "edit" if row else "add", label=row["label"] if row else acc["name"])
@@ -1048,6 +1083,7 @@ def cover_shortage(req, iid):
         it = _checked_item(req, iid)
         if it["kind"] != "reserve_payment" or not it["account_id"]:
             raise ApiError(400, "Posten är ingen betalning ur reserv")
+        require_active(req.conn, "accounts", it["account_id"], it["year"])
         led = calc.account_ledger(req.conn, it["account_id"], (it["year"], it["month"]))
         row = next((r for r in led["rows"] if (r["year"], r["month"]) == (it["year"], it["month"])), None)
         if not row or row["closing"] is None or row["closing"] >= 0:
@@ -1120,25 +1156,38 @@ ACCOUNT_FIELDS = {
 }
 
 
+def payroll_years(conn, *years):
+    """Lönekontot vid varje år då valet kan växla: {år: konto-id eller None}."""
+    points = {1900, *years}
+    for key, value in conn.execute("SELECT key,value FROM meta WHERE key LIKE 'archived-accounts-%' "
+                                   "OR key LIKE 'secondary-bank-%' OR key LIKE 'payroll-from-%'"):
+        if value != "extra":
+            points.add(int(key[-4:] if key.startswith("payroll-from-") else value))
+    accounts = calc.accounts_by_id(conn)
+    return {y: calc.payroll_id(conn, y, accounts) for y in sorted(points)}
+
+
 def preserve_payroll(req, aid):
     """Behåll lönekontots historik och skilj befintliga extrakonton från ett framtida lönekonto."""
     year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
-    accounts = calc.accounts_by_id(req.conn)
-    if calc.payroll_id(req.conn, year, accounts) != int(aid):
-        return False
-    req.conn.executemany("INSERT OR IGNORE INTO meta(key,value) VALUES(?, 'extra')",
-                         [(f"secondary-bank-{a['id']}",) for a in accounts.values()
-                          if a["kind"] == "bank" and a["id"] != int(aid) and not a["archived"]])
-    return True
+    roles = payroll_years(req.conn, year)
+    if int(aid) in [owner for y, owner in roles.items() if y >= year]:
+        # Ett återaktiverat konto som var lönekonto tidigare år är inget extrakonto.
+        req.conn.executemany("INSERT OR IGNORE INTO meta(key,value) VALUES(?, 'extra')",
+                             [(f"secondary-bank-{a['id']}",) for a in calc.accounts_by_id(req.conn).values()
+                              if a["kind"] == "bank" and a["id"] not in roles.values() and not a["archived"]])
+    return int(aid) in roles.values()
 
 
-def archive_period(req, table, row_id, archived):
-    key = f"archived-{table}-{int(row_id)}"
-    if archived:
-        year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
-        req.conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, str(year)))
-    else:
+def archive_period(req, table, old, archived):
+    key = f"archived-{table}-{old['id']}"
+    if not archived:
         req.conn.execute("DELETE FROM meta WHERE key=?", (key,))
+        return
+    year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
+    if old["archived"] and calc.archived_in_year(req.conn, old, year, debt=table == "debts"):
+        return  # Ett nytt försök får inte göra tidigare arkiverade år aktiva igen.
+    req.conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, str(year)))
 
 
 def validate_opening(fields, old=None, *, debt=False):
@@ -1156,11 +1205,66 @@ def validate_opening(fields, old=None, *, debt=False):
             raise ApiError(409, "Ingångssaldot har redan en startmånad. " + hint)
 
 
+def has_transfers(conn, aid):
+    return conn.execute("SELECT 1 FROM account_transfers WHERE source=? OR target=? LIMIT 1",
+                        (aid, aid)).fetchone() is not None
+
+
+def move_revision(account, row):
+    return planning.digest([dict(account), row["year"], row["month"], row["check"],
+                            row["before_check"], row["transfers"]])
+
+
+@route("POST", "/api/transfers")
+def move_money(req):
+    data = req.json()
+    y, m = v_ym(data.get("year"), data.get("month"))
+    amount = v_int(data.get("amount"), "Belopp", 1)
+    source = v_int(data.get("source"), "Från konto", 1)
+    target = v_int(data.get("target"), "Till konto", 1)
+    if source == target:
+        raise ApiError(400, "Välj två olika konton.")
+    with request_tx(req):
+        revisions = []
+        for aid in (source, target):
+            a = req.conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
+            if (not a or a["kind"] == "reserve" or a["purpose"] == "isk" or
+                    calc.archived_in_year(req.conn, a, y) or
+                    (calc.opening_period(req.conn, "accounts", a) or (0, 0)) > (y, m)):
+                raise ApiError(400, "Välj aktiva bankkonton, sparkonton eller barnsparande.")
+            row = calc.account_ledger(req.conn, aid, calendar_year=y)["rows"][m-1]
+            if not row["exists"]:
+                raise ApiError(400, "Skapa månaden först.")
+            if row["check"] is not None:
+                raise ApiError(409, "Ångra först avstämningen för månaden på de berörda kontona.")
+            revisions.append(move_revision(a, row))
+        if data.get("revisions") != revisions:
+            raise ApiError(409, "Kontona har ändrats. Kontrollera överföringarna innan du fortsätter.")
+        ident = secrets.token_hex(16)
+        req.conn.execute("INSERT INTO account_transfers(id,year,month,source,target,amount) VALUES(?,?,?,?,?,?)",
+                         (ident, y, m, source, target, amount))
+    return {"id": ident}
+
+
+@route("DELETE", r"/api/transfers/([a-f0-9]{32})")
+def undo_transfer(req, ident):
+    data = req.json()
+    with request_tx(req):
+        move = req.conn.execute("SELECT * FROM account_transfers WHERE id=?", (ident,)).fetchone()
+        if not move or data.get("revision") != planning.digest(dict(move)):
+            raise ApiError(409, "Överföringen har ändrats eller är redan borttagen.")
+        if req.conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=? AND account_id IN (?,?)",
+                            (move["year"], move["month"], move["source"], move["target"])).fetchone():
+            raise ApiError(409, "Ångra först avstämningen för månaden på de berörda kontona.")
+        req.conn.execute("DELETE FROM account_transfers WHERE id=?", (ident,))
+    return {"ok": True}
+
+
 def account_locked(conn, account):
     # Lönekontot beräknas även utan direkt kontokoppling på månadsraderna.
     if account["kind"] == "bank" or account["opening"] is not None or account["archived"]:
         return True
-    return any(conn.execute(f"SELECT 1 FROM {table} WHERE account_id=? LIMIT 1", (account["id"],)).fetchone()
+    return has_transfers(conn, account["id"]) or any(conn.execute(f"SELECT 1 FROM {table} WHERE account_id=? LIMIT 1", (account["id"],)).fetchone()
                for table in ("items", "reserve_checks", "investment_values"))
 
 
@@ -1169,20 +1273,27 @@ def accounts(req):
     # Äldre klienter kan utelämna år. Gränssnittet skickar alltid valt kalenderår.
     year, _ = v_ym(req.query.get("year", dt.date.today().year), 12)
     until = (year, 12)
+    archive = req.query.get("archive") == "1"
     payroll = calc.payroll_id(req.conn, year, calc.accounts_by_id(req.conn))
     out = []
     for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
-        if not calc.visible_in_year(req.conn, a, year):
+        # Arkivet visar även konton utan poster under året. De ingår inte i årets saldon.
+        archive_only = not calc.visible_in_year(req.conn, a, year)
+        if archive_only and not (archive and a["archived"]):
             continue
         led = calc.account_ledger(req.conn, a["id"], calendar_year=year)
         rows = led["rows"]
+        if a["kind"] != "reserve" and a["purpose"] != "isk":
+            for row in rows:
+                row["revision"] = move_revision(a, row)
         valuations = {date: amount for date, amount in req.conn.execute(
             "SELECT valued_on,amount FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ? ORDER BY valued_on",
             (a["id"], f"{year:04d}-01-01", f"{year:04d}-12-31"))} if a["purpose"] == "isk" else {}
         out.append({**dict(a), "revision": planning.digest(dict(a)),
                     "payroll": a["id"] == payroll, "structure_locked": account_locked(req.conn, a),
                     "can_payroll": payroll is None and a["kind"] == "bank" and not a["archived"],
-                    "valuations": valuations, "archived": calc.archived_in_year(req.conn, a, year),
+                    "goal_progress": calc.goal_progress(a, led), "valuations": valuations, "archive_only": archive_only,
+                    "archived": archive_only or calc.archived_in_year(req.conn, a, year),
                     "simple_transport": calc.simple_transport(req.conn, a, until),
                     "balance": led["balance"], "actual_balance": led["actual_balance"],
                     "actual_as_of": led["actual_as_of"], "year_opening": rows[0]["actual_opening"],
@@ -1211,7 +1322,9 @@ def accounts(req):
                             investment=is_investment(row, out, labels),
                             budget=row["budget"], actual=row["actual"], debit_status=calc.debit_status(row, row),
                             booked=calc.eff(row) if calc.booked(row, row) else None))
-    return {"accounts": out, "debts": debts, "archived_debts": archived_debts, "year": year, "savings": savings}
+    transfers = [dict(t, revision=planning.digest(dict(t))) for t in req.conn.execute(
+        "SELECT * FROM account_transfers WHERE year=? ORDER BY month,rowid", (year,))]
+    return {"accounts": out, "transfers": transfers, "debts": debts, "archived_debts": archived_debts, "year": year, "savings": savings}
 
 
 def validate_investment(fields, previous=None):
@@ -1295,25 +1408,39 @@ def patch_account(req, aid):
         validate_opening(f, old, debt=False)
         if f.get("archived") and not old["archived"]:
             preserve_payroll(req, aid)
+        reactivate_bank = old["kind"] == "bank" and old["archived"] and f.get("archived") == 0
+        payroll = payroll_years(req.conn) if reactivate_bank else {}
+        # Ett tidigare arkiverat extrakonto kan ha missat markeringen när lönekontot arkiverades.
+        # Äldre arkiv utan årtal kan sakna ett lönekonto för samtliga år.
+        if any(payroll.values()) and int(aid) not in payroll.values():
+            req.conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES(?, 'extra')",
+                             (f"secondary-bank-{int(aid)}",))
         if "archived" in f:
-            archive_period(req, "accounts", aid, f["archived"])
+            archive_period(req, "accounts", old, f["archived"])
         req.conn.execute(f"UPDATE accounts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(aid)])
+        # År där ett annat konto redan är lönekonto ska inte byta konto vid återaktivering.
+        for year, owner in payroll.items():
+            if owner and calc.payroll_id(req.conn, year, calc.accounts_by_id(req.conn)) != owner:
+                req.conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (f"payroll-from-{year:04d}", str(owner)))
     return accounts(req)
 
 
 @route("DELETE", r"/api/accounts/(\d+)")
 def delete_account(req, aid):
     with request_tx(req):
-        checked_record(req, "accounts", aid)
-        used = req.conn.execute("SELECT COUNT(*) FROM items WHERE account_id=?", (int(aid),)).fetchone()[0]
+        old = checked_record(req, "accounts", aid)
+        used = has_transfers(req.conn, aid) or req.conn.execute(
+            "SELECT 1 FROM items WHERE account_id=? LIMIT 1", (aid,)).fetchone()
         saved = req.conn.execute("SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
                                  "SELECT 1 FROM accounts WHERE id=? AND opening IS NOT NULL", (int(aid), int(aid))).fetchone()
         if preserve_payroll(req, aid) or used or saved or req.conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
-            archive_period(req, "accounts", aid, True)
+            archive_period(req, "accounts", old, True)
             req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
         else:
             req.conn.execute("DELETE FROM accounts WHERE id=?", (int(aid),))
-            req.conn.execute("DELETE FROM meta WHERE key=?", (f"secondary-bank-{int(aid)}",))
+            # Numret kan återanvändas. Lämna inga roller eller arkiveringsår till nästa konto.
+            req.conn.execute("DELETE FROM meta WHERE key IN (?,?) OR (key LIKE 'payroll-from-%' AND value=?)",
+                             (f"secondary-bank-{int(aid)}", f"archived-accounts-{int(aid)}", str(int(aid))))
     return accounts(req)
 
 
@@ -1350,7 +1477,7 @@ def patch_debt(req, did):
         old = checked_record(req, "debts", did)
         validate_opening(f, old, debt=True)
         if "archived" in f:
-            archive_period(req, "debts", did, f["archived"])
+            archive_period(req, "debts", old, f["archived"])
         req.conn.execute(f"UPDATE debts SET {', '.join(k + '=?' for k in f)} WHERE id=?", [*f.values(), int(did)])
     return accounts(req)
 
@@ -1358,8 +1485,7 @@ def patch_debt(req, did):
 @route("DELETE", r"/api/debts/(\d+)")
 def delete_debt(req, did):
     with request_tx(req):
-        checked_record(req, "debts", did)
-        archive_period(req, "debts", did, True)
+        archive_period(req, "debts", checked_record(req, "debts", did), True)
         req.conn.execute("UPDATE debts SET archived=1 WHERE id=?", (int(did),))
     return accounts(req)
 
@@ -1377,6 +1503,8 @@ def debt_balance(req, did):
         if d.get("balance") is None:
             req.conn.execute("DELETE FROM debt_balances WHERE debt_id=? AND year=? AND month=?", (int(did), y, m))
         else:
+            if not previous:
+                require_active(req.conn, "debts", did, y)
             req.conn.execute("INSERT INTO debt_balances(debt_id, year, month, balance) VALUES(?,?,?,?) "
                              "ON CONFLICT(debt_id, year, month) DO UPDATE SET balance=excluded.balance",
                              (int(did), y, m, v_int(d["balance"], "Saldo")))

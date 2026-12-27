@@ -30,7 +30,11 @@ def put(conn, name, data):
 def snapshot(conn, period):
     month, rows = calc.load_month(conn, *period)
     checks = db.rows(conn.execute("SELECT * FROM reserve_checks WHERE year=? AND month=? ORDER BY account_id", period))
+    transfers = db.rows(conn.execute(
+        "SELECT * FROM account_transfers WHERE year=? AND month=? ORDER BY id", period))
+    # Tomma månader ska behålla sina kontrollsummor från tidigare versioner.
     return dict(period=list(period), month=month, rows=rows, checks=checks,
+                **({"transfers": transfers} if transfers else {}),
                 status=value(conn, f"month-status-{month['id']}") if month else None,
                 copy=value(conn, planning.undo_key(period)))
 
@@ -39,6 +43,8 @@ def links(conn, states):
     """Stoppa återkoppling till ett borttaget, utbytt eller ändrat konto, lån eller schema."""
     refs = set()
     for state in states:
+        for move in state.get("transfers", []):
+            refs.update(("accounts", move[k]) for k in ("source", "target"))
         for row in state["rows"] + state["checks"] + [state.get("month") or {}]:
             for field, table in (("account_id", "accounts"), ("debt_id", "debts"),
                                  ("subscription_id", "subscriptions"), ("fx_rate_id", "fx_rates"),
@@ -228,6 +234,8 @@ def rebase(conn, entries, restored, mid, ids):
         before = dict(period=state["period"], month=state["month"], checks=state["checks"],
                       rows=sorted(rows.values(), key=lambda r: (r["sort"], r["id"])),
                       status=state["status"], copy=state.get("copy", original["copy"]))
+        if state.get("transfers"):
+            before["transfers"] = state["transfers"]
         new_state = changes(moved_snapshot(before, mid, ids), moved_snapshot(original, mid, ids))
         if "copy" not in state:
             new_state.pop("copy")
@@ -255,6 +263,8 @@ def restore(conn, state, action, entries):
     for row in state["rows"]:
         ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), action not in ("remove", "delete"), reserved)
     if action == "remove":
+        conn.executemany("INSERT INTO account_transfers(id,year,month,source,target,amount) "
+                         "VALUES(:id,:year,:month,:source,:target,:amount)", state.get("transfers", []))
         conn.executemany("INSERT INTO reserve_checks(account_id,year,month,balance) "
                          "VALUES(:account_id,:year,:month,:balance)", state["checks"])
     moved = mid != month["id"] or any(a != b for a, b in ids.items())

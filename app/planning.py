@@ -174,6 +174,12 @@ def archived_links(conn, year):
              if calc.archived_in_year(conn, d, year, debt=True)})
 
 
+def without_archived(conn, rows, year):
+    """Poster som arkiverats till året saknas med avsikt och gör inte månaden ofullständig."""
+    accounts, debts = archived_links(conn, year)
+    return [i for i in rows if i.get("account_id") not in accounts and i.get("debt_id") not in debts]
+
+
 def same_item(a, b):
     """Samma budgetpost i två månader, även när den har bytt namn eller grupp."""
     return (bool(a["series_key"]) and a["series_key"] == b["series_key"]
@@ -216,7 +222,8 @@ def loan_payment(conn, row, dst, planned=()):
         return row, None, None
     row = dict(row, amort=balance, budget=calc.debt_payment_amount(balance, interest))
     return row, (f"{label} slutbetalas i {period_name(dst)} med {money.fmt(row['budget'])}, "
-                 f"varav ränta {money.fmt(interest or 0)}. Kontrollera beloppet mot långivaren."), "final"
+                 f"varav ränta {money.fmt(interest or 0)} och amortering {money.fmt(balance)}. "
+                 "Kontrollera beloppet mot långivaren."), "final"
 
 
 def planned_payment(row, dst):
@@ -450,7 +457,7 @@ def preview_year(conn, src, excluded=()):
     if not source or year > 2200:
         raise ValueError("Välj en befintlig månad före år 2200.")
     existing = {m for m, in conn.execute("SELECT month FROM months WHERE year=?", (year,))}
-    template = recurring_rows(items)
+    template = without_archived(conn, recurring_rows(items), year)
     _, planned = prior_budget(conn, (year, 1)) if any(i.get("debt_id") for i in template) else (None, [])
     plans = []
     months = []
@@ -517,10 +524,11 @@ def year_undo_preview(conn, dst):
             continue
         if conn.execute(
                 "SELECT 1 FROM meta WHERE key=? UNION ALL "
+                "SELECT 1 FROM account_transfers WHERE year=? AND month=? UNION ALL "
                 "SELECT 1 FROM reserve_checks WHERE year=? AND month=? UNION ALL "
                 "SELECT 1 FROM debt_balances WHERE year=? AND month=? UNION ALL "
                 "SELECT 1 FROM investment_values WHERE substr(valued_on,1,7)=? LIMIT 1",
-                (f"month-status-{month['id']}", year, m, year, m, f"{year}-{m:02d}")).fetchone():
+                (f"month-status-{month['id']}", year, m, year, m, year, m, f"{year}-{m:02d}")).fetchone():
             continue
         months.append(m)
     return dict(year=year, months=months, revision=digest([batch, months]))
@@ -592,6 +600,8 @@ def undo_preview(conn, dst):
     blocked = None
     if status and status[0] == "done":
         blocked = "Månaden är klar. Välj Påbörjad om du vill öppna den igen."
+    elif conn.execute("SELECT 1 FROM account_transfers WHERE year=? AND month=?", dst).fetchone():
+        blocked = "Månaden har en intern överföring. Kopieringen är skyddad."
     elif conn.execute("SELECT 1 FROM reserve_checks WHERE year=? AND month=?", dst).fetchone():
         blocked = "Månaden har ett avstämt saldo. Kopieringen är skyddad."
     elif conn.execute("SELECT 1 FROM debt_balances WHERE year=? AND month=? UNION ALL "
@@ -668,8 +678,9 @@ def merge_template(template, items):
 def next_basis(conn, basis, month, items):
     """Underlaget efter en sparad månad. Läser bara, månadens egna uppgifter ändras aldrig."""
     period = month["year"], month["month"]
-    if basis and partly_filled(conn, basis["rows"], month, items):
-        rows = [dict(i, origin=i.get("origin", period)) for i in merge_template(basis["rows"], items)]
+    template = without_archived(conn, basis["rows"], month["year"]) if basis else []
+    if basis and partly_filled(conn, template, month, items):
+        rows = [dict(i, origin=i.get("origin", period)) for i in merge_template(template, items)]
         fields = {k: month[k] or basis["month"][k] for k in ("gross", "living_budget")}
         return dict(basis, month=dict(basis["month"], **fields), rows=rows,
                     partial=[*basis["partial"], period]), True

@@ -15,7 +15,7 @@ import openpyxl
 from openpyxl.worksheet.formula import DataTableFormula
 
 from . import history, money
-from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, direct_debit, eff, payment_class, summarize
+from .calc import ALL_KINDS, INCOME_KINDS, KIND_LABEL, METHODS, archived_in_year, direct_debit, eff, payment_class, summarize
 from .db import new_series, reserve_id, audit
 from .formula import Evaluator, FormulaError, col_to_num, num_to_col, parse_ref, plain, references, tokenize
 from .xlsx_util import (DEBIT_START, MERGED, META_COLUMNS, MIXED, NO, RESERVE_TYPES, YES, clean_text, move_years,
@@ -1820,11 +1820,12 @@ def _link_plan(conn, preview):
                 yield k, sure, why, fresh[k], target
 
     def choices(rows, prefix, name, text):
-        near = [r for r in rows if not r["archived"] or _norm(r["name"]) == _norm(name)]
+        near = [r for r in rows if not r["archived"]]
         near.sort(key=lambda r: (_norm(r["name"]) != _norm(name), r["archived"], r["id"]))
         return [(f"{prefix}:{r['id']}", text(r)) for r in near]
 
-    debts = [dict(r) for r in conn.execute("SELECT * FROM debts ORDER BY id")]
+    debts = [dict(r, archived=archived_in_year(conn, r, preview["year"], debt=True))
+             for r in conn.execute("SELECT * FROM debts ORDER BY id")]
     last = {r["debt_id"]: r["balance"] for r in conn.execute("SELECT * FROM debt_balances ORDER BY year, month")}
 
     def debt_text(r):
@@ -1846,7 +1847,8 @@ def _link_plan(conn, preview):
         pos = f" Rad {k[4]} av {k[3]} med samma namn." if k[3] > 1 else ""
         ask(k, "loan_link", f"Lånet '{loan_name(k)}' {why}.{pos} Välj vilket lån uppgifterna gäller.", options, target)
 
-    accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY id")]
+    accounts = [dict(r, archived=archived_in_year(conn, r, preview["year"]))
+                for r in conn.execute("SELECT * FROM accounts ORDER BY id")]
     for cls in ("bank", "savings", "isk", "other", "transport", "tax"):
         if cls == "bank":
             rows = [a for a in accounts if a["kind"] == "bank"]
@@ -2528,6 +2530,9 @@ def undo(conn, batch):
     if conn.execute("SELECT 1 FROM reserve_checks c JOIN months m ON c.year=m.year AND c.month=m.month "
                     "WHERE m.import_batch=?", (batch,)).fetchone():
         raise ImportFailure("Importen innehåller avstämda månader. Ångra stoppades för att bevara saldona.")
+    if conn.execute("SELECT 1 FROM account_transfers t JOIN months m USING(year,month) "
+                    "WHERE m.import_batch=?", (batch,)).fetchone():
+        raise ImportFailure("Ångra stoppades för att bevara överföringar mellan egna konton.")
     deleted = snap.get("deleted_items", [])
     if deleted:
         actual = history.links(conn, [{"rows": deleted, "checks": []}])
@@ -2547,6 +2552,8 @@ def undo(conn, batch):
     rows = {r["id"]: r for r in snap.get("account_rows", [])}
     for aid in snap.get("new_reserves",[]):
         now = conn.execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
+        if conn.execute("SELECT 1 FROM account_transfers WHERE source=? OR target=?", (aid, aid)).fetchone():
+            continue
         if conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
             continue
         if now and aid in rows and (dict(now) != rows[aid] or conn.execute(

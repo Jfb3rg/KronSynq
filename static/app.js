@@ -330,7 +330,7 @@ function renderWarning(d, w) {
     checked ? h("button",{class:"btn",onclick:()=>reconcile(d,acc)},"Kontrollera avstämning") :
       acc?.opening != null ? h("button",{class:"btn",onclick:()=>reconcile(d,acc)},"Stäm av saldo") :
       h("button", { class: "btn", onclick: () => openingDialog(acc, d) }, "Ange ingångssaldo"),
-    !checked && w.type === "reserve_shortage" && payItems[0] ? h("button", { class: "btn", onclick: async e => {
+    !acc?.archived && !checked && w.type === "reserve_shortage" && payItems[0] ? h("button", { class: "btn", onclick: async e => {
       const button = e.currentTarget;
       button.disabled = true;
       try {
@@ -836,7 +836,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     recurring: h("input", { type: "checkbox", checked: !!it.recurring }),
     marker: h("input", { value: it.marker || "", maxlength: 10 }),
     account_id: select([["", "—"], ...d.accounts.map(a => [a.id, a.simple_transport ? "Transport (månadsbudget)" : `${accountName(a,d.accounts)} (${ACC_KIND[a.purpose==="isk"?"isk":a.kind]})`])], it.account_id ?? ""),
-    debt_id: select([["", "—"], ...d.debts.map((x) => [x.id, x.name])], it.debt_id ?? ""),
+    debt_id: select([["", "—"], ...d.debts.filter(x=>!x.archived || x.id===it.debt_id).map(x=>[x.id,x.name+(x.archived?' (arkiverat)':'')])], it.debt_id ?? ""),
     amort: amountInput(it.amort),
     interest: amountInput(it.interest),
   };
@@ -956,15 +956,15 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       f.account_id.value="";
     for(const opt of f.account_id.options) {
       const a=d.accounts.find(a=>a.id===Number(opt.value));
-      opt.hidden=!!a && saving && a.id!==it.account_id &&
-        (a.archived || !["savings","child_savings"].includes(a.kind));
+      const keep=!isNew && a && a.id===it.account_id && k===it.kind;
+      opt.hidden=!!a && !keep && (a.archived || (saving && !["savings","child_savings"].includes(a.kind)));
       opt.disabled=opt.hidden || !!a && ((isReserve?a.kind!=="reserve":a.kind==="reserve") ||
         (a.simple_transport && it.account_id !== a.id));
     }
     if (isReserve && (!f.account_id.value || f.account_id.selectedOptions[0]?.disabled)) {
       // En äldre okopplad reserv ska inte byta till skattereserven av sig själv.
       const existing = !isNew && ["reserve_payment","reserve_alloc"].includes(it.kind);
-      f.account_id.value = existing ? "" : (d.accounts.find(a=>a.purpose==="tax" && a.kind==="reserve")?.id || "");
+      f.account_id.value = existing ? "" : (d.accounts.find(a=>!a.archived && a.purpose==="tax" && a.kind==="reserve")?.id || "");
     }
     noTarget.hidden=!saving || creating || !!f.account_id.value;
     wrapClass.hidden=k!=="reserve_payment" || !d.accounts.some(a=>a.id===+f.account_id.value && a.purpose==="tax");
@@ -1117,7 +1117,7 @@ async function undoChange(d) {
   const password=h("input",{type:"password",autocomplete:"current-password"});
   const messages={
     reset:"Betalmarkeringar, utfall och status återställs för "+month+".",
-    remove:"Hela budgeten för "+month+" återställs, inklusive inkomster, anteckning, status och eventuella reservavstämningar.",
+    remove:"Hela budgeten för "+month+" återställs, inklusive inkomster, anteckning, status och eventuella kontoavstämningar och interna överföringar.",
     forward:change.periods.length?"Budgetbeloppet återställs i "+change.periods.map(p=>periodName(p)).join(", ")+".":"Månadsraderna behålls.",
     add:"Den nya posten tas bort från "+month+".",
     delete:"Posten läggs tillbaka i "+month+".",
@@ -1198,8 +1198,8 @@ async function clearMonth(d) {
     const remove=choice.value==="delete";
     submit.textContent=remove?"Ta bort månadsbudgeten":"Nollställ betalningar";
     explanation.replaceChildren(h("strong",null,cap(title)),h("p",null,
-      remove ? "Alla poster ("+month.items.length+"), inklusive inkomster, samt månadens inställningar, anteckning och eventuella reservavstämningar tas bort." :
-      payments+(payments===1?" betalmarkering":" betalmarkeringar")+" och "+actuals+" utfall tas bort. Budgetbelopp, datum, anteckningar och avstämningar finns kvar. Autogiro räknas fortfarande enligt dina inställningar."),
+      remove ? "Alla poster ("+month.items.length+"), inklusive inkomster, samt månadens inställningar, anteckning och eventuella kontoavstämningar och interna överföringar tas bort." :
+      payments+(payments===1?" betalmarkering":" betalmarkeringar")+" och "+actuals+" utfall tas bort. Budgetbelopp, datum, anteckningar, avstämningar och interna överföringar finns kvar. Autogiro räknas fortfarande enligt dina inställningar."),
       h("span",{class:"small"},"Månadsstatus och möjligheten att ångra kopieringen för denna månad försvinner."));
   };
   password.oninput=()=>{submit.disabled=!choice.value || !password.value;};
@@ -1237,7 +1237,9 @@ function renderCashflow(d) {
         stages.map(label=>h("th",{class:"r",scope:"col"},label)))),
         h("tbody",null,flow("Inbetalningar","in"),flow("Utbetalningar","out"),
           flow("Netto","net",f.real),flow("Till separata reserver","transfers"),
-          flow("Betalt ur separata reserver","direct"),flow("Kassaflöde lönekonto","payroll_net"))),
+          flow("Betalt ur separata reserver","direct"),
+          cf.internal_net?flow("Interna flyttar till eller från lönekontot","internal_net"):null,
+          flow("Kassaflöde lönekonto","payroll_net"))),
       h("p",null,"Utfall ändrar beloppet. Markera manuella utgifter som betalda när pengarna har dragits. Autogiro räknas vid valt datum eller direkt vid registrerat utfall."),
       h("p",{class:"muted small"},"Levnadsbudgeten ingår i Återstår. Överföringar till separata reserver minskar bara lönekontot. Betalningar därifrån ingår bara i det samlade kassaflödet."),
       d.summary.income_total && !d.summary.real.in ? h("p",{class:"warn"},"Inga inkomster är markerade som mottagna. Nettot här kan därför vara lägre än i budgeten."):null),

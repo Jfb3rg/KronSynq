@@ -317,7 +317,18 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
 
 def month_summary(conn, year, month):
     m, items = load_month(conn, year, month)
-    s = summarize(m, items, accounts_by_id(conn), weeks_per_month(conn))
+    accounts = accounts_by_id(conn)
+    s = summarize(m, items, accounts, weeks_per_month(conn))
+    # Interna flyttar påverkar bara lönekontots flöde, aldrig det samlade kassaflödet.
+    primary = payroll_id(conn, year, accounts)
+    if primary is not None:
+        delta = conn.execute("SELECT COALESCE(SUM(CASE WHEN source=? THEN -amount ELSE amount END),0) "
+                             "FROM account_transfers WHERE year=? AND month=? AND (source=? OR target=?)",
+                             (primary, year, month, primary, primary)).fetchone()[0]
+        for key in ("real", "cashflow"):
+            s[key]["payroll_net"] += delta
+            s[key]["internal_net"] = delta
+        s["cashflow_remaining"]["internal_net"] = 0
     s["warnings"] = reserve_warnings(conn, year, month, items)
     return m, items, s
 
@@ -345,10 +356,42 @@ def payroll_id(conn, year, accounts):
         "SELECT a.id,m.value FROM accounts a JOIN meta m ON m.key='secondary-bank-'||a.id WHERE a.kind='bank'"))
     # Ett uttryckligt val gäller från valt år. Äldre år räknas med sin ursprungliga roll.
     active = [a["id"] for a in accounts.values() if a["kind"] == "bank" and not archived_in_year(conn, a, year)]
+    # Ett återaktiverat konto får inte ta tillbaka år som ett annat lönekonto har tagit över.
+    kept = conn.execute("SELECT value FROM meta WHERE key BETWEEN 'payroll-from-' AND ? ORDER BY key DESC LIMIT 1",
+                        (f"payroll-from-{year:04d}",)).fetchone()
+    if kept and int(kept[0]) in active:
+        return int(kept[0])
     chosen = [aid for aid in active if aid in roles and roles[aid] != "extra" and int(roles[aid]) <= year]
     if chosen:
         return max(chosen, key=lambda aid: int(roles[aid]))
     return min((aid for aid in active if aid not in roles), default=None)
+
+
+def internal_transfers(conn, account_id, limit):
+    rows = conn.execute(
+        "SELECT t.*, a.name AS other FROM account_transfers t JOIN accounts a "
+        "ON a.id=CASE WHEN t.source=? THEN t.target ELSE t.source END "
+        "WHERE (t.source=? OR t.target=?) AND (year,month)<=(?,?) ORDER BY t.id",
+        (account_id, account_id, account_id, *limit))
+    result = {}
+    for r in rows:
+        incoming = r["target"] == account_id
+        result.setdefault((r["year"], r["month"]), []).append(dict(
+            id=r["id"], label=("Från " if incoming else "Till ") + r["other"],
+            delta=r["amount"] if incoming else -r["amount"]))
+    return result
+
+
+def goal_progress(account, ledger):
+    """Jämför med senaste månadens återkommande sparplan. Ingen antagen avkastning."""
+    if not account["goal"]:
+        return None
+    balance = ledger["actual_balance"]
+    remaining = None if balance is None else max(0, account["goal"] - balance)
+    latest = next((r for r in reversed(ledger["rows"]) if r["regular"] is not None), None)
+    monthly = latest["regular"] if latest else 0
+    months = (remaining + monthly - 1) // monthly if remaining is not None and monthly > 0 else None
+    return dict(remaining=remaining, monthly=monthly, months=months, month=latest["month"] if latest else None)
 
 
 def account_ledger(conn, account_id, until=None, *, calendar_year=None):
@@ -369,6 +412,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         "SELECT year,month,balance FROM reserve_checks WHERE account_id=? AND (year,month)<=(?,?)",
         (account_id, *limit))}
     keys.update(checks)
+    moves = internal_transfers(conn, account_id, limit)
     investment = acc["kind"] == "savings" and acc["purpose"] == "isk"
     values = {}
     if investment:
@@ -386,7 +430,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
     as_of = None
     per = {}
     for r in conn.execute(
-        "SELECT m.year, m.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid, i.method, i.due_date "
+        "SELECT m.year, m.month, i.kind, i.budget, i.actual, i.id, i.label, i.ack, i.paid, i.method, i.due_date, i.recurring "
         "FROM items i JOIN months m ON m.id=i.month_id WHERE i.account_id=? "
         "AND (m.year,m.month)<=(?,?) ORDER BY m.year,m.month,i.id", (account_id, *limit)):
         per.setdefault((r["year"], r["month"]), []).append(dict(r))
@@ -408,12 +452,14 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
             moved = 0
         d = dict(year=k[0], month=k[1], exists=k in periods, added=0, paid=0, items=[],
                  actual_in=0, actual_out=0, opening=bal, actual_opening=actual,
-                 start=k == start, check=checks.get(k))
+                 start=k == start, check=checks.get(k), transfers=moves.get(k, []), regular=None)
         has_bookings = False
         for r in per.get(k, []):
             if r["kind"] not in ("reserve_alloc", "savings_transfer", "reserve_payment"):
                 continue
             amt = eff(r)
+            if r["recurring"] and r["kind"] in ("reserve_alloc", "savings_transfer"):
+                d["regular"] = (d["regular"] or 0) + r["budget"]
             withdrawal = r["kind"] == "reserve_payment"
             settled = booked(r, r)
             d["paid" if withdrawal else "added"] += amt
@@ -429,6 +475,12 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
             d["added"], d["paid"] = plan["in"], plan["payroll_out"]
             d["actual_in"], d["actual_out"] = real["in"], real["payroll_out"]
             has_bookings = bool(d["actual_in"] or d["actual_out"])
+        # En och samma flytt ändrar bara de två kontonas saldon, även på lönekontot.
+        for move in d["transfers"]:
+            has_bookings = True
+            incoming = move["delta"] > 0
+            d["added" if incoming else "paid"] += abs(move["delta"])
+            d["actual_in" if incoming else "actual_out"] += abs(move["delta"])
         d["planned_net"] = d["added"] - d["paid"]
         d["actual_net"] = d["actual_in"] - d["actual_out"]
         moved += d["planned_net"]
@@ -437,6 +489,7 @@ def account_ledger(conn, account_id, until=None, *, calendar_year=None):
         if not investment and actual is not None:
             actual += d["actual_net"]
         d["before_check"] = actual
+        d["difference"] = checks[k] - actual if k in checks and actual is not None else None
         if k in checks:
             actual = bal = checks[k]
             moved = 0
@@ -643,6 +696,9 @@ def visible_in_year(conn, row, year, *, debt=False):
     if not debt and row["purpose"] == "isk" and conn.execute(
             "SELECT 1 FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ?",
             (row["id"], f"{year:04d}-01-01", f"{year:04d}-12-31")).fetchone():
+        return True
+    if not debt and conn.execute("SELECT 1 FROM account_transfers WHERE year=? AND ? IN (source,target) LIMIT 1",
+                                 (year, row["id"])).fetchone():
         return True
     # Äldre arkiv saknar arkiveringsår. Bevara år med underlag, även före första saldo.
     column = "debt_id" if debt else "account_id"

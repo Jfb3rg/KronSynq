@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 1.0.4 · Förberedd 2026-12-27
+
+- Stäm av månadens slutsaldo på bankkonton, sparkonton och barnsparande. Se differensen och ångra vid behov. Levnadsbudgeten ligger kvar i planen.
+- Registrera och ångra interna överföringar mellan egna konton. Budget, inkomster och förbrukning är oförändrade.
+- Arkiverade konton och reserver kan återaktiveras. Nya kopplingar till arkiverade konton och lån stoppas. Befintliga poster behåller sin historik. Vid Excel-export ligger tidigare års avsättningar för transport och skatt kvar på sina vanliga rader.
+- Se vilka saldon som räknas in, hur långt det är kvar till sparmålet och hur slutbetalningen delas upp i amortering och ränta. Belopp och knappar ryms även på smala skärmar.
+- Databasen uppgraderas till schema 4 efter automatisk skyddskopia. För återgång till 1.0.3 krävs en kopia från före uppgraderingen.
+
 ## 1.0.3 · Publicerad på main och latest 2026-12-27
 
 - Jämför innehållet i en serverkopia eller uppladdad fil med din nuvarande ekonomi innan du bekräftar. En ändrad kopia kräver ny granskning.

@@ -251,6 +251,8 @@ def validate_file(path):
                 return "Säkerhetskopian innehåller en bruten databaskoppling."
             if not c.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
                 return "Säkerhetskopian saknar användare."
+            if version >= 4:
+                c.execute("SELECT id, year, month, source, target, amount FROM account_transfers LIMIT 1")
             for t in ("months", "items", "accounts"):
                 c.execute(f"SELECT COUNT(*) FROM {t}")
         finally:
@@ -274,6 +276,7 @@ def _summary(conn):
     return dict(months=months[0], first=months[1], last=months[2],
                 items=conn.execute("SELECT COUNT(*) FROM items").fetchone()[0],
                 accounts=conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
+                transfers=conn.execute("SELECT COUNT(*) FROM account_transfers").fetchone()[0],
                 debts=conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0])
 
 

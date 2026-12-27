@@ -76,4 +76,6 @@ Har du redan `ghcr.io/jfb3rg/kronsynq:latest` och rätt mappar? Behåll dem. Du 
 
 **Med Compose och separat kopiemapp** använder du [båda filerna](#separat-kopiemapp-med-compose). **Med enbart standardfilen** behåller du samma projekt, katalog, miljövariabler och volym. Använd `docker compose pull && docker compose up -d` när du vill uppdatera.
 
+**Vid uppdatering till 1.0.4** skapar KronSynq automatiskt en skyddskopia med `foreschema4` i namnet före databasändringen. Se till att din vanliga kopiemapp är ansluten och skrivbar. Om skyddskopian misslyckas avbryts uppgraderingen. Kontrollera mappen och ledigt utrymme före nytt försök. Version 1.0.3 kan bara läsa databasen från före uppgraderingen.
+
 **Vid återgång** behåller du den nyare databasen orörd. Använd föregående versionsmärkta avbild med en separat mapp och en verifierad kompatibel säkerhetskopia. Se [handboken](handbok.md#uppdatera-säkerhetskopiera-och-backa).

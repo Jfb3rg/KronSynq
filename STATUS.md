@@ -1,4 +1,17 @@
-# KronSynq · 1.0.3 publicerad på main och latest
+# KronSynq · 1.0.4 förberedd lokalt
+
+## Konton, sparande och lån 2026-12-27
+
+Punkt 17–23 är genomförda i arbetskopian. 13 av 42 punkter återstår i arbetslistan, nummer 24–35 och 42. Nästa område är abonnemang, valuta och aviseringar. Publicering väntar på ägarens godkännande. `latest` är fortfarande 1.0.3. Unraid, dev och tidigare utgåvor är orörda.
+
+- Ägaren valde månadsvis saldoavstämning för vardagsutgifter och oförändrad beräkning av känt sparande minus skulder. Underlaget visar vilka konton som ingår och vilka saldon som är okända. [Handboken](docs/handbok.md#stäm-av-kontot-vid-månadens-slut) visar hur man stämmer av, ångrar och registrerar en intern överföring.
+- Arkiverade konton och reserver kan återaktiveras. Vid granskningen hittade Claude två fall där återaktivering kunde ändra lönekontots roll och ett fall där en senare arkivering flyttade skatteavsättningen i en äldre Excel-export. Alla tre har rättats och täcks av regressionstester. Sparmål utgår från den senaste återkommande insättningen i årets plan utan antagen avkastning. Slutbetalning av lån visar amortering och ränta var för sig.
+- Vid uppgradering från 1.0.3 skapas en skyddskopia före övergången till databasschema 4. För att gå tillbaka till 1.0.3 krävs en kopia från före uppgraderingen. Se [installationsguiden](docs/installation.md).
+- Alla 780 tester godkändes på Debian med enbart fiktiva uppgifter i tre grupper med 260 tester vardera utan överhopp. Chromium provades vid 320, 390, 768 och 1 440 pixlar i ljust och mörkt läge. Bildrapporten med 24 vyer ligger utanför Git.
+- Isolerade Docker-prov från 1.0.3 till 1.0.4 med standardmapp respektive separat kopiemapp godkändes. Proven omfattade omstart, hälsa, granskning av skyddskopian och årsskifte. Alla 37 filer i avbildens `/app` stämde med källkoden.
+- När den separata kopiemappen avsiktligt kopplades från i testmiljön stannade uppgraderingen med schema 3 och befintliga poster kvar. Återgång till 1.0.3 med skyddskopian i en separat datamapp provades med båda kopiemapparna. Saldon och rader stämde i båda fallen.
+
+## 1.0.3 publicerad på main och latest
 
 ## Återställning och dataskydd 2026-12-27
 

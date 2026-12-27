@@ -296,7 +296,7 @@ VIEWS.import = async (args, tok) => {
     result,
     h("div", { class: "cards2" },
       h("section", { id: "export-card", class: "card" }, h("h2", null, "Exportera till Excel"),
-        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Dragningsdatum för autogiro följer med i det nya formatet. Betalmarkeringar, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq. Bladet ÄNDRA!! i filen listar blad som saknas, formler som har ersatts med värden och rader som har slagits ihop."),
+        h("p", { class: "muted small" }, "En arbetsbok med årets belopp och formler, för att läsa eller räkna vidare. Dragningsdatum för autogiro följer med i det nya formatet. Interna överföringar, avstämningar, betalmarkeringar, historik och inställningar följer inte med. Filen kan därför inte återställa KronSynq. Bladet ÄNDRA!! i filen listar blad som saknas, formler som har ersatts med värden och rader som har slagits ihop."),
         h("div", { class: "row" }, field("År", exYear), h("button", { class: "btn", onclick: async () => { const b = await api("GET", `/api/export/${exYear.value}.xlsx`); download(b, `kronsynq-${exYear.value}.xlsx`); } }, "Ladda ned XLSX"))),
       h("section", { id: "backup-card", class: "card" }, h("h2", null, "Säkerhetskopia av allt"),
         h("p", { class: "muted small" }, "Hela databasen med alla år, betalmarkeringar, historik och inställningar. Det är den här kopian som behövs för att återställa KronSynq."),
@@ -796,7 +796,7 @@ function backupPanel() {
       h("thead", null, h("tr", null, h("th", null, "Innehåll"), h("th", {class:"r"}, "Nu"),
         h("th", {class:"r"}, "Vald kopia"))),
       h("tbody", null, [["År", years], ["Månader", d=>d.months], ["Poster", d=>d.items],
-        ["Konton", d=>d.accounts], ["Lån", d=>d.debts]].map(([label, value]) =>
+        ["Interna överföringar", d=>d.transfers], ["Konton", d=>d.accounts], ["Lån", d=>d.debts]].map(([label, value]) =>
         h("tr", null, h("th", {scope:"row"}, label), h("td", {class:"r"}, String(value(info.current))),
           h("td", {class:"r"}, String(value(info.copy)))))));
     dialog("Återställ säkerhetskopia", h("div", {class:"restore-review"},

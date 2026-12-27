@@ -36,3 +36,16 @@
   .year-wrap .year-table .year-total {min-width:76px;padding-inline:4px}
   .year-wrap {scroll-padding-inline:90px 98px}
 }
+
+/* Belopp och åtgärder ska gå att nå utan sidledes rullning. */
+@media (max-width: 900px) {
+  .balance-group :is(table,tbody,tr,td) { display:block; }
+  .balance-group thead { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden; }
+  .balance-group tr { padding:.65rem 0; border-top:1px solid var(--border); }
+  .balance-group td { border:0; padding:3px 0; overflow-wrap:anywhere; }
+  .balance-group td:first-child { font-weight:600; }
+  .balance-group td[data-title] { display:grid; grid-template-columns:1fr auto; text-align:right; gap:0 .4rem; }
+  .balance-group td[data-title]::before { content:attr(data-title); text-align:left; color:var(--text-2); font-size:.9em; }
+  .balance-group td[data-title]>* { grid-column:2; max-width:48vw; white-space:normal; }
+  .balance-group td:last-child { display:flex; flex-wrap:wrap; gap:.3rem; }
+}

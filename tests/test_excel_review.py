@@ -183,7 +183,10 @@ class LoanTest(Base):
                           if d["balance"]], [(True, kr(100000))])
         self.undo(batch)
         self.assertEqual(self.state(), before)
-        self.commit(p, {flag["id"]: f"debt:{old}"})
+        self.assertNotIn(f"debt:{old}", [o["value"] for o in flag["options"]])
+        self.stopped(p, "ändrats|ogiltig|Ogiltig", {flag["id"]: f"debt:{old}"})
+        self.conn.execute("UPDATE debts SET archived=0 WHERE id=?", (old,))
+        self.commit(self.preview(self.loans(("Banklån", 100000))))
         self.assertEqual(self.conn.execute("SELECT debt_id FROM debt_balances").fetchone()[0], old)
 
     def test_11_aktivt_lan_gar_fore_arkiverat_med_samma_namn(self):
@@ -204,7 +207,9 @@ class LoanTest(Base):
         self.assertEqual(ws["U2"].value, "Billån")
         p = self.preview(data, 2030)
         flag, = self.flags(p, "loan_link")
-        self.commit(p, {flag["id"]: f"debt:{old}"})
+        self.assertNotIn(f"debt:{old}", [o["value"] for o in flag["options"]])
+        self.conn.execute("INSERT INTO meta VALUES(?, '2031')", (f"archived-debts-{old}",))
+        self.commit(self.preview(data, 2030))
         self.assertEqual(self.items(2030)[0]["debt_id"], old)
 
     def test_lan_som_arkiveras_efter_forhandsgranskning_stoppar(self):

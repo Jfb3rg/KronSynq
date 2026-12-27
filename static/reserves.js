@@ -1,7 +1,8 @@
 "use strict";
 
 function allocationControl(d,purpose,title) {
-  const accounts=d.accounts.filter(a=>a.kind==="reserve" && a.purpose===purpose);
+  const accounts=d.accounts.filter(a=>a.kind==="reserve" && a.purpose===purpose &&
+    (!a.archived || d.items.some(i=>i.kind==="reserve_alloc" && i.account_id===a.id)));
   const rows=d.items.filter(i=>i.kind==="reserve_alloc" && accounts.some(a=>a.id===i.account_id));
   if(!accounts.length) return h("a",{href:"#/konton"},"Lägg till reserv");
   if(rows.length>1 || accounts.length>1) return h("button",{class:"btn",onclick:()=>{
@@ -46,7 +47,7 @@ function allocationControl(d,purpose,title) {
 
 function reservePanel(d) {
   const accounts=d.accounts.filter(a=>a.kind==="reserve" && a.overview);
-  const tax=accounts.find(a=>a.purpose==="tax");
+  const tax=accounts.find(a=>!a.archived && a.purpose==="tax");
   return h("div",{class:"reserves"},
     tax?d.items.filter(i=>i.lens_candidate).map(i=>h("div",{class:"info"},
       i.label+" · "+fmt(i.eff)+" är importerad som räkning. ",
@@ -74,12 +75,12 @@ function reservePanel(d) {
         h("div",{class:"row"},
           d.items.filter(i=>i.kind==="reserve_alloc" && i.account_id===a.id).map(i=>
             h("button",{class:"btn",onclick:()=>itemDialog(d,i)},"Ändra avsättning · "+i.label)),
-          !d.items.some(i=>i.kind==="reserve_alloc" && i.account_id===a.id)?
+          !a.archived && !d.items.some(i=>i.kind==="reserve_alloc" && i.account_id===a.id)?
             h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_alloc",a.id)},"Lägg till avsättning"):null,
           !optional && a.opening==null?h("button",{class:"btn",onclick:()=>openingDialog(a,d)},"Ange ingångssaldo"):null,
-          h("button",{class:"btn",onclick:()=>reconcile(d,a)},"Stäm av saldo"),
+          a.archived && c.check==null?null:h("button",{class:"btn",onclick:()=>reconcile(d,a)},a.archived?"Visa avstämning":"Stäm av saldo"),
           h("button",{class:"btn",onclick:()=>accountDialog(a)},"Ändra konto"),
-          h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_payment",a.id)},"Ny betalning")),
+          a.archived?null:h("button",{class:"btn",onclick:()=>itemDialog(d,null,"reserve_payment",a.id)},"Ny betalning")),
         short?h("p",{class:"neg"},"Planerat underskott i "+period([short.year,short.month])+" · "+fmt(short.closing)):null,
         calendarLedger(o.plan,d.month),
         o.annual?h("p",{class:"small muted"},(a.annual_cost!=null?"Angiven årskostnad ":"Uttag enligt plan "+d.year+" · ")+fmt(o.annual)+
@@ -89,13 +90,54 @@ function reservePanel(d) {
 }
 
 function reconcile(d,a) {
-  const r=a.overview.current;
-  const amount=amountInput(r.check??r.before_check);
-  dialog("Stäm av "+a.name,h("div",null,
-    h("p",null,"Ange kontots saldo vid slutet av "+period([d.year,d.month])+". Det blir ingående saldo nästa månad. Tidigare månader påverkas inte. Töm fältet för att ta bort avstämningen."),
-    field("Avstämt slutsaldo",amount)),[{label:"Avbryt"},{label:"Spara",cls:"primary",onClick:async()=>{
-      renderMonth(await api("POST","/api/accounts/"+a.id+"/check",{year:d.year,month:d.month,balance:readAmount(amount),before:r.check??null}));
-    }}]);
+  const overview=!!a.overview;
+  const rows=overview?[a.overview.current]:a.ledger.filter(r=>r.exists && (r.check!=null ||
+    (!a.archived && (!a.opening_year || a.opening_year<r.year || a.opening_month<=r.month))));
+  if(!rows.length) return toast("Skapa månaden först eller välj ett år då kontot är aktivt.",true);
+  const choices=rows.map(r=>[r.month,period([r.year,r.month])]);
+  const initial=rows.find(r=>r.month===d.month);
+  if(!initial) choices.unshift(["","Välj månad…"]);
+  const month=select(choices,initial?.month??"");
+  const amount=amountInput(null);
+  const diff=h("p",{"aria-live":"polite"});
+  const selected=()=>rows.find(r=>r.month===+month.value);
+  const preview=()=>{
+    const r=selected();
+    if(!r) { diff.textContent=""; return; }
+    try {
+      const value=readAmount(amount);
+      diff.textContent="Beräknat saldo "+fmt(r.before_check)+" · Differens "+
+        (value==null || r.before_check==null?"okänd":fmt(value-r.before_check,{plus:true}));
+    } catch { diff.textContent="Kontrollera beloppet."; }
+  };
+  const save=async remove=>{
+    const r=selected();
+    if(!r) throw new Error("Välj månad.");
+    if(remove && !await confirmDialog("Ångra avstämning",period([d.year,r.month])+" återgår till beräknat saldo "+fmt(r.before_check)+".","Ångra avstämning",true)) return false;
+    const updated=await api("POST","/api/accounts/"+a.id+"/check",{
+      year:d.year,month:r.month,balance:remove?null:readAmount(amount,{allowEmpty:false}),
+      before:r.check??null,expected:r.before_check,revision:a.revision});
+    if(overview) renderMonth(updated); else route();
+    toast(remove?"Avstämningen är borttagen":"Slutsaldot är sparat");
+  };
+  const modal=dialog("Stäm av "+a.name,h("div",null,
+    overview?h("p",null,period([d.year,d.month])):field("Månad",month),
+    h("p",null,"Ange saldot vid månadens slut. Det blir nästa månads ingångssaldo. Budgeten och tidigare månader är oförändrade."),
+    field("Avstämt slutsaldo",amount),diff),[
+      {label:"Ångra avstämning",cls:"danger",onClick:()=>save(true)},
+      {label:"Avbryt"},{label:"Spara",cls:"primary",onClick:()=>save(false)}]);
+  const load=()=>{
+    const r=selected();
+    amount.value=fmtIn(r?.check??r?.before_check);
+    amount.disabled=!r;
+    modal.el.querySelector(".d-foot .danger").hidden=r?.check==null;
+    modal.el.querySelector(".d-foot .primary").hidden=!!a.archived;
+    amount.readOnly=!!a.archived;
+    preview();
+  };
+  month.onchange=load;
+  amount.oninput=preview;
+  load();
 }
 
 // Kontofliken och månadskortet använder samma tolv rader.
@@ -118,7 +160,9 @@ function calendarLedger(rows, month) {
         }},name),
         !r.exists?h("span",{class:"badge"},"Ej skapad"):null,
         r.start && r.opening!=null?h("div",{class:"small muted"},"Ingång ",fmt(r.opening)):null,
-        r.check!=null?h("span",{class:"badge good"},"Avstämt"):null,
+        r.check!=null?h("div",null,h("span",{class:"badge good"},"Avstämt"),
+          h("div",{class:"small"},"Differens ",amtSpan(r.difference,{plus:true}))):null,
+        (r.transfers||[]).map(t=>h("div",{class:"small"},t.label," ",amtSpan(t.delta,{plus:true}))),
         payments.map(i=>h("div",{class:"small payment-detail"},
           i.label||"Uttag"," · ",i.booked?"Bokfört ":"Planerat ",amtSpan(-i.amount)))),
       cell("Insatt",value(r.actual_in,r.added,true)),

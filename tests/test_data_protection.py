@@ -93,7 +93,7 @@ class Protection(ServerMixin, unittest.TestCase):
         info = self.call("POST", path + "/preview", body)
         self.assertEqual(info["current"]["months"], 3)
         self.assertEqual(info["copy"], dict(accounts=self.conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
-                                            debts=0, months=2, first=2031, last=2032, items=2))
+                                            debts=0, transfers=0, months=2, first=2031, last=2032, items=2))
         self.assertNotIn("Testpost", json.dumps(info))
         self.assertEqual(before, backup.list_backups())
         self.call("POST", path + "/restore", dict(password=PASSWORD), status=409)

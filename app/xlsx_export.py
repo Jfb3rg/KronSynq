@@ -5,7 +5,6 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from . import calc, money
-from .db import reserve_id
 from .formula import Evaluator, FormulaError, plain
 from .xlsx_import import (EXPORT_HEAD, LENSES, MAIN_COLUMNS, METHOD_COLUMNS, OWN_LABELS, RESERVE_PART_CLASS, VEHICLE_TAX,
                           merge_group, payment_type)
@@ -250,8 +249,9 @@ def _future_account(conn, account, year):
         return False  # visible_in_year har redan prövat startmånaden
     first = conn.execute("SELECT MIN(year) FROM (SELECT m.year FROM items i JOIN months m ON m.id=i.month_id "
                          "WHERE i.account_id=? UNION ALL SELECT year FROM reserve_checks WHERE account_id=? "
+                         "UNION ALL SELECT year FROM account_transfers WHERE ? IN (source,target) "
                          "UNION ALL SELECT CAST(substr(valued_on,1,4) AS INTEGER) FROM investment_values WHERE account_id=?)",
-                         (account["id"], account["id"], account["id"])).fetchone()[0]
+                         (account["id"],) * 4).fetchone()[0]
     return first is not None and first > year
 
 
@@ -283,7 +283,12 @@ def build_report(conn, year):
     debts = [dict(d) for d in conn.execute("SELECT * FROM debts ORDER BY archived, id")]
     debt_names = {d["id"]: d["name"] for d in debts}
     # Bladets egna celler gäller ett enda konto. Andra konton av samma typ redovisas var för sig.
-    primary = {p: reserve_id(conn, p) for p in ("transport", "tax")}
+    # Utgå från exportåret så att ett senare kontobyte inte flyttar äldre belopp till C25.
+    primary = {
+        p: min((a["id"] for a in accounts.values() if a["kind"] == "reserve" and a["purpose"] == p
+                and not calc.archived_in_year(conn, a, year)), default=None)
+        for p in ("transport", "tax")
+    }
     ledgers = {d["id"]: calc.debt_ledger(conn, d["id"]) for d in debts}
 
     for m in range(1, 13):

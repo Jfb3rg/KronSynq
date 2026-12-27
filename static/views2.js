@@ -220,6 +220,57 @@ function compareCard(a, b) {
 const DEBT_KIND = { loan: "Lån", credit: "Kredit", internal: "Internt lån" };
 const PURPOSE = { "": "—", transport: "Transport", tax: "Fordonsskatt & linser", other: "Övrigt", custom: "Eget syfte" };
 
+function transferControls(d,month) {
+  const available=d.accounts.filter(a=>!a.archived && a.kind!=="reserve" && a.purpose!=="isk" &&
+    a.ledger[month-1].exists && (!a.opening_year || a.opening_year<d.year ||
+      (a.opening_year===d.year && a.opening_month<=month)));
+  const moves=d.transfers.filter(t=>t.month===month);
+  const name=id=>accountName(d.accounts.find(a=>a.id===id),d.accounts);
+  const date=period([d.year,month]);
+  const undo=async t=>{
+    if(!await confirmDialog("Ångra överföring",date+" · "+name(t.source)+" → "+name(t.target)+" · "+fmt(t.amount)+". Båda kontona räknas om.","Ångra överföring",true)) return;
+    await api("DELETE","/api/transfers/"+t.id,{revision:t.revision});
+    route();
+  };
+  function add(){
+    const choices=[["","Välj konto…"],...available.map(a=>[a.id,accountName(a,d.accounts)])];
+    const from=select(choices,""), to=select(choices,""), amount=amountInput(null);
+    const preview=h("p",{"aria-live":"polite"});
+    const selected=field=>available.find(a=>a.id===Number(field.value));
+    const refresh=()=>{
+      for(const opt of to.options) opt.disabled=!!opt.value && opt.value===from.value;
+      if(from.value===to.value) to.value="";
+      preview.replaceChildren();
+      let n;
+      try { n=readAmount(amount); } catch { return; }
+      if(!(n>0) || !selected(from) || !selected(to)) return;
+      for(const field of [from,to]){
+        const a=selected(field),r=a.ledger[month-1];
+        const newBalance=r.actual_closing==null?null:r.actual_closing+(field===from?-n:n);
+        preview.append(h("div",null,a.name," · ",fmt(r.actual_closing)," → ",amtSpan(newBalance)));
+      }
+    };
+    from.onchange=to.onchange=amount.oninput=refresh;
+    dialog("Överför mellan konton",h("div",null,h("strong",null,date),
+      h("p",null,"Registrera en flytt som redan är gjord. Inga pengar skickas till banken. En överföring som redan finns under Månad ska bara registreras där."),
+      field("Från konto",from),field("Till konto",to),field("Belopp i kronor",amount),preview),
+      [{label:"Avbryt"},{label:"Spara överföring",cls:"primary",onClick:async()=>{
+        const source=selected(from),target=selected(to),n=readAmount(amount,{allowEmpty:false});
+        if(!source || !target || source===target || n<=0) throw new Error("Välj två olika konton och ange ett positivt belopp.");
+        if([source,target].some(a=>a.ledger[month-1].check!=null)) throw new Error("Ångra först avstämningen för månaden på de berörda kontona.");
+        await api("POST","/api/transfers",{year:d.year,month,amount:n,source:source.id,target:target.id,
+          revisions:[source.ledger[month-1].revision,target.ledger[month-1].revision]});
+        toast("Överföringen är registrerad");
+        route();
+      }}]);
+  }
+  return h("div",null,
+    h("button",{class:"btn",onclick:()=>available.length>=2?add():toast("Skapa månaden och välj två aktiva bank- eller sparkonton, inklusive barnsparande.",true)},"Överför mellan konton"),
+    moves.length?h("p",{class:"muted small"},"Interna överföringar påverkar bara kontosaldona."):null,
+    moves.map(t=>h("div",{class:"row"},name(t.source)+" → "+name(t.target),amtSpan(t.amount),
+      h("button",{class:"btn ghost",onclick:()=>undo(t)},"Ångra överföring"))));
+}
+
 function savingsOverview(d) {
   const panel=h("section",{class:"card savings-overview","aria-label":"Sparande per månad"});
   const month=select(MONTHS.map((n,i)=>[i+1,cap(n)]),ST.month,{"aria-label":"Månad för sparande"});
@@ -258,6 +309,7 @@ function savingsOverview(d) {
       h("p",null,"Medräknat i "+monthName(+month.value)+" ",h("strong",null,fmt(sum(rows,"booked")))),
       ...(rows.some(r=>r.investment)?[h("p",{class:"muted small"},"Insättningar och fondvärde kan skilja sig åt.")]:[]),
       ...(rows.length?list:[h("p",{class:"muted"},"Inga sparöverföringar i "+monthName(+month.value)+".")]),
+      transferControls(d,+month.value),
       h("h3",null,"Hela året"),
       h("p",null,"Insatt och medräknat under "+d.year+" ",h("strong",null,fmt(sum(d.savings,"booked")))),
       h("p",{class:"small muted"},"Här visas även sparande utan valt konto. Endast kopplade rader påverkar kontosaldon. Autogiro räknas från förfallodagen eller månadens början om datum saknas. Ingen bankkontroll görs."),
@@ -270,7 +322,7 @@ function savingsOverview(d) {
 
 VIEWS.konton = async (args, tok) => {
   const y=Number(args[0]) || ST.year;
-  const [d,ys]=await Promise.all([api("GET","/api/accounts?year="+y),api("GET","/api/years")]);
+  const [d,ys]=await Promise.all([api("GET","/api/accounts?year="+y+"&archive=1"),api("GET","/api/years")]);
   if (stale(tok)) return;
   const selected=Number(args[1]);
   selectPeriod([y,Number.isInteger(selected) && selected>=1 && selected<=12 ? selected : ST.month]);
@@ -278,12 +330,15 @@ VIEWS.konton = async (args, tok) => {
   const yearSelect=select(years.map(v=>[v,v]),y,{"aria-label":"År för skulder och sparande"});
   yearSelect.onchange=()=>{location.hash="#/konton/"+yearSelect.value;};
   const main = $("#main");
-  const accRows = d.accounts;
+  const accRows = d.accounts.filter(a=>!a.archive_only);
+  const archive = d.accounts.filter(a=>a.archived);
+  d.accounts=accRows;
   const debts = d.debts;
   const unknown = debts.filter(x => x.actual_balance == null).length;
   const totalDebt = debts.reduce((s2, x) => s2 + (x.actual_balance || 0), 0);
   const savings=accRows.filter(a=>a.kind!=="bank" && !a.simple_transport);
   const known=savings.filter(a=>a.actual_balance!=null);
+  const missing=savings.length-known.length;
   const totalSave=savings.length && !known.length ? null : known.reduce((sum,a)=>sum+a.actual_balance,0);
   main.replaceChildren(
     h("div", { class: "toolbar" }, h("h1", null, "Skulder och sparande"), yearSelect, h("div", { class: "spacer" }),
@@ -294,14 +349,29 @@ VIEWS.konton = async (args, tok) => {
       tile(unknown ? "Kända skulder" : "Total skuld "+y, unknown && unknown === debts.length ? null : -totalDebt,
         unknown ? `${unknown} saknar saldo · se Historik` : `${debts.length} skulder`, null),
       tile("Saldo på sparkonton och reserver", totalSave, "Senaste kända värden till och med december "+y+". Insättningar visas nedan.", null),
-      tile("Nettoförmögenhet (känd)", unknown || totalSave==null ? null : totalSave - totalDebt, unknown ? "Skuldsaldo saknas" : "Känt sparande minus skulder", null)),
+      tile("Känt sparande minus skulder", unknown || totalSave==null ? null : totalSave - totalDebt,
+        unknown ? "Skuldsaldo saknas" : "Bankkonton ingår inte"+(missing===1?" · 1 okänt saldo":missing?" · "+missing+" okända saldon":""), null)),
+    h("details",{class:"card flow-detail"},h("summary",null,"Vilka saldon ingår?"),
+      h("p",null,"Senaste bokförda sparande, reserver och fondvärden minus skulder. Arkiverade konton och lån med poster i år ingår. Om en skuld är okänd visas inget netto."),
+      h("ul",null,[...accRows,...debts].map(a=>h("li",null,a.name,a.archived?" (arkiverat)":""," · ",
+        a.kind==="bank" || a.simple_transport?"ingår inte":a.actual_balance==null?"okänt saldo, ingår inte":
+          debts.includes(a)?"skuld, dras av "+fmt(a.actual_balance):fmt(a.actual_balance)))),
+      h("p",{class:"muted small"},"Arkiverade konton och lån utan underlag för året ingår inte.")),
     savingsOverview(d),
     h("h2", { class: "group-title" }, "Saldon"),
     h("p", { class: "muted small" }, "Konton, reserver och sparmål visas för sig. Lån och krediter ligger sist."),
     accountSection("Sparkonton och bankkonton", accRows.filter(a => a.kind !== "reserve" && a.purpose !== "isk"), y),
     accountSection("Reserver", accRows.filter(a => a.kind === "reserve"), y),
     accountSection("ISK och fonder", accRows.filter(a => a.purpose === "isk"), y),
-    debtSection(debts, d.archived_debts));
+    debtSection(debts, d.archived_debts),
+    archive.length?h("details",{class:"card flow-detail"},h("summary",null,"Arkiverade konton och reserver ("+archive.length+")"),
+      archive.map(a=>h("div",{class:"row"},accountName(a,archive),
+        h("button",{class:"btn","aria-label":"Återaktivera "+a.name,onclick:async()=>{
+          if(!await confirmDialog("Återaktivera konto",a.name+" blir valbart igen. Kontrollera saldona för tidigare år.","Återaktivera")) return;
+          await api("PATCH","/api/accounts/"+a.id+"?year="+y,{archived:false},{...matchRecord(a),quiet:false});
+          toast(a.name+" är aktivt igen");
+          route();
+        }},"Återaktivera")))):"");
 };
 
 function accountSection(title, rows, y) {
@@ -316,13 +386,13 @@ function accountSection(title, rows, y) {
     const purpose = a.purpose.startsWith("other:") ? a.purpose.slice(6) : isk ? "" : PURPOSE[a.purpose];
     return h("tr", null,
       h("td", null, a.name, a.archived ? h("span", { class: "badge" }, "Arkiverat") : null,
-        a.kind !== "reserve" && !isk ? h("div", { class: "muted small" }, a.payroll ? "Lönekonto" : ACC_KIND[a.kind]) : null,
-        a.purpose && purpose ? h("div", { class: "muted small" }, purpose) : null,
+        a.kind !== "reserve" && !isk && a.name!==(a.payroll?"Lönekonto":ACC_KIND[a.kind]) ? h("div", { class: "muted small" }, a.payroll ? "Lönekonto" : ACC_KIND[a.kind]) : null,
+        a.purpose && purpose && purpose!==a.name ? h("div", { class: "muted small" }, purpose) : null,
         a.owner ? h("div", { class: "muted small" }, a.owner) : null),
-      h("td", { class: "r" }, amtSpan(a.year_opening)),
-      h("td", { class: "r" }, bookedAmount(a)),
-      isk ? null : h("td", { class: "r" }, amtSpan(a.balance)),
-      goals ? h("td", null, a.goal ? goalBar(a) : h("span", { class: "muted" }, "—")) : null,
+      h("td", { class:"r","data-title":heads[0] }, amtSpan(a.year_opening)),
+      h("td", { class:"r","data-title":heads[1] }, bookedAmount(a)),
+      isk ? null : h("td", { class:"r","data-title":heads[2] }, amtSpan(a.balance)),
+      goals ? h("td", {"data-title":"Sparmål"}, a.goal ? goalBar(a) : h("span", { class: "muted" }, "—")) : null,
       h("td", { class: "r" }, isk && !a.archived && y <= Number(todayISO().slice(0, 4)) ?
         h("button", { class: "btn", onclick: () => valuationDialog(a) }, "Marknadsvärde") : null,
         a.can_payroll ? h("button", { class: "btn", onclick: async () => {
@@ -330,6 +400,7 @@ function accountSection(title, rows, y) {
           await api("POST", "/api/accounts/"+a.id+"/payroll", {year:y, name:a.name});
           route();
         }}, "Använd som lönekonto") : null,
+        !isk && (!a.archived || a.ledger.some(r=>r.check!=null))?h("button",{class:"btn",onclick:()=>reconcile({year:y,month:ST.month},a)},a.archived?"Visa avstämning":"Stäm av saldo"):null,
         h("button", { class: "btn ghost", onclick: () => ledgerDialog(a) }, "Månad för månad"),
         h("button", { class: "btn ghost", onclick: () => accountDialog(a) }, "Ändra")));
   };
@@ -349,9 +420,9 @@ function debtSection(debts, archived=[]) {
       h("tbody", null, debts.map((x) => h("tr", null,
         h("td", null, x.name, x.archived ? h("span", { class: "badge" }, "Arkiverad") : null,
           h("div", { class: "muted small" }, DEBT_KIND[x.kind] + (x.lender ? " · " + x.lender : ""))),
-        h("td", { class: "r" }, x.rate_bp ? (x.rate_bp / 100).toLocaleString("sv-SE") + " %" : "—"),
-        h("td", { class: "r" }, amtSpan(x.year_opening)),
-        h("td", { class: "r" }, bookedAmount(x)), h("td", { class: "r" }, amtSpan(x.balance)),
+        h("td", { class:"r","data-title":"Ränta" }, x.rate_bp ? (x.rate_bp / 100).toLocaleString("sv-SE") + " %" : "—"),
+        h("td", { class:"r","data-title":"Skuld i början av januari" }, amtSpan(x.year_opening)),
+        h("td", { class:"r","data-title":"Bokförd skuld" }, bookedAmount(x)), h("td", { class:"r","data-title":"Plan i december" }, amtSpan(x.balance)),
         h("td", { class: "r" }, x.archived ? h("button", { class: "btn", "aria-label": "Återaktivera " + x.name, onclick: () => reactivateDebt(x) }, "Återaktivera") : null,
           h("button", { class: "btn ghost", onclick: () => debtLedgerDialog(x) }, "Historik"),
           h("button", { class: "btn ghost", onclick: () => debtDialog(x) }, "Ändra"))))))) : h("p", { class: "muted" }, "Inga aktiva skulder."),
@@ -379,7 +450,13 @@ async function archiveDebt(x) {
 
 function goalBar(a) {
   const pct = a.actual_balance === null ? 0 : Math.max(0, Math.min(100, Math.round((a.actual_balance / a.goal) * 100)));
-  return h("div", { title: `${pct} %` }, h("div", { class: "small" }, `${fmt(a.goal)}${a.goal_date ? " till " + a.goal_date : ""}`), h("div", { class: "progress" }, Object.assign(h("div"), { style: `width:${pct}%` })));
+  const g=a.goal_progress;
+  return h("div",null,h("div",{class:"small"},fmt(a.goal)+(a.goal_date?" till "+a.goal_date:"")),
+    g.remaining==null?h("small",null,"Okänt saldo"):h("div",null,
+      h("div",{class:"progress"},Object.assign(h("div"),{style:"width:"+pct+"%"})),
+      h("small",null,g.remaining===0?"Målet är nått":fmt(g.remaining)+" kvar"),
+      g.months?h("div",{class:"small muted"},g.months+(g.months===1?" månad":" månader")+" vid "+fmt(g.monthly)+"/månad som i "+monthName(g.month)):
+        g.remaining?h("div",{class:"small muted"},"Ingen månadsinsättning att räkna på"):null));
 }
 
 function bookedAmount(row) {
@@ -494,7 +571,18 @@ function accountDialog(a) {
     f.opening_year.disabled=f.opening_month.disabled=true;
   }
   const btns = [];
-  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort konto", "Konton med poster arkiveras i stället för att raderas.", "Ta bort", true))) return false; await api("DELETE", `/api/accounts/${a.id}?year=${ST.year}`, undefined, matchRecord(a)); route(); } });
+  if (!isNew && !a.archived) {
+    btns.push({label:"Arkivera",onClick:async()=>{
+      if(!await confirmDialog("Arkivera konto",a.name+" arkiveras från "+ST.year+". Saldon och tidigare poster behålls. Du kan återaktivera kontot under Skulder & sparande.","Arkivera")) return false;
+      await api("PATCH","/api/accounts/"+a.id+"?year="+ST.year,{archived:true},matchRecord(a));
+      route();
+    }});
+    if(!a.structure_locked) btns.push({label:"Ta bort",cls:"danger",onClick:async()=>{
+      if(!await confirmDialog("Ta bort konto","Ta bort "+a.name+"? Ett konto som fått poster arkiveras i stället.","Ta bort",true)) return false;
+      await api("DELETE","/api/accounts/"+a.id+"?year="+ST.year,undefined,matchRecord(a));
+      route();
+    }});
+  }
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, kind: f.kind.value, purpose: f.kind.value!=="reserve"?"":f.purpose.value==="custom"?"other:"+purposeText.value.trim():f.purpose.value, owner: f.owner.value, opening: readAmount(f.opening),
       opening_year: f.opening_year.value ? Number(f.opening_year.value) : null, opening_month: f.opening_month.value ? Number(f.opening_month.value) : null,

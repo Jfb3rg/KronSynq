@@ -2,7 +2,7 @@
 
 Svensk månadsbudget på din egen server. Följ inkomster, räkningar, abonnemang och sparande. Du kan börja med en tom månad eller importera din Excel-fil.
 
-[Handbok](docs/handbok.md) · [Uppdatering och backup](docs/installation.md#uppdatera) · [Docker Compose](docs/installation.md#docker-compose) · [MIT-licens](LICENSE)
+[Handbok](docs/handbok.md) · [Stäm av ett konto](docs/handbok.md#stäm-av-kontot-vid-månadens-slut) · [Uppdatering och backup](docs/installation.md#uppdatera) · [Docker Compose](docs/installation.md#docker-compose) · [MIT-licens](LICENSE)
 
 ## Installera på Unraid
 

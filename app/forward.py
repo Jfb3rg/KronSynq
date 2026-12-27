@@ -53,6 +53,7 @@ def preview(conn, source, before, amount, fx):
     checked = set(map(tuple, conn.execute("SELECT year,month FROM reserve_checks")))
     statuses = []
     ids = []
+    archived = {y: planning.archived_links(conn, y) for y in {p[0] for p in periods}}
     today = calc.iso_today()
     for period, group in periods.items():
         if period == start:
@@ -63,6 +64,8 @@ def preview(conn, source, before, amount, fx):
             reason = "Flera träffar"
         elif not supported(row) or planning.signature(row) != planning.signature(source):
             reason = "Ändrad rad"
+        elif row["account_id"] in archived[period[0]][0] or row["debt_id"] in archived[period[0]][1]:
+            reason = "Arkiverat konto eller lån"
         elif row["status"] == "done":
             reason = "Klar månad"
         elif period in checked:

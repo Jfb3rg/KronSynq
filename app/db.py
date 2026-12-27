@@ -5,7 +5,7 @@ import threading
 import uuid
 from contextlib import contextmanager, nullcontext
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 APP_ID = "kronsynq"
 WRITE_LOCK = threading.RLock()
 
@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS months(
   id INTEGER PRIMARY KEY, year INTEGER NOT NULL, month INTEGER NOT NULL CHECK(month BETWEEN 1 AND 12),
   gross INTEGER DEFAULT 0, living_budget INTEGER DEFAULT 0, note TEXT DEFAULT '',
   import_batch INTEGER, UNIQUE(year, month));
+
+CREATE TABLE IF NOT EXISTS account_transfers(
+  id TEXT PRIMARY KEY NOT NULL, year INTEGER NOT NULL, month INTEGER NOT NULL,
+  source INTEGER NOT NULL REFERENCES accounts(id), target INTEGER NOT NULL REFERENCES accounts(id),
+  amount INTEGER NOT NULL CHECK(amount>0), CHECK(source<>target),
+  FOREIGN KEY(year,month) REFERENCES months(year,month));
+CREATE INDEX IF NOT EXISTS transfers_period ON account_transfers(year,month);
 
 CREATE TABLE IF NOT EXISTS items(
   id INTEGER PRIMARY KEY, month_id INTEGER NOT NULL REFERENCES months(id) ON DELETE CASCADE,
@@ -173,9 +180,13 @@ def init_db(path=None, *, disposable=False):
             upgrade = 0 < version < 3
             # Tillägget läses inte av äldre versioner och kräver därför ingen ny schemaversion.
             add_anchor = "anchor_day" not in {r["name"] for r in conn.execute("PRAGMA table_info(subscriptions)")}
-            if version and not disposable and (upgrade or add_anchor):
-                from .backup import create_backup
-                create_backup("foreschema3" if upgrade else "foredebiteringsdag", path=path)
+            if version and not disposable and (version < SCHEMA_VERSION or add_anchor):
+                from . import backup
+                tag = "foreschema4" if version < SCHEMA_VERSION else "foredebiteringsdag"
+                name = backup.create_backup(tag, path=path)
+                if version == 3 and conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                    if backup.validate_file(backup.backup_path(name)):
+                        raise ValueError("Kunde inte verifiera kopian före uppgradering.")
             if upgrade:
                 # Byt CHECK-villkoret utan att ON DELETE tar bort priser eller länkar.
                 # Denna anslutning används enbart vid uppstart och stängs nedan.
@@ -202,7 +213,7 @@ def init_db(path=None, *, disposable=False):
                 if add_anchor:
                     # Ursprunglig debiteringsdag när ett schema börjar i en kortare månad. NULL = startdagen.
                     conn.execute("ALTER TABLE subscriptions ADD COLUMN anchor_day INTEGER")
-                if version < 3:
+                if version < SCHEMA_VERSION:
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
                 # Äldre versioner lät odaterade saldon börja vid första registrerade
                 # perioden. Frys den gränsen utan att ändra konton eller belopp.
