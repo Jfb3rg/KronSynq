@@ -1,8 +1,10 @@
-# KronSynq · 1.0.5 förberedd lokalt
+# KronSynq · 1.0.5 publicerad på main och latest
 
 ## Abonnemang, valuta och aviseringar 2026-12-27
 
-Punkt 24–29 är genomförda i arbetskopian. Sju av 42 punkter återstår i arbetslistan, nummer 30–35 och 42. Nästa område är månad, år, Excel och kalkyler. Publicering väntar på ägarens godkännande. `latest` är fortfarande 1.0.4. Unraid, dev och tidigare utgåvor är orörda.
+Punkt 24–29 är genomförda. Sju av 42 punkter återstår i arbetslistan, nummer 30–35 och 42. Nästa område är månad, år, Excel och kalkyler. Efter ägarens godkännande publicerades [a2f026c](https://github.com/Jfb3rg/KronSynq/commit/a2f026cd786598ffd7fe6dad6d912bffa6373d23) på main. Alla 814 tester, bygget och provet med tom datamapp godkändes i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52050530617).
+
+Docker-taggarna `v1.0.5` och `latest` verifierades anonymt i GHCR. Båda pekade på `sha256:5b5b0b58254bb8fc54bb9a841d3390aa563aa58f0f8b31f3d4fcb990783fcdb3`. Alla 40 filer i `/app` stämde med den publicerade koden. Ingen Git-tagg eller GitHub-utgåva skapades. Unraid och dev är orörda. Ägaren uppdaterar själv i Unraid.
 
 - [Granska månadsrader](docs/handbok.md#granska-månadsrader-efter-en-schemaändring) visar möjliga ändringar i redan skapade månader från vald månad, tidigast i dag, till december. Användaren väljer själv varje ändring. Ångra återställer de valda raderna tillsammans och lämnar schemat kvar.
 - Engångsköp och livstidslicenser har egna statusar. Okända priser och kurser markeras i jämförelsen. Nästa debitering visar referensdagen. Kalendern skiljer sparat belopp från aktuell beräkning. Aviseringar är enbart lokala.

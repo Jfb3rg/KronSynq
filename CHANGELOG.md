@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.5 · Förberedd 2026-12-27
+## 1.0.5 · Publicerad på main och latest 2026-12-27
 
 - Under Abonnemang kan du granska och välja ändringar i redan skapade månader efter prisbyte, uppsägning eller återstart. Du kan ångra de valda ändringarna tillsammans.
 - Kalendern visar när schemats omräknade pris skiljer sig från sparat belopp. Låsta belopp ligger kvar. Engångsköp och livstidslicenser räknas inte som löpande kostnader.
