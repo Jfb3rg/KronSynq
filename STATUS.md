@@ -1,8 +1,14 @@
-# KronSynq · 1.0.7 provad lokalt
+# KronSynq · 1.0.7 publicerad på main och latest
 
 ## Uppföljning av granskningen 2026-12-27
 
-Alla tio fel och tre observationer i granskningen av 1.0.6 har fått åtgärder. Claude Code arbetade med Excel-importen och ångringen av lån och konton. Utvecklingen sker på main. Den publicerade versionen är fortfarande 1.0.6. Ingen publicering eller installation ingår i provningen. Unraid Apps ligger på vänt.
+Alla tio fel och tre observationer i granskningen av 1.0.6 har fått åtgärder. Claude Code arbetade med Excel-importen och ångringen av lån och konton. Utvecklingen sker på main. Unraid Apps ligger på vänt.
+
+Efter ägarens godkännande publicerades [e1cbda6](https://github.com/Jfb3rg/KronSynq/commit/e1cbda6c5630ce25577f424faf9c1848e221cd87) på main. Alla 872 tester, bygget och provet med tom datamapp godkändes i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52169316455).
+
+Docker-taggarna `v1.0.7` och `latest` verifierades utan inloggning i GHCR. Båda pekade på `sha256:59a6a3ca6bd87800b81333735c699072a8e50c810c9944aa2be82c08f11a24e6`. Samtliga 40 filer i `/app` stämde med den publicerade koden. Ingen Git-tagg eller GitHub-utgåva skapades. Unraid och dev är orörda. Ägaren uppdaterar själv i Unraid.
+
+### Genomförda rättningar
 
 1. Ångrad import jämför nya lån med uppgifterna vid importen. Ändrade eller osäkra lån behålls och redovisas. Äldre konton utan jämförelseunderlag lämnas kvar.
 2. Kopiering och komplettering kontrollerar målmånaden vid granskning och sparande, även vid kopiering av ett helt år. En intern överföring skyddar också målmånaden.

@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.7 · Lokalt testunderlag 2026-12-27
+## 1.0.7 · Publicerad på main och latest 2026-12-27
 
 - **Ångra import** behåller lån som du ändrat och visar orsaken. Konton från äldre importer behålls om ursprungsuppgifter saknas. Ett nytt konto ärver inte ett borttaget kontos roll.
 - **Kopiera** och **Komplettera** skyddar klara och avstämda månader, låneavläsningar, fondvärden och interna överföringar. Ändringar framåt tar samma hänsyn till status och avläsningar. Underlaget kontrolleras på nytt när du sparar.
