@@ -1,6 +1,7 @@
 """Säkerhetskopior: sqlite backup-API till separat fil, validering och återställning."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import datetime as dt
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -268,9 +269,18 @@ def _check_schema(source, active):
             raise ValueError("Säkerhetskopian saknar uppgifter som krävs för återställning.")
 
 
-def restore_from_path(path):
+def _summary(conn):
+    months = conn.execute("SELECT COUNT(*), MIN(year), MAX(year) FROM months").fetchone()
+    return dict(months=months[0], first=months[1], last=months[2],
+                items=conn.execute("SELECT COUNT(*) FROM items").fetchone()[0],
+                accounts=conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0],
+                debts=conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0])
+
+
+def restore_from_path(path, *, preview=False, expected=None):
     """Migrera och kontrollera i en arbetskopia. Enda ändringen i drift är SQLite:s atomära kopiering."""
-    with db.WRITE_LOCK, FILE_LOCK, tempfile.TemporaryDirectory(dir=backup_dir(), ignore_cleanup_errors=True) as work:
+    lock = nullcontext() if preview else db.WRITE_LOCK
+    with lock, FILE_LOCK, tempfile.TemporaryDirectory(dir=db.data_dir(), ignore_cleanup_errors=True) as work:
         err = validate_file(path)
         if err:
             raise ValueError(err)
@@ -279,6 +289,11 @@ def restore_from_path(path):
             uri = Path(path).resolve().as_uri() + "?mode=ro"
             with closing(sqlite3.connect(uri, uri=True)) as src, closing(db.connect(stage)) as dest:
                 src.backup(dest)
+            # Bind bekräftelsen till exakt den SQLite-ögonblicksbild som migreras.
+            with open(stage, "rb") as f:
+                token = hashlib.file_digest(f, "sha256").hexdigest()
+            if expected is not None and token != expected:
+                raise ValueError("Kopian har ändrats. Granska den på nytt.")
             db.init_db(stage, disposable=True)
             with closing(db.connect(stage)) as candidate, closing(db.connect()) as active:
                 _check_schema(candidate, active)
@@ -286,6 +301,9 @@ def restore_from_path(path):
                 err = validate_file(stage)
                 if err:
                     raise ValueError(err)
+                if preview:
+                    active.execute("BEGIN")
+                    return {"token": token, "current": _summary(active), "copy": _summary(candidate)}
                 pre = create_backup("foreaterstallning")
                 if validate_file(backup_path(pre)):
                     raise ValueError("Kunde inte verifiera kopian av nuvarande data. Återställningen avbröts.")
@@ -297,14 +315,16 @@ def restore_from_path(path):
         return pre
 
 
-def restore_from_bytes(data):
+def restore_from_bytes(data, *, preview=False, expected=None):
+    if not data:
+        raise ValueError("Filen är tom. Välj en säkerhetskopia.")
     if len(data) > MAX_BACKUP:
-        raise ValueError("Filen är för stor.")
-    fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=backup_dir())
+        raise ValueError("Filen är för stor. Högst 200 MiB.")
+    fd, tmp = tempfile.mkstemp(suffix=".sqlite", dir=db.data_dir())
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        return restore_from_path(tmp)
+        return restore_from_path(tmp, preview=preview, expected=expected)
     finally:
         for suf in ("", "-wal", "-shm"):
             try:

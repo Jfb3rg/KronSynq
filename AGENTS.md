@@ -116,3 +116,11 @@ Prova standardmappen och separat kopiemapp med enbart fiktiva uppgifter. Kontrol
 Använd aldrig installationsdata i schemaprov. Testa omstart, missad körning, korta månader, sommartid, full kopie- och datamapp, trasig verifiering, ändrad fil och avbruten registrering separat. Prova sparat schema och gallring med tillfälliga kopior utan inloggad användare i en isolerad container. Håll schemat utanför ekonomidatabasen så att en återställning aldrig aktiverar gallring.
 
 Starta enbart schemat i serverns main. Ta alltid db.WRITE_LOCK före backup.FILE_LOCK om båda behövs. Den automatiska kopieringen får inte hålla ekonomins skrivlås vid filåtkomst. Behåll standardvalen avstängd automatik och ingen gallring. Granska exakt vilka filer en ny verifierad kopia får ersätta. Val av gallring kräver förhandsvisning och lösenord.
+
+## Kontroller från 1.0.3
+
+Kontrollera serverkopians mapp och filrevision samt innehållet som granskades före återställning. Prova ändrad fil, avbruten granskning, ny installation och inloggning med kopians konto. Håll granskningen fri från ändringar i den aktiva ekonomin. Prova även tom, för stor och avbruten uppladdning.
+
+Testa motstridiga ändringar i två flikar. Kontrollera den lästa versionen i skrivtransaktionen även vid borttagning. Hantera ett avläst nollsaldo separat från ett saknat saldo. Prova att läsfel i ekonomidatabasen ger fel i hälsokontrollen medan fel i kopiemappen redovisas separat. Behåll installationsproven utan publiceringsrätt.
+
+Prova prisändring och borttagning från en äldre abonnemangsflik. Kontrollera sessionen i skrivtransaktionen även efter väntan på återställning. Provkör långsam hämtning utan att skicka ett andra svar efter påbörjad nedladdning. En granskning i en privat arbetskopia får aldrig ta ekonomins skrivlås medan den håller kopiemappens lås.

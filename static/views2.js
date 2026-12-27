@@ -361,18 +361,20 @@ function debtSection(debts, archived=[]) {
 }
 
 async function reactivateDebt(x) {
-  await api("PATCH", `/api/debts/${x.id}`, { archived: false });
+  await api("PATCH", `/api/debts/${x.id}`, { archived: false }, {...matchRecord(x),quiet:false});
   toast(x.name + " är aktivt igen");
   route();
 }
 
 async function archiveDebt(x) {
   if (!(await confirmDialog("Arkivera " + x.name + "?", "Från och med " + ST.year + " räknas skulden som arkiverad. Tidigare saldon och betalningar ligger kvar. Du kan återaktivera den senare.", "Arkivera", true))) return false;
-  await api("DELETE", `/api/debts/${x.id}?year=${ST.year}`);
+  const saved = await api("DELETE", `/api/debts/${x.id}?year=${ST.year}`, undefined, matchRecord(x));
   route();
+  const archived = [...saved.debts, ...saved.archived_debts].find(d => d.id === x.id);
   // Utan poster under året lämnar skulden listan. Därför erbjuds återställning direkt.
   dialog("Skulden är arkiverad", h("p", null, x.name + " är arkiverad från och med " + ST.year + "."),
-    [{ label: "Återaktivera", onClick: () => reactivateDebt(x) }, { label: "Klar", cls: "primary" }], { noFocus: true });
+    [...(archived ? [{ label: "Återaktivera", onClick: () => reactivateDebt(archived) }] : []),
+      { label: "Klar", cls: "primary" }], { noFocus: true });
 }
 
 function goalBar(a) {
@@ -438,7 +440,13 @@ function debtLedgerDialog(x) {
         h("td", { class: "r" }, amtSpan(r.actual_paid)), h("td", { class: "r" }, r.closing === null ? "okänt" : h("strong", null, fmt(r.closing))), h("td",{class:"r"},fmt(r.actual_closing)), h("td", { class: "small muted" }, r.source, r.split_mismatch ? h("div",{class:"warn"},"Kontrollera amortering och ränta mot utfallet.") : null)))))) : h("p", { class: "muted" }, "Ingen historik ännu."),
     h("h3", { style: null }, "Registrera avläst saldo"),
     h("div", { class: "grid2" }, field("År", y), field("Månad", m), field("Saldo", bal))),
-  [{ label: "Stäng" }, { label: "Spara saldo", cls: "primary", onClick: async () => { await api("POST", `/api/debts/${x.id}/balances`, { year: Number(y.value), month: Number(m.value), balance: readAmount(bal, { allowEmpty: false }) }); toast("Saldo sparat"); route(); } }]);
+  [{ label: "Stäng" }, { label: "Spara saldo", cls: "primary", onClick: async () => {
+    const year = Number(y.value), month = Number(m.value);
+    const previous = x.ledger.find(r => r.year === year && r.month === month && r.source === "avläst");
+    await api("POST", `/api/debts/${x.id}/balances`, {year, month,
+      before: previous?.closing ?? null, balance: readAmount(bal, {allowEmpty:false})}, matchRecord(x));
+    toast("Saldo sparat"); route();
+  } }]);
 }
 
 function accountDialog(a) {
@@ -486,7 +494,7 @@ function accountDialog(a) {
     f.opening_year.disabled=f.opening_month.disabled=true;
   }
   const btns = [];
-  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort konto", "Konton med poster arkiveras i stället för att raderas.", "Ta bort", true))) return false; await api("DELETE", `/api/accounts/${a.id}?year=${ST.year}`); route(); } });
+  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort konto", "Konton med poster arkiveras i stället för att raderas.", "Ta bort", true))) return false; await api("DELETE", `/api/accounts/${a.id}?year=${ST.year}`, undefined, matchRecord(a)); route(); } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, kind: f.kind.value, purpose: f.kind.value!=="reserve"?"":f.purpose.value==="custom"?"other:"+purposeText.value.trim():f.purpose.value, owner: f.owner.value, opening: readAmount(f.opening),
       opening_year: f.opening_year.value ? Number(f.opening_year.value) : null, opening_month: f.opening_month.value ? Number(f.opening_month.value) : null,
@@ -495,7 +503,7 @@ function accountDialog(a) {
       opening_year:a.opening_year??null,opening_month:a.opening_month??null});
     if(f.kind.value==="reserve") Object.assign(p,{separate:separate.checked,budget_only:budgetOnly.checked,annual_cost:readAmount(annual)});
     if(a.structure_locked) { delete p.kind; delete p.purpose; delete p.separate; }
-    await api(isNew ? "POST" : "PATCH", isNew ? "/api/accounts" : `/api/accounts/${a.id}`, p); toast("Sparat"); route();
+    await api(isNew ? "POST" : "PATCH", isNew ? "/api/accounts" : `/api/accounts/${a.id}`, p, isNew ? {} : matchRecord(a)); toast("Sparat"); route();
   } });
   dialog(isNew ? "Nytt konto" : a.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Ägare", f.owner),
     openingFields, field("Sparmål", f.goal), field("Måldatum", f.goal_date)),a.structure_locked?h("p",{class:"small muted"},a.kind==="reserve"?
@@ -524,7 +532,7 @@ function debtDialog(x) {
     if (!Number.isFinite(rate)) throw new Error("Ogiltig ränta");
     const p = { name: f.name.value, kind: f.kind.value, lender: f.lender.value, rate_bp: rate, opening: readAmount(f.opening),
       opening_year: f.opening_year.value ? Number(f.opening_year.value) : null, opening_month: f.opening_month.value ? Number(f.opening_month.value) : null, note: f.note.value };
-    await api(isNew ? "POST" : "PATCH", isNew ? "/api/debts" : `/api/debts/${x.id}`, p); toast("Sparat"); route();
+    await api(isNew ? "POST" : "PATCH", isNew ? "/api/debts" : `/api/debts/${x.id}`, p, isNew ? {} : matchRecord(x)); toast("Sparat"); route();
   } });
   dialog(isNew ? "Ny skuld" : x.name, h("div", null, h("div", { class: "grid2" }, field("Namn", f.name), field("Typ", f.kind), field("Långivare", f.lender), field("Ränta % (info)", f.rate),
     field("Ingående skuld (kräver år och månad)", f.opening), field("Från år", f.opening_year), field("Månad", f.opening_month)), field("Anteckning", f.note),
@@ -743,13 +751,22 @@ function subDialog(x, previous=null, month=null) {
   };
   const pAmount = amountInput(null), pCur = select(CUR.map((c) => [c, c]), cur.currency), pDate = h("input", { type: "date", value: todayISO() });
   const priceInfo=currencyInput(f.amount), newPriceInfo=currencyInput(pAmount);
+  const priceError = h("p", {role:"alert", class:"neg", hidden:true});
+  async function changePrice(method, url, data) {
+    try {
+      await api(method, url, data, matchRecord(x));
+      if (method === "POST") toast("Prisändring sparad");
+      priceError.closest("dialog")?.remove();
+      route();
+    } catch (e) { priceError.hidden = false; priceError.textContent = e.message; }
+  }
   const priceHist = !isNew ? h("div", null, h("h3", null, "Prishistorik"),
     h("p", { class: "muted small" }, "En prisändring gäller från datumet. Redan bokförda månader behåller sitt belopp. Spara ett nytt pris med samma datum om startpriset är fel."),
     h("table", null, h("tbody", null, x.prices.map((p, i) => h("tr", null, h("td", null, `från ${p.valid_from}`), h("td", { class: "r" }, fmtCur(p.amount, p.currency)),
       h("td", { class: "r" }, x.prices.length > 1 && !i && x.prices[1].valid_from > x.start_date ? h("span", { class: "muted small" }, "startpris")
-        : x.prices.length > 1 ? h("button", { class: "btn ghost danger", "aria-label": `Ta bort priset från ${p.valid_from}`, onclick: async () => { await api("DELETE", `/api/sub-prices/${p.id}`); $$("dialog").forEach((z) => z.remove()); route(); } }, "✕") : null))))),
+        : x.prices.length > 1 ? h("button", { class: "btn ghost danger", "aria-label": `Ta bort priset från ${p.valid_from}`, onclick: async () => { await changePrice("DELETE", `/api/sub-prices/${p.id}`); } }, "✕") : null))))),
     h("div", { class: "grid2" }, field("Nytt pris", pAmount), field("Valuta", pCur), field("Gäller från", pDate)),newPriceInfo,
-    h("button", { class: "btn", type: "button", onclick: async () => { const price=await convertedPrice(pAmount,pCur); if(!price)return; await api("POST", `/api/subscriptions/${x.id}/prices`, { valid_from: pDate.value, ...price }); toast("Prisändring sparad"); $$("dialog").forEach((z) => z.remove()); route(); } }, "Lägg till prisändring")) : null;
+    h("button", { class: "btn", type: "button", onclick: async () => { const price=await convertedPrice(pAmount,pCur); if(!price)return; await changePrice("POST", `/api/subscriptions/${x.id}/prices`, { valid_from: pDate.value, ...price }); } }, "Lägg till prisändring"), priceError) : null;
   const target = isNew && month?.exists ? periodName([month.year, month.month]) : null;
   const include = h("input", {type:"checkbox", checked:true});
   const includeField = h("label", {class:"check", hidden:true}, include, "Lägg in betalningen i " + target + " direkt");
@@ -764,7 +781,7 @@ function subDialog(x, previous=null, month=null) {
   for (const input of [f.start_date, f.end_date, f.cycle]) input.addEventListener("change", syncInclude);
   syncInclude();
   const btns = [];
-  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort abonnemang", "Bokförda månadsposter ligger kvar.", "Ta bort", true))) return false; await api("DELETE", `/api/subscriptions/${x.id}`); route(); } });
+  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort abonnemang", "Bokförda månadsposter ligger kvar.", "Ta bort", true))) return false; await api("DELETE", `/api/subscriptions/${x.id}`, undefined, matchRecord(x)); route(); } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, category: f.category.value, cycle: f.cycle.value, start_date: f.start_date.value, end_date: f.end_date.value || null,
       cancelled_on: f.cancelled_on.value || null, notice_days: Number(f.notice_days.value || 0), method: f.method.value, note: f.note.value, kind: f.kind.value };
@@ -779,7 +796,7 @@ function subDialog(x, previous=null, month=null) {
     if (isNew) { const price=await convertedPrice(f.amount,f.currency); if(!price)return false; Object.assign(p,price); }
     const wanted = target && include.checked && dueInMonth(p.start_date, p.end_date, p.cycle, month.year, month.month);
     if (wanted) p.include_period = {year:month.year, month:month.month};
-    const saved = await api(isNew ? "POST" : "PATCH", isNew ? "/api/subscriptions" : `/api/subscriptions/${x.id}`, p);
+    const saved = await api(isNew ? "POST" : "PATCH", isNew ? "/api/subscriptions" : `/api/subscriptions/${x.id}`, p, isNew ? {} : matchRecord(x));
     toast(!wanted ? "Sparat" : saved.included_count ? "Schemat är sparat och betalningen ligger i " + target + "."
       : "Schemat är sparat. Ingen ny betalning lades in i " + target + ".");
     route();
@@ -799,6 +816,7 @@ function fxCard(fx) {
   const cur = select(["EUR", "USD", "GBP"].map((c) => [c, c]), "EUR"), date = h("input", { type: "date", value: todayISO() });
   const rate = h("input", { inputmode: "decimal", placeholder: "SEK per enhet, t.ex. 11,4523" });
   const parseRate = (t) => { const v = Number(String(t).replace(/\s/g, "").replace(",", ".")); if (!(v > 0)) throw new Error("Ogiltig kurs"); return Math.round(v * 1e6); };
+  const originalRates = Object.fromEntries(Object.entries(fx.fallback).map(([k,v])=>["fx_fallback_"+k, String(v)]));
   const fbInputs = ["EUR", "USD", "GBP"].map((c) => [c, h("input", { inputmode: "decimal", value: String(fx.fallback[c] / 1e6).replace(".", ",") })]);
   return h("section", { class: "card" }, h("h2", null, "Valutakurser"),
     h("p", { class: "muted small" }, "Daterade kurser används för debiteringar från och med datumet. Saknas kurs används reservkursen. Kurser som använts i historiska poster låses och kan inte ändras."),
@@ -811,5 +829,5 @@ function fxCard(fx) {
         h("td", { class: "r" }, r.locked ? null : h("button", { class: "btn ghost danger", onclick: async () => { await api("DELETE", `/api/fx/${r.id}`); route(); } }, "✕")))))) : h("p", { class: "muted" }, "Inga daterade kurser ännu."),
     h("h3", { style: null }, "Manuella reservkurser"),
     h("div", { class: "row" }, fbInputs.map(([c, i]) => field(c, i)),
-      h("button", { class: "btn", onclick: async () => { const p = {}; for (const [c, i] of fbInputs) p[`fx_fallback_${c}`] = parseRate(i.value); await api("PATCH", "/api/settings", p); toast("Reservkurser sparade"); } }, "Spara reservkurser")));
+      h("button", { class: "btn", onclick: async () => { const p = {}; for (const [c, i] of fbInputs) p[`fx_fallback_${c}`] = parseRate(i.value); try { await saveSettings(originalRates,p); toast("Reservkurser sparade"); } catch (e) { toast(e.message,true); } } }, "Spara reservkurser")));
 }

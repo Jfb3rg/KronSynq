@@ -1,0 +1,58 @@
+# Provar mallar, installationsskript och Compose. Bygger och publicerar ingenting.
+name: Installationsprov
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'install-unraid.sh'
+      - 'unraid/**'
+      - 'compose*.yaml'
+      - 'README.md'
+      - '.github/workflows/**'
+      - 'tools/release/publicera-avbild.sh'
+      - 'tests/test_unraid.py'
+      - 'tests/test_main_workflow.py'
+      - 'tests/test_install_workflow.py'
+permissions:
+  contents: read
+concurrency:
+  group: kronsynq-installation
+  cancel-in-progress: true
+jobs:
+  installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prova installationen med fiktiv värd
+        run: |
+          bash -n install-unraid.sh
+          python -m unittest -v tests.test_unraid tests.test_main_workflow tests.test_install_workflow
+      - name: Kontrollera låsta revisioner
+        run: |
+          set -euo pipefail
+          # Den låsta filen ska finnas i historiken och vara identisk med den aktuella.
+          kontrollera() {
+            local rev
+            rev=$(sed -nE "s#.*/KronSynq/([0-9a-f]{40})/$2.*#\1#p" "$1")
+            [[ "$rev" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$rev" HEAD
+            git show "$rev:$2" | cmp - "$2"
+          }
+          kontrollera README.md install-unraid.sh
+          kontrollera install-unraid.sh unraid/kronsynq.xml
+      - name: Kontrollera Compose utan att starta något
+        run: |
+          set -euo pipefail
+          docker compose -f compose.yaml config --quiet
+          if docker compose -f compose.yaml -f compose.backup.yaml config --quiet 2>/dev/null; then
+            echo "compose.backup.yaml ska kräva BACKUP_PATH." >&2
+            exit 1
+          fi
+          BACKUP_PATH=/tmp docker compose -f compose.yaml -f compose.backup.yaml config --quiet

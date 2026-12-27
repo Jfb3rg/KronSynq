@@ -1,8 +1,9 @@
-## v1.0.2
+## v1.0.3
 
-- Välj **Inställningar → Säkerhetskopior → Automatisk säkerhetskopiering**. Ange intervall och serverns klockslag, granska och spara. Schemat fungerar även när webbläsaren är stängd.
-- Alla kopior behålls tills du uttryckligen väljer gallring. Äldre automatiska kopior kan tas bort först efter att en ny kopia har verifierats. Manuella kopior och skyddskopior behålls.
-- Din befintliga kopiemapp fortsätter att fungera. Schemat är avstängt från början och lagras separat från ekonomin.
+- Granska vilka år, månader, poster, konton och lån som ingår i en kopia före återställning. Vid ändrad fil behöver du granska på nytt.
+- Motstridiga ändringar i flera flikar stoppas för konton, lån, avlästa saldon, abonnemang, priser, kalkyler och inställningar.
+- Hälsokontrollen kontrollerar databasen. Inställningar visar eventuella fel i kopiemappen separat.
+- Behåll datamapp, kopiemapp och schema. Ladda om öppna flikar efter uppdateringen.
 
 ## Uppdatera
 

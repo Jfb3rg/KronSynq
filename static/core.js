@@ -86,6 +86,19 @@ function amtSpan(ore, opts) { return h("span", { class: "amt" + (ore < 0 ? " neg
 
 /* ---------- API ---------- */
 const S = { csrf: null, user: null };
+function matchRecord(row) {
+  return {headers: {"If-Match": '"' + row.revision + '"'}, quiet: true};
+}
+
+async function saveSettings(current, changes) {
+  const keys = Object.keys(changes);
+  const _before = Object.fromEntries(keys.map(k => [k, current[k] ?? null]));
+  const result = await api("PATCH", "/api/settings", {...changes, _before}, {quiet:true});
+  // Bara de sparade fälten har uppdaterats i formuläret.
+  for (const k of keys) current[k] = result.settings[k];
+  return true;
+}
+
 async function api(method, path, body, opts = {}) {
   const headers = {};
   let payload;

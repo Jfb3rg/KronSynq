@@ -66,11 +66,13 @@ Kontrollera `/backup` med **Kontrollera mapp** enligt [stegen ovan](#välj-kopie
 
 ## Uppdatera
 
+Har du redan `ghcr.io/jfb3rg/kronsynq:latest` och rätt mappar? Behåll dem. Du behöver bara uppdatera den befintliga containern. Installationskommandot är för nya installationer.
+
 1. Skapa och ladda ned en säkerhetskopia under **Inställningar → Säkerhetskopior**. Förvara den skyddat på annan plats. Spara även eventuella lokala regler i `isk-namn.txt`. Anteckna version och datamapp.
 2. Öppna **Docker** i Unraid och välj **Check for Updates**. Välj uppdateringen för **kronsynq** när du är redo. Undvik automatisk uppdatering av just KronSynq om du vill bestämma tidpunkten själv.
 3. Öppna **WebUI** och kontrollera version, inloggning och sparade månader. Om du uppmanas att skapa ett nytt konto, stanna och kontrollera datamappen.
 
-**Har du redan installerat med en fast version?** Välj **Docker → kronsynq → Edit**. Ändra endast **Repository** från exempelvis `ghcr.io/jfb3rg/kronsynq:v1.0.0` till `ghcr.io/jfb3rg/kronsynq:latest`. Behåll port och datamapp. Välj **Apply**. Det här behöver du bara göra en gång. Använd aldrig utvecklingscontainern för detta.
+**Har du redan installerat med en fast version?** Välj **Docker → kronsynq → Edit**. Ändra endast **Repository** från exempelvis `ghcr.io/jfb3rg/kronsynq:v1.0.0` till `ghcr.io/jfb3rg/kronsynq:latest`. Behåll port och datamapp. Välj **Apply**. Det här behöver du bara göra en gång.
 
 **Med Compose och separat kopiemapp** använder du [båda filerna](#separat-kopiemapp-med-compose). **Med enbart standardfilen** behåller du samma projekt, katalog, miljövariabler och volym. Använd `docker compose pull && docker compose up -d` när du vill uppdatera.
 

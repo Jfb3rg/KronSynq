@@ -58,3 +58,8 @@
 .schedule details[open] {padding-bottom:10px}
 .schedule .field {max-width:22rem; margin-block:8px}
 .schedule .field > * {min-width:0; width:100%}
+
+.restore-review { overflow-wrap: anywhere; }
+.restore-review :is(th,td) { padding: 4px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.restore-review p { margin: 0 0 10px; }
+.restore-review .warn { margin-top: 10px; }

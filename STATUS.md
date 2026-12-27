@@ -1,4 +1,18 @@
-# KronSynq · 1.0.2 publicerad på main och latest
+# KronSynq · 1.0.3 förberedd lokalt
+
+## Återställning och dataskydd 2026-12-27
+
+Punkt 13, 16 och 36–41 är genomförda i arbetskopian. 20 av 42 punkter återstår i arbetslistan, nummer 17–35 och 42. Publicering väntar på ägarens godkännande. `latest` är fortfarande 1.0.2. Varken Unraid, dev eller tidigare utgåvor har ändrats.
+
+- Före återställning visar KronSynq [en jämförelse med kopian](docs/handbok.md#uppdatera-säkerhetskopiera-och-backa). Granskningen använder en privat arbetskopia. Vid bekräftelse kontrolleras kopians innehåll på nytt och en skyddskopia verifieras. Inga ändringar av ekonomidatabasens schema.
+- Hälsokontrollen läser tabellerna utan att skapa en saknad fil. Uppladdningar får tydliga fel vid ogiltig storlek och avbrott. Filhämtning provades med 42 172 416 byte under 81 sekunder och identisk kontrollsumma.
+- Skydd mot ändringar från äldre flikar för konton, lån, avlästa saldon, kalkyler, abonnemang, priser och inställningar. Väntande ändringar nekas när återställningen har avslutat sessionen. Ladda om öppna flikar efter uppdatering.
+- Claude granskade ändringarna och tog fram installationsflödet med läsrätt. Lokalt verifierades skalkommandon, versionslänkar, kontrollsummor, avbrott, portkrock och Compose. Första körningen av det nya flödet på GitHub återstår.
+- Alla 743 tester godkända på Debian i tre grupper med 248, 248 och 247 tester utan överhopp. Testservern loggade att en lokal klient stängde en anslutning mellan anrop. Återställning provad i Chromium vid 320, 390, 768 och 1 440 pixlar i ljust och mörkt läge. Lokal bildrapport utanför Git.
+- Docker-prov med enbart fiktiv ekonomi från koden i v1.0.0. Fyra uppgraderingar med standardmapp respektive separat kopiemapp via Compose och med den vanliga Unraid-mallens inställningar. Inloggning, konton, årsskifte, månadsbelopp, årssummor, historik och återställning kontrollerade. Den nya delposten för lönekontots planerade utbetalningar från 1.0.1 kontrollerades separat. Tom installation med tidigare kopiemapp provad för båda alternativen. Körning utan root, ikon och alla 37 filer i `/app` verifierade. Inga prov på en verklig Unraid-server.
+
+## 1.0.2 publicerad på main och latest
+
 
 ## Automatisk säkerhetskopiering 2026-12-27
 

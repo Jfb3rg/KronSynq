@@ -12,6 +12,7 @@ class Accounts(ServerMixin, unittest.TestCase):
         super().setUp()
         self.c.setup()
         self.tax = db.reserve_id(self.conn, "tax")
+        self.c.req("GET", "/api/accounts?year=2031")
 
     def call(self, verb, path, status=200, **values):
         code, result, _ = self.c.req(verb, "/api/" + path, values or None)

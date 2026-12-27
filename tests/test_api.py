@@ -185,7 +185,7 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         from app import server
         server.AUTO_FX_FETCHER = lambda url: {"date": "2025-01-02", "rates": {"EUR": 11.25}}
         try:
-            self.c.req("PATCH", "/api/settings", {"fx_auto_enabled": True, "fx_auto_url": "https://kurser.invalid/x"})
+            self.c.req("PATCH", "/api/settings", {"_before": self.c.req("GET", "/api/settings")[1]["settings"], "fx_auto_enabled": True, "fx_auto_url": "https://kurser.invalid/x"})
             s, d, _ = self.c.req("POST", "/api/fx/auto", {})
             self.assertEqual(s, 200, d)
             self.assertEqual(d["rates"][0]["rate_micro"], 11250000)
@@ -247,7 +247,10 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         c.req("POST", "/api/items", {"year": 2025, "month": 1, "kind": "bill", "label": "Efter backup", "budget": kr(5)})
         s, d, _ = c.req("POST", f"/api/backups/{name}/restore", {"password": "fel-losenord-1"})
         self.assertEqual(s, 403)
-        s, d, _ = c.req("POST", f"/api/backups/{name}/restore", {"password": PASSWORD})
+        revision = next(e["revision"] for e in b["backups"] if e["name"] == name)
+        pre = c.req("POST", f"/api/backups/{name}/preview", {"revision": revision})[1]
+        s, d, _ = c.req("POST", f"/api/backups/{name}/restore",
+                        {"password": PASSWORD, "revision": revision, "token": pre["token"]})
         self.assertEqual(s, 200, d)
         self.assertTrue(d["pre_restore_backup"])
         s, _, _ = c.req("GET", "/api/month/2025/1")
@@ -258,7 +261,9 @@ class ApiFlowTest(ServerMixin, unittest.TestCase):
         # ladda ned och återställ via uppladdning
         s, raw, _ = c.req("GET", f"/api/backups/{name}")
         self.assertEqual(raw[:15], b"SQLite format 3")
-        s, d, _ = c.req("POST", "/api/restore-upload", raw=raw, headers={"X-Confirm-Password": PASSWORD})
+        preview = c.req("POST", "/api/restore-preview", raw=raw)[1]
+        s, d, _ = c.req("POST", "/api/restore-upload", raw=raw,
+                        headers={"X-Confirm-Password": PASSWORD, "X-KronSynq-Preview": preview["token"]})
         self.assertEqual(s, 200, d)
         c.login()
         s, d, _ = c.req("POST", "/api/restore-upload", raw=b"inte en databas", headers={"X-Confirm-Password": PASSWORD})

@@ -1,5 +1,7 @@
 """KronSynq – webbserver (stdlib) med JSON-API och statiska filer."""
+from contextlib import closing, contextmanager
 import datetime as dt
+from pathlib import Path
 import json
 import mimetypes
 import os
@@ -19,7 +21,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -142,11 +144,42 @@ def clean(fields, data):
     return out
 
 
+def recheck_session(req):
+    # Anropet kan ha fått vänta på en återställning eller ett lösenordsbyte.
+    if getattr(req, "session", None) and not security.get_session(req.conn, req.token, touch=False):
+        raise ApiError(401, "Sessionen har avslutats. Logga in igen.")
+
+
+@contextmanager
+def request_tx(req):
+    with db.tx(req.conn):
+        recheck_session(req)
+        yield
+
+
 # ---------- auth ----------
 
-@route("GET", "/api/health", auth=False)
-def health(req):
-    return {"ok": True}
+def health():
+    """Läs aktiv ekonomi utan att skapa en tom databas eller röra kopiemappen."""
+    try:
+        path = Path(os.getenv("DATA_DIR") or "data") / "kronsynq.sqlite"
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as conn:
+            meta = dict(conn.execute("SELECT key,value FROM meta WHERE key IN ('app','schema_version')"))
+            if meta != {"app": db.APP_ID, "schema_version": str(db.SCHEMA_VERSION)}:
+                return False
+            for table, columns in (("users", "id,username"), ("sessions", "user_id"),
+                                   ("months", "id,year,month"), ("items", "month_id,budget"),
+                                   ("accounts", "id,kind"), ("debts", "id,opening"),
+                                   ("settings", "key,value"), ("debt_balances", "balance"),
+                                   ("subscriptions", "anchor_day"), ("calcs", "params"),
+                                   ("sub_prices", "sub_id,amount"), ("fx_rates", "rate_micro"),
+                                   ("investment_values", "account_id,amount"), ("reserve_checks", "balance"),
+                                   ("import_batches", "id,year"), ("supplementary_sheets", "id"),
+                                   ("audit", "id")):
+                conn.execute(f"SELECT {columns} FROM {table} LIMIT 1").fetchone()
+        return True
+    except (sqlite3.Error, OSError, RuntimeError):
+        return False
 
 
 @route("GET", "/api/state", auth=False)
@@ -168,7 +201,7 @@ def setup(req):
     if err:
         raise ApiError(400, err)
     h = security.hash_password(pw)
-    with db.tx(req.conn):
+    with request_tx(req):
         if req.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
             raise ApiError(409, "Kontot är redan skapat.")
         uid = req.conn.execute("INSERT INTO users(username, pw_hash) VALUES(?,?)", (user, h)).lastrowid
@@ -193,6 +226,9 @@ def login(req):
         raise ApiError(401, "Fel användarnamn eller lösenord.")
     security.register_success(ip)
     with db.tx(req.conn):
+        if not req.conn.execute("SELECT 1 FROM users WHERE id=? AND username=? AND pw_hash=?",
+                                (r["id"], user, r["pw_hash"])).fetchone():
+            raise ApiError(401, "Inloggningsuppgifterna har ändrats. Logga in igen.")
         token, csrf = security.create_session(req.conn, r["id"])
     req.set_cookie(token)
     return {"ok": True, "csrf": csrf, "username": r["username"]}
@@ -200,7 +236,7 @@ def login(req):
 
 @route("POST", "/api/logout")
 def logout(req):
-    with db.tx(req.conn):
+    with request_tx(req):
         security.delete_session(req.conn, req.token)
     req.set_cookie("", clear=True)
     return {"ok": True}
@@ -215,7 +251,9 @@ def change_password(req):
     err = security.validate_new_password(d.get("new") or "", r["username"])
     if err:
         raise ApiError(400, err)
-    with db.tx(req.conn):
+    with request_tx(req):
+        if not req.conn.execute("SELECT 1 FROM users WHERE id=? AND pw_hash=?", (r["id"], r["pw_hash"])).fetchone():
+            raise ApiError(409, "Lösenordet har ändrats. Försök igen.")
         req.conn.execute("UPDATE users SET pw_hash=? WHERE id=?", (security.hash_password(d["new"]), r["id"]))
         req.conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
                          (r["id"], security._th(req.token)))
@@ -261,12 +299,28 @@ def is_investment(row, accounts, labels):
     return planning.contract_name(row["label"]) in labels
 
 
+def checked_record(req, table, key):
+    """Jämför den lästa raden med vad som faktiskt ska ändras, i samma skrivtransaktion."""
+    row = req.conn.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+    if not row:
+        raise ApiError(404, "Uppgiften har tagits bort. Ladda om sidan.")
+    if table == "subscriptions":
+        prices = db.rows(req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (key,)))
+        revision = planning.digest((dict(row), prices))
+    else:
+        revision = planning.digest(dict(row))
+    if req.headers.get("If-Match") != f'"{revision}"':
+        raise ApiError(409, "Uppgifterna har ändrats. Ladda om sidan och kontrollera dem innan du sparar.")
+    return row
+
+
 def month_payload(conn, y, m):
     mo, items, s = calc.month_summary(conn, y, m)
     states, revision = planning.month_progress(conn, y, m, mo, items)
     accounts = [dict(r) for r in conn.execute("SELECT * FROM accounts ORDER BY kind, id")
                 if calc.visible_in_year(conn, r, y)]
     for a in accounts:
+        a["revision"] = planning.digest(a)
         a["structure_locked"] = account_locked(conn, a)
         a["archived"] = calc.archived_in_year(conn, a, y)
     debts = [dict(id=r["id"], name=r["name"], kind=r["kind"],
@@ -329,7 +383,7 @@ def get_month(req, y, m):
 def undo_change(req, y, m):
     period = v_ym(y, m)
     data = req.json()
-    with db.tx(req.conn):
+    with request_tx(req):
         try:
             entries = history.checked(req.conn, period, data.get("token"))
             if entries[-1]["action"] in history.CLEAR:
@@ -348,7 +402,7 @@ def set_month_status(req, y, m):
     status = data.get("status")
     if status not in ("new", "started", "done"):
         raise ApiError(400, "Välj en giltig månadsstatus.")
-    with db.tx(req.conn):
+    with request_tx(req):
         mo, items = calc.load_month(req.conn, y, m)
         if not mo:
             raise ApiError(404, "Skapa månaden först.")
@@ -367,7 +421,7 @@ def copy_year(req, y, m, action):
     period = v_ym(y, m)
     data = req.json()
     try:
-        with db.tx(req.conn):
+        with request_tx(req):
             if action.startswith("undo"):
                 proposal = planning.year_undo_preview(req.conn, period)
             else:
@@ -398,7 +452,7 @@ def plan_month(req, y, m, action):
     dst = v_ym(y, m)
     d = req.json()
     try:
-        with db.tx(req.conn):
+        with request_tx(req):
             if action == "undo":
                 plan = planning.undo_preview(req.conn, dst)
                 if not plan or d.get("revision") != plan["revision"]:
@@ -423,7 +477,7 @@ def plan_month(req, y, m, action):
 def create_month(req, y, m):
     y, m = v_ym(y, m)
     d = req.json()
-    with db.tx(req.conn):
+    with request_tx(req):
         if d.get("copy_from"):
             sy, sm = v_ym(d["copy_from"].get("year"), d["copy_from"].get("month"))
             res = calc.copy_month(req.conn, (sy, sm), (y, m))
@@ -451,7 +505,7 @@ def patch_month(req, y, m):
         f["note"] = v_str(d["note"], "Anteckning", 2000)
     if not f:
         raise ApiError(400, "Inget att uppdatera")
-    with db.tx(req.conn):
+    with request_tx(req):
         before = history.snapshot(req.conn, (y, m))
         mid, _ = db.get_or_create_month(req.conn, y, m)
         if "before" in d:
@@ -468,7 +522,7 @@ def patch_month(req, y, m):
 def sync_subs(req, y, m):
     req.json()
     y, m = v_ym(y, m)
-    with db.tx(req.conn):
+    with request_tx(req):
         warnings = []
         n = calc.sync_subscriptions(req.conn, y, m, warnings=warnings)
     out = month_payload(req.conn, y, m)
@@ -506,7 +560,7 @@ def checked_backup(tag):
 def clear_month(req, y, m, *, remove):
     period = v_ym(y, m)
     data = req.json()
-    with db.tx(req.conn):
+    with request_tx(req):
         require_password(req, data.get("password"))
         mo, rows = calc.load_month(req.conn, *period)
         if not mo:
@@ -627,7 +681,7 @@ def check_balance(req,aid):
     d=req.json()
     y,m=v_ym(d.get("year"),d.get("month"))
     balance=v_int(d.get("balance"),"Avstämt saldo",null=True)
-    with db.tx(req.conn):
+    with request_tx(req):
         account = req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve'", (aid,)).fetchone()
         if not account or not calc.visible_in_year(req.conn, account, y):
             raise ApiError(400,"Välj en aktiv reserv.")
@@ -652,7 +706,7 @@ def set_salary(req, y, m):
     y, m = v_ym(y, m)
     data = req.json()
     value = v_int(data.get("amount"), "Lön")
-    with db.tx(req.conn):
+    with request_tx(req):
         mo, items = calc.load_month(req.conn, y, m)
         rows = [i for i in items if i["kind"] == "net_salary"]
         row = rows[0] if rows else {}
@@ -678,7 +732,7 @@ def set_allocation(req,y,m):
     d=req.json()
     aid=v_int(d.get("account_id"),"Konto",1,10**9)
     value=v_int(d.get("amount"),"Avsättning",0)
-    with db.tx(req.conn):
+    with request_tx(req):
         acc=req.conn.execute("SELECT * FROM accounts WHERE id=? AND kind='reserve'",(aid,)).fetchone()
         mo,items=calc.load_month(req.conn,y,m)
         if not acc or not mo or not calc.visible_in_year(req.conn, acc, y):
@@ -883,7 +937,7 @@ def add_item(req):
     if f["kind"] in ("reserve_payment", "card_invoice"):
         f.setdefault("recurring", 0)
     _fix_debt_budget(f)
-    with db.tx(req.conn):
+    with request_tx(req):
         before = history.snapshot(req.conn, (y, m))
         create_savings_for_item(req, f, y, m)
         item_details(req, f)
@@ -935,7 +989,7 @@ def forward_plan(req, source, fields):
 
 @route("POST", r"/api/items/(\d+)/forward-preview")
 def preview_forward(req, iid):
-    with db.tx(req.conn):
+    with request_tx(req):
         source = _checked_item(req, iid)
         fields = clean(ITEM_FIELDS, req.json())
         item_details(req, fields, source)
@@ -947,7 +1001,7 @@ def patch_item(req, iid):
     f = clean(ITEM_FIELDS, req.json())
     if not f and "new_savings" not in req.json() and "cycle" not in req.json():
         raise ApiError(400, "Inget att uppdatera")
-    with db.tx(req.conn):
+    with request_tx(req):
         it = _checked_item(req, iid)
         before = [history.snapshot(req.conn, (it["year"], it["month"]))]
         options = {}
@@ -978,7 +1032,7 @@ def patch_item(req, iid):
 
 @route("DELETE", r"/api/items/(\d+)")
 def delete_item(req, iid):
-    with db.tx(req.conn):
+    with request_tx(req):
         it = _checked_item(req, iid)
         before = history.snapshot(req.conn, (it["year"], it["month"]))
         req.conn.execute("DELETE FROM items WHERE id=?", (it["id"],))
@@ -990,7 +1044,7 @@ def delete_item(req, iid):
 def cover_shortage(req, iid):
     """Räkna om under skrivlåset så att ett nytt försök inte kan dubblera avsättningen."""
     expected = req.json().get("shortage")
-    with db.tx(req.conn):
+    with request_tx(req):
         it = _checked_item(req, iid)
         if it["kind"] != "reserve_payment" or not it["account_id"]:
             raise ApiError(400, "Posten är ingen betalning ur reserv")
@@ -1125,7 +1179,8 @@ def accounts(req):
         valuations = {date: amount for date, amount in req.conn.execute(
             "SELECT valued_on,amount FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ? ORDER BY valued_on",
             (a["id"], f"{year:04d}-01-01", f"{year:04d}-12-31"))} if a["purpose"] == "isk" else {}
-        out.append({**dict(a), "payroll": a["id"] == payroll, "structure_locked": account_locked(req.conn, a),
+        out.append({**dict(a), "revision": planning.digest(dict(a)),
+                    "payroll": a["id"] == payroll, "structure_locked": account_locked(req.conn, a),
                     "can_payroll": payroll is None and a["kind"] == "bank" and not a["archived"],
                     "valuations": valuations, "archived": calc.archived_in_year(req.conn, a, year),
                     "simple_transport": calc.simple_transport(req.conn, a, until),
@@ -1137,13 +1192,14 @@ def accounts(req):
     for d in req.conn.execute("SELECT * FROM debts ORDER BY archived, id"):
         if not calc.visible_in_year(req.conn, d, year, debt=True):
             if calc.archived_in_year(req.conn, d, year, debt=True) and not calc.starts_after(d, year):
-                archived_debts.append({"id": d["id"], "name": d["name"]})
+                archived_debts.append({"id": d["id"], "name": d["name"], "revision": planning.digest(dict(d))})
             continue
         led = calc.debt_ledger(req.conn, d["id"], until)
         previous = calc.debt_ledger(req.conn, d["id"], (year - 1, 12))
         first = calc.opening_period(req.conn, "debts", d)
         opening = d["opening"] if first == (year, 1) else previous["actual_balance"]
-        debts.append({**dict(d), "archived": calc.archived_in_year(req.conn, d, year, debt=True),
+        debts.append({**dict(d), "revision": planning.digest(dict(d)),
+                      "archived": calc.archived_in_year(req.conn, d, year, debt=True),
                       "year_opening": opening,
                       "balance": led["balance"], "actual_balance": led["actual_balance"],
                       "actual_as_of": led["actual_as_of"], "ledger": [r for r in led["rows"] if r["year"] == year]})
@@ -1174,7 +1230,7 @@ def save_valuation(req, aid):
     amount = None if remove else v_int(data.get("amount"), "Marknadsvärde", 0)
     if date > calc.iso_today():
         raise ApiError(400, "Välj ett värdedatum som inte ligger i framtiden.")
-    with db.tx(req.conn):
+    with request_tx(req):
         account = req.conn.execute("SELECT * FROM accounts WHERE id=? AND purpose='isk' AND kind='savings'", (aid,)).fetchone()
         if not account or account["archived"]:
             raise ApiError(400, "Välj ett aktivt ISK.")
@@ -1198,7 +1254,7 @@ def save_valuation(req, aid):
 def select_payroll(req, aid):
     data = req.json()
     year, _ = v_ym(data.get("year"), 1)
-    with db.tx(req.conn):
+    with request_tx(req):
         all_accounts = calc.accounts_by_id(req.conn)
         account = all_accounts.get(int(aid))
         if (not account or account["kind"] != "bank" or account["archived"]
@@ -1218,7 +1274,7 @@ def add_account(req):
         raise ApiError(400, "Namn och typ krävs")
     validate_investment(f)
     validate_opening(f)
-    with db.tx(req.conn):
+    with request_tx(req):
         req.conn.execute(f"INSERT INTO accounts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
     return accounts(req)
 
@@ -1228,10 +1284,8 @@ def patch_account(req, aid):
     f = clean(ACCOUNT_FIELDS, req.json())
     if not f:
         raise ApiError(400, "Inget att uppdatera")
-    with db.tx(req.conn):
-        old = req.conn.execute("SELECT * FROM accounts WHERE id=?", (int(aid),)).fetchone()
-        if not old:
-            raise ApiError(404, "Kontot eller skulden finns inte")
+    with request_tx(req):
+        old = checked_record(req, "accounts", aid)
         validate_investment(f, old)
         # En omklassning till bank kan även flytta äldre löner till ett lägre konto-id.
         if (any(k in f and f[k] != old[k] for k in ("kind", "purpose", "separate"))
@@ -1249,7 +1303,8 @@ def patch_account(req, aid):
 
 @route("DELETE", r"/api/accounts/(\d+)")
 def delete_account(req, aid):
-    with db.tx(req.conn):
+    with request_tx(req):
+        checked_record(req, "accounts", aid)
         used = req.conn.execute("SELECT COUNT(*) FROM items WHERE account_id=?", (int(aid),)).fetchone()[0]
         saved = req.conn.execute("SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
                                  "SELECT 1 FROM accounts WHERE id=? AND opening IS NOT NULL", (int(aid), int(aid))).fetchone()
@@ -1281,7 +1336,7 @@ def add_debt(req):
     if not f.get("name"):
         raise ApiError(400, "Namn krävs")
     validate_opening(f)
-    with db.tx(req.conn):
+    with request_tx(req):
         req.conn.execute(f"INSERT INTO debts({', '.join(f)}) VALUES({', '.join('?' for _ in f)})", list(f.values()))
     return accounts(req)
 
@@ -1291,10 +1346,8 @@ def patch_debt(req, did):
     f = clean(DEBT_FIELDS, req.json())
     if not f:
         raise ApiError(400, "Inget att uppdatera")
-    with db.tx(req.conn):
-        old = req.conn.execute("SELECT * FROM debts WHERE id=?", (int(did),)).fetchone()
-        if not old:
-            raise ApiError(404, "Kontot eller skulden finns inte")
+    with request_tx(req):
+        old = checked_record(req, "debts", did)
         validate_opening(f, old, debt=True)
         if "archived" in f:
             archive_period(req, "debts", did, f["archived"])
@@ -1304,7 +1357,8 @@ def patch_debt(req, did):
 
 @route("DELETE", r"/api/debts/(\d+)")
 def delete_debt(req, did):
-    with db.tx(req.conn):
+    with request_tx(req):
+        checked_record(req, "debts", did)
         archive_period(req, "debts", did, True)
         req.conn.execute("UPDATE debts SET archived=1 WHERE id=?", (int(did),))
     return accounts(req)
@@ -1314,9 +1368,12 @@ def delete_debt(req, did):
 def debt_balance(req, did):
     d = req.json()
     y, m = v_ym(d.get("year"), d.get("month"))
-    with db.tx(req.conn):
-        if not req.conn.execute("SELECT 1 FROM debts WHERE id=?", (did,)).fetchone():
-            raise ApiError(404, "Skulden finns inte.")
+    with request_tx(req):
+        checked_record(req, "debts", did)
+        previous = req.conn.execute("SELECT balance FROM debt_balances WHERE debt_id=? AND year=? AND month=?",
+                                    (did, y, m)).fetchone()
+        if "before" not in d or d["before"] != (previous[0] if previous else None):
+            raise ApiError(409, "Det avlästa saldot har ändrats. Öppna året på nytt och kontrollera beloppet.")
         if d.get("balance") is None:
             req.conn.execute("DELETE FROM debt_balances WHERE debt_id=? AND year=? AND month=?", (int(did), y, m))
         else:
@@ -1391,7 +1448,7 @@ def restart_monthly_subscription(req, y, m):
     y, m = v_ym(y, m)
     data = req.json()
     amount = v_int(data.get("budget"), "Pris", 1)
-    with db.tx(req.conn):
+    with request_tx(req):
         entry = next((e for e in restart_candidates(req.conn, y, m) if e["revision"] == data.get("revision")), None)
         if not entry:
             raise ApiError(409, "Abonnemanget har ändrats. Ladda om månaden innan du försöker igen.")
@@ -1424,6 +1481,7 @@ def list_subs(req):
         if "month" in req.query and s["start_date"] > f"{first.year}-12-31":
             continue
         prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (s["id"],))]
+        s["revision"] = planning.digest((s, prices))
         s["future"] = s["start_date"] > last.isoformat()
         s["active"] = not s["future"] and (not s["end_date"] or s["end_date"] >= first.isoformat())
         charges = subs.charge_dates(s, first, last)
@@ -1538,7 +1596,7 @@ def add_sub(req):
     validate_contract_period(f)
     amount = v_int(d.get("amount"), "Pris", 0)
     cur = _currency(d.get("currency", "SEK"))
-    with db.tx(req.conn):
+    with request_tx(req):
         if d.get("restart_of") is not None:
             original = req.conn.execute("SELECT * FROM subscriptions WHERE id=?",
                                         (v_int(d["restart_of"], "Betalningsschema", 1),)).fetchone()
@@ -1578,11 +1636,8 @@ def patch_sub(req, sid):
     f = clean(SUB_FIELDS, req.json())
     if not f:
         raise ApiError(400, "Inget att uppdatera")
-    with db.tx(req.conn):
-        old = req.conn.execute("SELECT * FROM subscriptions WHERE id=?", (int(sid),)).fetchone()
-        if not old:
-            raise ApiError(404, "Betalningsschemat finns inte.")
-        old = dict(old)
+    with request_tx(req):
+        old = dict(checked_record(req, "subscriptions", sid))
         new = {**old, **f}
         for key in ("name", "cycle", "start_date"):
             if not new[key]:
@@ -1602,7 +1657,8 @@ def patch_sub(req, sid):
 
 @route("DELETE", r"/api/subscriptions/(\d+)")
 def delete_sub(req, sid):
-    with db.tx(req.conn):
+    with request_tx(req):
+        checked_record(req, "subscriptions", sid)
         req.conn.execute("DELETE FROM subscriptions WHERE id=?", (int(sid),))
     return list_subs(req)
 
@@ -1614,9 +1670,8 @@ def add_price(req, sid):
     vf = v_date(d.get("valid_from"), "Gäller från", null=False)
     amount = v_int(d.get("amount"), "Pris", 0)
     cur = _currency(d.get("currency", "SEK"))
-    with db.tx(req.conn):
-        if not req.conn.execute("SELECT 1 FROM subscriptions WHERE id=?", (sid,)).fetchone():
-            raise ApiError(404, "Betalningsschemat finns inte.")
+    with request_tx(req):
+        checked_record(req, "subscriptions", sid)
         req.conn.execute("INSERT INTO sub_prices(sub_id, valid_from, amount, currency) VALUES(?,?,?,?) "
                          "ON CONFLICT(sub_id, valid_from) DO UPDATE SET amount=excluded.amount, currency=excluded.currency",
                          (int(sid), vf, amount, cur))
@@ -1625,17 +1680,19 @@ def add_price(req, sid):
 
 @route("DELETE", r"/api/sub-prices/(\d+)")
 def delete_price(req, pid):
-    with db.tx(req.conn):
+    with request_tx(req):
         r = req.conn.execute("SELECT p.*, s.start_date FROM sub_prices p JOIN subscriptions s ON s.id=p.sub_id "
                              "WHERE p.id=?", (int(pid),)).fetchone()
-        if r:
-            following = req.conn.execute("SELECT MIN(valid_from) FROM sub_prices WHERE sub_id=? AND id!=?",
-                                         (r["sub_id"], r["id"])).fetchone()[0]
-            if not following:
-                raise ApiError(400, "Abonnemanget måste ha minst ett pris")
-            if r["valid_from"] < following and following > r["start_date"]:
-                raise ApiError(400, f"Priset behövs för tiden före {following}. Spara ett nytt pris från "
-                                    f"{r['valid_from']} om beloppet är fel.")
+        if not r:
+            raise ApiError(404, "Priset har tagits bort. Ladda om sidan.")
+        checked_record(req, "subscriptions", r["sub_id"])
+        following = req.conn.execute("SELECT MIN(valid_from) FROM sub_prices WHERE sub_id=? AND id!=?",
+                                     (r["sub_id"], r["id"])).fetchone()[0]
+        if not following:
+            raise ApiError(400, "Abonnemanget måste ha minst ett pris")
+        if r["valid_from"] < following and following > r["start_date"]:
+            raise ApiError(400, f"Priset behövs för tiden före {following}. Spara ett nytt pris från "
+                                f"{r['valid_from']} om beloppet är fel.")
         req.conn.execute("DELETE FROM sub_prices WHERE id=?", (int(pid),))
     return list_subs(req)
 
@@ -1690,7 +1747,7 @@ def fx_add(req):
         raise ApiError(400, "SEK har alltid kurs 1")
     date = v_date(d.get("date"), "Datum", null=False)
     rate = v_int(d.get("rate_micro"), "Kurs", 1, 10**10)
-    with db.tx(req.conn):
+    with request_tx(req):
         ex = req.conn.execute("SELECT * FROM fx_rates WHERE currency=? AND date=?", (cur, date)).fetchone()
         if ex and ex["locked"]:
             raise ApiError(409, "Kursen är låst eftersom den använts i historiska poster")
@@ -1702,7 +1759,7 @@ def fx_add(req):
 
 @route("DELETE", r"/api/fx/(\d+)")
 def fx_delete(req, rid):
-    with db.tx(req.conn):
+    with request_tx(req):
         r = req.conn.execute("SELECT locked FROM fx_rates WHERE id=?", (int(rid),)).fetchone()
         if r and r["locked"]:
             raise ApiError(409, "Kursen är låst eftersom den använts i historiska poster")
@@ -1730,7 +1787,7 @@ def fx_auto(req):
     if not rates:
         raise ApiError(502, "Kurstjänsten svarade utan giltiga kurser. Inga kurser sparades.")
     n = 0
-    with db.tx(req.conn):
+    with request_tx(req):
         for cur, rate in rates.items():
             ex = req.conn.execute("SELECT locked FROM fx_rates WHERE currency=? AND date=?", (cur, date)).fetchone()
             if ex and ex["locked"]:
@@ -1782,12 +1839,16 @@ def patch_settings(req):
         vals = {k: SETTING_KEYS[k](v) for k, v in d.items() if k in SETTING_KEYS}
     except (TypeError, ValueError):
         raise ApiError(400, "Ogiltigt värde")
-    with db.tx(req.conn):
+    with request_tx(req):
+        before = d.get("_before")
         for k, v in vals.items():
+            if not isinstance(before, dict) or k not in before or before[k] != db.get_setting(req.conn, k):
+                raise ApiError(409, "Inställningen har ändrats. Ladda om sidan och kontrollera det nya värdet.")
             req.conn.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, v))
+        updated = get_settings(req)["settings"]
     if any(k.startswith("fx_") for k in vals):
         fx_quote.clear_cache()
-    return get_settings(req)
+    return {"settings": updated}
 
 
 @route("GET", "/api/notify/preview")
@@ -1803,6 +1864,7 @@ def list_calcs(req):
     out = []
     for r in req.conn.execute("SELECT * FROM calcs ORDER BY type, name"):
         r = dict(r)
+        r["revision"] = planning.digest(r)
         r["params"] = json.loads(r["params"])
         try:
             r["preview"] = calc.calc_preview(r["type"], r["params"])
@@ -1835,7 +1897,7 @@ def calc_prev(req):
 @route("POST", "/api/calcs")
 def add_calc(req):
     t, name, params, _ = _calc_body(req.json())
-    with db.tx(req.conn):
+    with request_tx(req):
         req.conn.execute("INSERT INTO calcs(type, name, params) VALUES(?,?,?)", (t, name, json.dumps(params)))
     return list_calcs(req)
 
@@ -1843,7 +1905,8 @@ def add_calc(req):
 @route("PATCH", r"/api/calcs/(\d+)")
 def patch_calc(req, cid):
     t, name, params, _ = _calc_body(req.json())
-    with db.tx(req.conn):
+    with request_tx(req):
+        checked_record(req, "calcs", cid)
         req.conn.execute("UPDATE calcs SET type=?, name=?, params=?, updated=CURRENT_TIMESTAMP WHERE id=?",
                          (t, name, json.dumps(params), int(cid)))
     return list_calcs(req)
@@ -1851,7 +1914,8 @@ def patch_calc(req, cid):
 
 @route("DELETE", r"/api/calcs/(\d+)")
 def delete_calc(req, cid):
-    with db.tx(req.conn):
+    with request_tx(req):
+        checked_record(req, "calcs", cid)
         req.conn.execute("DELETE FROM calcs WHERE id=?", (int(cid),))
     return list_calcs(req)
 
@@ -1864,10 +1928,8 @@ def book_calc(req, cid):
     kind = d.get("kind", "bill")
     if kind not in calc.INCOME_KINDS + calc.BILL_KINDS:
         raise ApiError(400, "Ogiltig posttyp")
-    with db.tx(req.conn):
-        r = req.conn.execute("SELECT * FROM calcs WHERE id=?", (int(cid),)).fetchone()
-        if not r:
-            raise ApiError(404, "Kalkylen finns inte")
+    with request_tx(req):
+        r = checked_record(req, "calcs", cid)
         try:
             prev = calc.calc_preview(r["type"], json.loads(r["params"]))
         except ValueError as exc:
@@ -1911,6 +1973,8 @@ def _purge_imports():
 def import_preview(req):
     _purge_imports()
     data = req.body_bytes(MAX_UPLOAD)
+    if not data:
+        raise ApiError(400, "Filen är tom. Välj en Excel-fil.")
     fname = os.path.basename(req.query.get("filename", "fil.xlsx"))[:120]
     if not fname.lower().endswith((".xlsx", ".xlsm")):
         raise ApiError(400, "Endast .xlsx-filer kan importeras.")
@@ -1976,7 +2040,7 @@ def import_commit(req):
     strategies = d.get("strategies") or {}
     if not isinstance(strategies, dict) or any(v not in ("skip", "merge", "replace") for v in strategies.values()):
         raise ApiError(400, "Ogiltig strategi")
-    with db.tx(req.conn):
+    with request_tx(req):
         dup = req.conn.execute("SELECT id FROM import_batches WHERE file_sha256=? AND undone=0",
                                (p["sha256"],)).fetchone()
         if dup and not d.get("allow_duplicate"):
@@ -2025,7 +2089,7 @@ def list_imports(req):
 
 @route("POST", r"/api/imports/(\d+)/undo")
 def undo_import(req, bid):
-    with db.tx(req.conn):
+    with request_tx(req):
         try:
             xlsx_import.undo(req.conn, int(bid))
         except xlsx_import.UndoConflict as e:
@@ -2080,9 +2144,11 @@ def change_schedule(req):
         revision = data.get("revision")
         if urllib.parse.urlsplit(req.path).path.endswith("/preview"):
             return backup_schedule.preview(cfg, revision)
-        if cfg["keep"]:
-            require_password(req, data.get("password"))
-        return backup_schedule.save(cfg, revision, data.get("token"))
+        with db.WRITE_LOCK:
+            recheck_session(req)
+            if cfg["keep"]:
+                require_password(req, data.get("password"))
+            return backup_schedule.save(cfg, revision, data.get("token"))
     except backup_schedule.ScheduleError as e:
         raise ApiError(400, str(e))
     except OSError:
@@ -2100,8 +2166,9 @@ def get_backups(req):
 def make_backup(req):
     req.json()
     with db.WRITE_LOCK:
+        recheck_session(req)
         name = checked_backup("")
-        with db.tx(req.conn):
+        with request_tx(req):
             db.audit(req.conn, "backup", name)
     return {"name": name, **backup.overview()}
 
@@ -2129,7 +2196,7 @@ def remove_backup(req, name):
     data = req.json()
     require_password(req, data.get("password"))
     try:
-        with db.tx(req.conn):
+        with request_tx(req):
             db.audit(req.conn, "delete_backup", name)
             backup.delete_backup(name, data.get("revision"), req.query.get("source"))
     except FileNotFoundError:
@@ -2141,14 +2208,24 @@ def remove_backup(req, name):
     return backup.overview()
 
 
-@route("POST", r"/api/backups/([\w.-]+)/restore")
-def restore_backup(req, name):
+@route("POST", r"/api/backups/([\w.-]+)/(preview|restore)")
+def restore_backup(req, name, action):
     data = req.json()
-    require_password(req, data.get("password"))
+    preview = action == "preview"
+    def selected():
+        if not data.get("revision"):
+            raise ApiError(409, "Ladda om listan och välj en säkerhetskopia.")
+        return backup.backup_path(name, req.query.get("source"), data["revision"])
     try:
+        if preview:
+            with backup.FILE_LOCK:
+                recheck_session(req)
+                return backup.restore_from_path(selected(), preview=True)
         with db.WRITE_LOCK:
-            path = backup.backup_path(name, req.query.get("source"), data.get("revision"))
-            pre = backup.restore_from_path(path)
+            recheck_session(req)
+            require_password(req, data.get("password"))
+            with backup.FILE_LOCK:
+                pre = backup.restore_from_path(selected(), expected=data.get("token") or "")
     except FileNotFoundError:
         raise ApiError(404, "Säkerhetskopian finns inte")
     except ValueError as e:
@@ -2157,6 +2234,18 @@ def restore_backup(req, name):
         raise ApiError(503, "Återställningen avbröts. Kontrollera kopiemappen och ledigt utrymme.")
     req.set_cookie("", clear=True)
     return {"ok": True, "pre_restore_backup": pre, "relogin": True}
+
+
+@route("POST", "/api/restore-preview")
+def preview_upload(req):
+    data = req.body_bytes(backup.MAX_BACKUP)
+    recheck_session(req)
+    try:
+        return backup.restore_from_bytes(data, preview=True)
+    except ValueError as e:
+        raise ApiError(400, str(e))
+    except (OSError, sqlite3.Error):
+        raise ApiError(503, "Kopian kunde inte granskas. Kontrollera ledigt utrymme.")
 
 
 @route("POST", "/api/restore-upload")
@@ -2174,14 +2263,15 @@ def restore_upload(req):
             pw.encode("utf-8")
         except (ValueError, RecursionError):
             raise ApiError(400, "Ogiltig bekräftelse.")
-        require_password(req, pw)
         data = body[end+1:]
     else:
-        # Kompatibilitet med äldre klienter.
-        require_password(req, req.headers.get("X-Confirm-Password"))
+        pw = req.headers.get("X-Confirm-Password")
         data = req.body_bytes(backup.MAX_BACKUP)
     try:
-        pre = backup.restore_from_bytes(data)
+        with db.WRITE_LOCK:
+            recheck_session(req)
+            require_password(req, pw)
+            pre = backup.restore_from_bytes(data, expected=req.headers.get("X-KronSynq-Preview", ""))
     except ValueError as e:
         raise ApiError(400, str(e))
     except (OSError, sqlite3.Error):
@@ -2200,6 +2290,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "MinEkonomi"
     sys_version = ""
     protocol_version = "HTTP/1.1"
+    timeout = 60  # Avbryt en anslutning som slutat sända.
 
     def log_message(self, fmt, *args):
         if os.environ.get("ACCESS_LOG") == "1":
@@ -2222,13 +2313,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def body_bytes(self, limit):
         if self._body is None:
+            lengths = self.headers.get_all("Content-Length", ["0"])
+            if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                    or not re.fullmatch(r"[0-9]{1,19}", lengths[0])):
+                self.close_connection = True
+                raise ApiError(400, "Ogiltig storlek på överföringen.")
+            n = int(lengths[0])
+            if n > limit:
+                raise ApiError(413, f"Överföringen är för stor. Högst {limit // (1024 * 1024)} MiB.")
             try:
-                n = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                raise ApiError(400, "Ogiltig längd")
-            if n < 0 or n > limit:
-                raise ApiError(413, "För stor begäran")
-            self._body = self.rfile.read(n) if n else b""
+                data = self.rfile.read(n) if n else b""
+            except TimeoutError:
+                self.close_connection = True
+                raise ApiError(408, "Överföringen stannade. Försök igen.")
+            if len(data) != n:
+                self.close_connection = True
+                raise ApiError(400, "Överföringen avbröts. Försök igen.")
+            self._body = data
         return self._body
 
     def set_cookie(self, token, clear=False):
@@ -2242,7 +2343,8 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, ctype, extra=None):
         self.send_response(status)
         # Återanvänd aldrig en anslutning med oläst kropp, t.ex. efter ett tidigt felsvar.
-        if self._body is None and self.headers.get("Content-Length", "0") != "0":
+        if self._body is None and ("Transfer-Encoding" in self.headers
+                                   or self.headers.get_all("Content-Length", ["0"]) != ["0"]):
             self.send_header("Connection", "close")
             self.close_connection = True
         self.send_header("Content-Type", ctype)
@@ -2259,8 +2361,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+                # Tidsgränsen gäller ett block i taget även vid långsam hämtning.
+                view = memoryview(body)
+                for pos in range(0, len(view), 65536):
+                    self.wfile.write(view[pos:pos + 65536])
+        except OSError:
             # Webbläsaren kan lämna vyn medan svaret skickas. Skicka inte ett nytt felsvar.
             self.close_connection = True
 
@@ -2293,6 +2398,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.command not in ("GET", "HEAD"):
                 return self._json_out(405, {"error": "Metoden stöds inte"})
             return self._static(path)
+        if path == "/api/health" and self.command in ("GET", "HEAD"):
+            if health():
+                return self._json_out(200, {"ok": True})
+            return self._json_out(503, {"ok": False, "error": "Databasen kan inte läsas."})
         conn = db.connect()
         self.conn = conn
         try:

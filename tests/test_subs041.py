@@ -34,6 +34,7 @@ class Api(ServerMixin, unittest.TestCase):
         sid = self.conn.execute(f"INSERT INTO subscriptions({','.join(row)}) VALUES({','.join('?' * len(row))})",
                                 list(row.values())).lastrowid
         self.conn.execute("INSERT INTO sub_prices(sub_id,valid_from,amount) VALUES(?,?,?)", (sid, start, amount))
+        self.call("GET", "subscriptions")
         return sid
 
     def dates(self, year, months=12):
@@ -160,6 +161,7 @@ class PaymentDay(Api):
         self.create(start_date="2031-01-31")
         self.change(self.month(2031, 2), "quarter")
         sid = self.conn.execute("SELECT MAX(id) FROM subscriptions").fetchone()[0]
+        self.listed(sid)  # Periodbytet har skapat ett nytt schema.
         self.edit(sid, start_date="2031-02-28", note="Oförändrat datum")
         self.assertEqual(self.dates(2031)[2], "2031-05-31")
         self.edit(sid, start_date="2031-02-27")
@@ -225,7 +227,7 @@ class Rates(Api):
 
     def setUp(self):
         super().setUp()
-        self.call("PATCH", "settings", fx_auto_enabled=True, fx_auto_url="https://kurs.example/latest")
+        self.call("PATCH", "settings", _before=self.c.req("GET", "/api/settings")[1]["settings"], fx_auto_enabled=True, fx_auto_url="https://kurs.example/latest")
 
     def fetch(self, payload, status=200):
         with patch.object(server, "AUTO_FX_FETCHER", return_value=payload):

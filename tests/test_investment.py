@@ -57,7 +57,8 @@ class Investment(ServerMixin, unittest.TestCase):
 
     def test_archive_valuation_and_export(self):
         self.save("2020-03-26", kr(190))
-        self.c.req("DELETE", f"/api/accounts/{self.aid}?year=2020")
+        self.c.req("GET", "/api/accounts?year=2020")
+        self.assertEqual(self.c.req("DELETE", f"/api/accounts/{self.aid}?year=2020")[0], 200)
         year = calc.year_summary(self.conn, 2020)
         account = next(a for a in year["balances"]["accounts"] if a["id"] == self.aid)
         self.assertEqual(account["actual_balance"], kr(190))

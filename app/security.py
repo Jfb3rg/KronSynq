@@ -56,7 +56,7 @@ def create_session(conn, user_id):
     return token, csrf
 
 
-def get_session(conn, token):
+def get_session(conn, token, *, touch=True):
     if not token or len(token) > 200:
         return None
     r = conn.execute("SELECT s.*, u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=?",
@@ -65,9 +65,10 @@ def get_session(conn, token):
         return None
     now = int(time.time())
     if r["last_seen"] < now - SESSION_IDLE or r["created"] < now - SESSION_MAX:
-        conn.execute("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
+        if touch:
+            conn.execute("DELETE FROM sessions WHERE token_hash=?", (_th(token),))
         return None
-    if now - r["last_seen"] > 60:
+    if touch and now - r["last_seen"] > 60:
         conn.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, _th(token)))
     return dict(r)
 

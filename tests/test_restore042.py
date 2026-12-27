@@ -23,15 +23,21 @@ class Restore(ServerMixin, unittest.TestCase):
         return [tuple(r) for r in self.conn.execute("SELECT * FROM items")], [
             tuple(r) for r in self.conn.execute("SELECT token_hash, user_id, csrf FROM sessions")]
 
+    def confirmation(self):
+        revision = backup.list_backups()[0]["revision"]
+        _, preview, _ = self.c.req("POST", f"/api/backups/{self.name}/preview", {"revision": revision})
+        return {"password": PASSWORD, "revision": revision, "token": preview.get("token", "")}
+
     def rejected(self):
         raw = self.path.read_bytes()
+        confirmation = self.confirmation()
         for upload in (False, True):
             with self.subTest(upload=upload):
                 if upload:
                     result = self.c.req("POST", "/api/restore-upload", raw=raw,
-                                        headers={"X-Confirm-Password": PASSWORD})
+                                        headers={"X-Confirm-Password": PASSWORD, "X-KronSynq-Preview": confirmation["token"]})
                 else:
-                    result = self.c.req("POST", f"/api/backups/{self.name}/restore", {"password": PASSWORD})
+                    result = self.c.req("POST", f"/api/backups/{self.name}/restore", confirmation)
                 self.assertEqual(result[0], 400, result[1])
                 self.assertEqual(self.snapshot(), self.before)
                 self.assertEqual(self.c.req("GET", "/api/month/2031/3")[0], 200)
@@ -70,7 +76,7 @@ class Restore(ServerMixin, unittest.TestCase):
             conn.execute("UPDATE meta SET value='2' WHERE key='schema_version'")
             conn.commit()
         raw = self.path.read_bytes()
-        status, data, _ = self.c.req("POST", f"/api/backups/{self.name}/restore", {"password": PASSWORD})
+        status, data, _ = self.c.req("POST", f"/api/backups/{self.name}/restore", self.confirmation())
         self.assertEqual(status, 200, data)
         self.assertEqual(self.path.read_bytes(), raw)
         self.assertEqual(self.c.req("GET", "/api/month/2031/3")[0], 401)

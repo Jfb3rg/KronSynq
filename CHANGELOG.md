@@ -1,5 +1,12 @@
 # Ändringslogg
 
+## 1.0.3 · Förberedd 2026-12-27
+
+- Jämför innehållet i en serverkopia eller uppladdad fil med din nuvarande ekonomi innan du bekräftar. En ändrad kopia kräver ny granskning.
+- KronSynq varnar vid motstridiga ändringar av konton, lån, avlästa saldon, abonnemang, priser, kalkyler och inställningar i flera flikar.
+- Hälsokontrollen läser ekonomins tabeller. Tomma, felaktiga och för stora uppladdningar avvisas.
+- Separata installationsprov kontrollerar mallar, skript, kontrollsummor och Compose utan att publicera.
+
 ## 1.0.2 · Publicerad på main och latest 2026-12-27
 
 - Schemalägg kopior dagligen, veckovis eller månadsvis i serverns lokala tid. Schemat är avstängt tills du själv aktiverar det.

@@ -48,6 +48,7 @@ class Disposable(TransportBase):
 
     def setUp(self):
         super().setUp()
+        self.call("accounts?year=2033", "GET")
         self.call(
             f"accounts/{self.tax}",
             "PATCH",

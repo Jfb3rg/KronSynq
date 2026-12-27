@@ -310,7 +310,7 @@ class UiTest(ServerMixin, unittest.TestCase):
         p.evaluate("""async () => {
           const d = await api("POST","/api/calcs",{type:"underhall",name:"Exempel",
             params:{persons:[{monthly:210}]}});
-          await api("POST","/api/calcs/"+d.calcs[0].id+"/book",{year:2025,month:1});
+          await api("POST","/api/calcs/"+d.calcs[0].id+"/book",{year:2025,month:1},matchRecord(d.calcs[0]));
         }""")
         p.goto(self.base + "/#/kalkyler")
         p.get_by_role("button", name="Bokför…").click()

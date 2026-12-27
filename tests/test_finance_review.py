@@ -188,6 +188,7 @@ class CalculatorApiTest(ServerMixin, unittest.TestCase):
         self.c.setup()
         cid = self.conn.execute("INSERT INTO calcs(type,name,params) VALUES(?,?,?)",
                                 ("fordon", "Prov", json.dumps({"rows": [{"amount": "100", "per_months": 0}]}))).lastrowid
+        self.c.req("GET", "/api/calcs")
         status, data, _ = self.c.req("POST", f"/api/calcs/{cid}/book", {"year":2031, "month":1})
         self.assertEqual(status, 400, data)
         self.assertIn("månader", data["error"])

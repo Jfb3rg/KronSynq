@@ -3,7 +3,7 @@ import os
 import sqlite3
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 SCHEMA_VERSION = 3
 APP_ID = "kronsynq"
@@ -159,7 +159,10 @@ def connect(path=None):
 
 
 def init_db(path=None, *, disposable=False):
-    with WRITE_LOCK:
+    # Arbetskopian är privat. Ta aldrig driftens skrivlås under kopiemappens lås.
+    if disposable and (not path or os.path.realpath(path) == os.path.realpath(db_path())):
+        raise ValueError("En separat arbetskopia krävs.")
+    with nullcontext() if disposable else WRITE_LOCK:
         conn = connect(path)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -178,7 +181,7 @@ def init_db(path=None, *, disposable=False):
                 # Denna anslutning används enbart vid uppstart och stängs nedan.
                 conn.execute("PRAGMA foreign_keys=OFF")
             conn.executescript(SCHEMA)
-            with tx(conn):
+            with _transaction(conn):
                 conn.execute("INSERT OR IGNORE INTO meta VALUES('app', ?)", (APP_ID,))
                 if version < 2:
                     conn.execute("ALTER TABLE accounts ADD COLUMN separate INTEGER NOT NULL DEFAULT 0")
@@ -232,14 +235,19 @@ def init_db(path=None, *, disposable=False):
 @contextmanager
 def tx(conn):
     """Skrivtransaktion med processlås (en skrivare i taget)."""
-    with WRITE_LOCK:
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            yield conn
-            conn.execute("COMMIT")
-        except BaseException:
-            conn.execute("ROLLBACK")
-            raise
+    with WRITE_LOCK, _transaction(conn):
+        yield conn
+
+
+@contextmanager
+def _transaction(conn):
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def new_series():

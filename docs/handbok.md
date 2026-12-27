@@ -169,7 +169,15 @@ Automatiken är avstängd från början. En uppdatering räcker om du vill forts
 1. Välj **Inställningar → Säkerhetskopior → Skapa säkerhetskopia nu**. Kontrollera mapp och tid. En SQLite-kopia innehåller alla år och inloggningsuppgifter. Ladda även ned en kopia och förvara den skyddat på annan plats. Spara egna filer som `isk-namn.txt` separat.
 2. Följ [uppdateringsguiden](installation.md#uppdatera). Kontrollera version, inloggning och sparade månader efter uppdateringen. Vid återgång behöver du en kopia som den äldre versionen kan läsa.
 3. Under **Återställ från server** väljer du **Återställ** på raden för rätt mapp och tid. [Anslut kopiemappen](installation.md#välj-kopiemapp) om den saknas. Har du kopian på datorn väljer du **Ladda upp från dator**. Använd bara egna betrodda kopior.
-4. Bekräfta med ditt nuvarande lösenord. KronSynq kontrollerar kopian, provar eventuell uppgradering separat och säkrar nuläget innan uppgifterna ersätts. Efteråt loggar alla in på nytt med kontouppgifterna från kopian.
+4. Jämför kolumnerna **Nu** och **Vald kopia**. Kontrollera år, antal månader, poster, konton och lån. Åren anger första och sista registrerade året. Det kan finnas luckor. **Avbryt** lämnar din ekonomi oförändrad.
+5. Bekräfta med ditt nuvarande lösenord. KronSynq kontrollerar kopian, provar eventuell uppgradering separat och verifierar en skyddskopia av nuläget. Om den valda filen har ändrats behöver du granska den igen.
+6. Alla år, inloggningsuppgifter och inställningar i databasen ersätts. Logga in med användarnamnet och lösenordet från kopian. Kontrollera en äldre och en nyare månad samt eventuella avlästa saldon.
+
+**Ny installation** behöver först ett tillfälligt konto. Använd dess lösenord för att bekräfta återställningen. Efteråt gäller kopians konto. Återställ gärna direkt från den anslutna servermappen. Vid uppladdning från datorn är gränsen 200 MiB. Filen överförs vid granskning och på nytt vid bekräftelse.
+
+**Utanför ekonomikopian** finns `isk-namn.txt`, schemat för automatisk kopiering, kopieregistret, övriga säkerhetskopior och Dockers mappar och portar. Tema och val av månadsvy finns i webbläsaren. Kontrollera dessa separat om du flyttar till en ny server.
+
+**Om en annan flik har sparat** ändringar i samma konto, lån, avlästa saldo, abonnemang, pris, kalkyl eller inställning avbryts en motstridig ändring. Anteckna det du ville ändra, ladda om sidan och kontrollera de nya uppgifterna innan du försöker igen.
 
 I **Inställningar → Säkerhetskopior** väljer du **Ta bort** vid en kopia. Kontrollera filnamnet, ange ditt lösenord och välj **Ta bort permanent**. Bekräftelsen gäller bara den valda serverkopian. Åtgärden går inte att ångra. Den sista kopian ger en extra varning. Ladda gärna ned en kopia först.
 

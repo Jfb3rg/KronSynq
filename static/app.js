@@ -340,7 +340,7 @@ function renderWarning(d, w) {
       } catch { button.disabled = false; }
     } }, "Täck från disponibelt") : null,
     w.type==="reserve_unknown" ? h("button",{class:"btn ghost",onclick:async()=>{
-      await api("PATCH","/api/accounts/"+acc.id,{budget_only:true});
+      await api("PATCH","/api/accounts/"+acc.id,{budget_only:true}, {...matchRecord(acc),quiet:false});
       renderMonth(await api("GET","/api/month/"+d.year+"/"+d.month));
     }},"Följ endast budgeten") :
     h("button", { class: "btn ghost", onclick: async () => { let r; for (const i of payItems) r = await itemRequest(i, "PATCH", {ack:true}); if (r) renderMonth(r); } }, w.type === "reserve_shortage" ? "Behåll negativt" : "Fråga inte igen"),
@@ -358,7 +358,7 @@ function openingDialog(acc, d) {
     h("div", { class: "grid2" }, field("Saldo", amt), field("År", y), field("Månad", m))), [
     { label: "Avbryt" },
     { label: "Spara", cls: "primary", onClick: async () => {
-      await api("PATCH", `/api/accounts/${acc.id}`, { opening: readAmount(amt), budget_only:false, opening_year: Number(y.value), opening_month: Number(m.value) });
+      await api("PATCH", `/api/accounts/${acc.id}`, { opening: readAmount(amt), budget_only:false, opening_year: Number(y.value), opening_month: Number(m.value) }, matchRecord(acc));
       if (location.hash.startsWith("#/manad")) renderMonth(await api("GET", `/api/month/${ST.year}/${ST.month}`)); else route();
     } }]);
 }

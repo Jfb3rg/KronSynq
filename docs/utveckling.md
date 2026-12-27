@@ -20,6 +20,10 @@ En GitHub-utgåva är ett separat manuellt steg efter godkännande. Uppdatera `t
 
 ## Installationsprov
 
+Arbetsflödet `installation.yml` kontrollerar installationen oberoende av publiceringen. Ändringar i enbart installationsfilerna kör installationsprov, kontrollerar låsta revisioner och validerar Compose. Flödet har läsrätt och saknar publiceringssteg. Vid en samtidig programändring gäller även det vanliga flödet på main.
+
+Vid uppgraderingsprov, skapa fiktiva månader på var sin sida av ett årsskifte med den äldre versionen. Jämför historik, konton, månadsbelopp och årssummor efter containerbyte och efter återställning. Prova standardmapp och separat kopiemapp samt en tom installation med tillfälligt konto. Använd bara tillfälliga lokala containrar och isolerade kataloger.
+
 Kör `bash -n install-unraid.sh` och `python -m unittest tests.test_unraid -v`. Testerna använder isolerade kataloger, fiktiva Docker-svar och lokala kopior av XML-filerna. Kontrollera även att de publika mallarnas SHA-256 stämmer.
 
 Förnya alltid den låsta revisionslänken och kontrollsumman i README efter en ändring av skriptet. Lägg själva skriptet i en egen commit innan dokumentationen uppdateras. Kontrollera att anvisningarna går att följa från en ren installation med fiktiva uppgifter. Förbered aldrig en befintlig installation på nytt.

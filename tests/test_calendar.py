@@ -21,6 +21,10 @@ class Calendar(TempDataMixin, unittest.TestCase):
     def account(self):
         return next(a for a in server.accounts(self.req)["accounts"] if a["id"] == self.tax)
 
+    def read_version(self, account_id):
+        row = next(a for a in server.accounts(self.req)["accounts"] if a["id"] == account_id)
+        self.req.headers = {"If-Match": f'"{row["revision"]}"'}
+
     def overview(self, m):
         data = server.month_payload(self.conn, 2032, m)
         return next(a["overview"] for a in data["accounts"] if a["id"] == self.tax)
@@ -79,6 +83,7 @@ class Calendar(TempDataMixin, unittest.TestCase):
         add(self.conn, 2033, 1, "reserve_payment", "Service", kr(600),
             account_id=db.reserve_id(self.conn, "transport"))
         self.req.query["year"] = "2033"
+        self.read_version(self.tax)
         server.delete_account(self.req, self.tax)
         self.assertEqual(y, calc.year_summary(self.conn, 2032))
         self.assertNotIn(self.tax, [a["id"] for a in server.accounts(self.req)["accounts"]])
@@ -92,6 +97,7 @@ class Calendar(TempDataMixin, unittest.TestCase):
             with self.assertRaises(server.ApiError):
                 fn(self.req)
         self.req.json = lambda: dict(opening=kr(100), opening_year=2033, opening_month=1)
+        self.read_version(self.tax)
         with self.assertRaises(server.ApiError):
             server.patch_account(self.req, self.tax)
         self.assertEqual(self.account()["actual_balance"], kr(1700))
@@ -123,6 +129,7 @@ class Calendar(TempDataMixin, unittest.TestCase):
                                    "VALUES('Buffert','bank',20000,2032,1)").lastrowid
         add(self.conn, 2032, 12, "net_salary", "Prov", kr(500), paid=1)
         self.req.query["year"] = "2033"
+        self.read_version(1)
         server.delete_account(self.req, 1)
         add(self.conn, 2033, 1, "net_salary", "Prov", kr(700), paid=1)
         self.assertEqual(calc.account_ledger(self.conn, buffer, (2033, 1))["actual_balance"], kr(200))
@@ -137,6 +144,7 @@ class Calendar(TempDataMixin, unittest.TestCase):
         old = calc.account_ledger(self.conn, 1, (2032,12))["actual_balance"]
         self.assertEqual(old, kr(400))  # 300 + 500 i lön − 400 till separat reserv.
         self.req.query["year"] = "2033"
+        self.read_version(1)
         server.delete_account(self.req, 1)
         self.assertEqual(calc.account_ledger(self.conn, 1, (2032,12))["actual_balance"], old)
         new = self.conn.execute("INSERT INTO accounts(name,kind,opening,opening_year,opening_month) "
@@ -149,6 +157,7 @@ class Calendar(TempDataMixin, unittest.TestCase):
         from app import planning
         self.req.query["year"] = "2033"
         add(self.conn, 2033, 1, "reserve_payment", "Prov", kr(300), account_id=self.tax, paid=1)
+        self.read_version(self.tax)
         server.delete_account(self.req, self.tax)
         self.assertTrue(self.account()["archived"])
         self.assertEqual(self.account()["ledger"][0]["actual_out"], kr(300))

@@ -42,6 +42,8 @@ class BackupLocations(ServerMixin, unittest.TestCase):
             restore = url + "/restore?source=data"
             self.assertEqual(self.c.req("POST", restore, body)[0], 400)
             body["revision"] = by_source["data"]
+            pre = self.c.req("POST", url + "/preview?source=data", body)[1]
+            body["token"] = pre["token"]
             status, data, _ = self.c.req("POST", restore, body)
             self.assertEqual(status, 200, data)
             self.assertTrue((self.extra / data["pre_restore_backup"]).exists())

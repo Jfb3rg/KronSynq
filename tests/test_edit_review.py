@@ -74,6 +74,7 @@ class Changes(ServerMixin, unittest.TestCase):
         self.assertEqual(self.request("GET", "year/2031")["lenses_actual"], kr(750))
 
     def test_check_blocks_coverage_and_second_attempt(self):
+        self.request("GET", "accounts?year=2031")
         self.request(
             "PATCH",
             f"accounts/{self.tax}",
@@ -120,6 +121,7 @@ class Changes(ServerMixin, unittest.TestCase):
         self.request(
             "PATCH",
             "settings",
+            _before=self.request("GET", "settings")["settings"],
             fx_auto_enabled=True,
             fx_auto_url="https://kurs.example/latest",
         )

@@ -38,7 +38,7 @@ Skapa kontot direkt, eftersom den första besökaren kan göra det. Använd ett 
 
 Vill du slippa ta varje kopia själv? Öppna **Automatisk säkerhetskopiering**, välj intervall och tid och klicka på **Granska schema**. Bekräfta med **Spara schema**. [Läs om schema och valfri gallring](docs/handbok.md#automatisk-säkerhetskopiering).
 
-Välj **Återställ** vid rätt kopia under **Återställ från server**. Använd **Ladda upp från dator** bara om filen finns på datorn.
+Välj **Återställ** vid rätt kopia under **Återställ från server**. Du får först jämföra år, månader och antal poster. Du kan avbryta utan att ändra något. Efter en återställning loggar du in med uppgifterna från kopian. [Så här återställer du](docs/handbok.md#uppdatera-säkerhetskopiera-och-backa).
 
 ## Uppdatera i Unraid
 

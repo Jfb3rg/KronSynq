@@ -123,13 +123,13 @@ function calcEditor(c) {
   const btns = [];
   if (c.id) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => {
     if (!(await confirmDialog("Ta bort kalkylen?", `${c.name} tas bort. Belopp som du redan har bokfört ligger kvar i månaderna.`, "Ta bort kalkylen", true))) return false;
-    await api("DELETE", `/api/calcs/${c.id}`, undefined, { quiet: true });
+    await api("DELETE", `/api/calcs/${c.id}`, undefined, matchRecord(c));
     toast("Kalkylen togs bort"); route();
   } });
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const wrong = invalid();
     if (wrong.length) { wrong[0].focus(); throw new Error("Rätta de markerade fälten. Kalkylen är inte sparad."); }
-    await api(c.id ? "PATCH" : "POST", c.id ? `/api/calcs/${c.id}` : "/api/calcs", { type: c.type, name: name.value, params }, { quiet: true });
+    await api(c.id ? "PATCH" : "POST", c.id ? `/api/calcs/${c.id}` : "/api/calcs", { type: c.type, name: name.value, params }, c.id ? matchRecord(c) : {quiet:true});
     toast("Kalkylen är sparad"); route();
   } });
   dialog(c.id ? c.name : "Ny kalkyl – " + CALC_TYPES[c.type], h("div", { class: "calc-editor" }, field("Kalkylens namn", name), rowsBox, out), btns);
@@ -159,7 +159,7 @@ function bookCalc(c) {
         if(!confirmed) return false;
         data.confirmed_rows=rows;
       }
-      await api("POST",path,data);
+      await api("POST",path,data,matchRecord(c));
       toast("Bokförd"); gotoMonth(data.year, data.month);
     } }]);
 }
@@ -760,7 +760,7 @@ VIEWS.installningar = async (args, tok) => {
     });
     return el;
   };
-  const patch = (key) => (value) => api("PATCH", "/api/settings", { [key]: value }, { quiet: true }).then(() => true);
+  const patch = (key) => (value) => saveSettings(s0, { [key]: value });
   const theme = direct(select([["system", "Följ systemet"], ["light", "Ljust"], ["dark", "Mörkt"]], currentTheme(), { id: "set-theme" }), "Tema",
     (v) => { const kept = writePreference("kronsynq-theme", v); applyTheme(v); return kept; });
   const layout = direct(select([["compact", "Kompakt"], ["detail", "Detaljerad"]], compactMode() ? "compact" : "detail"), "Månadsvy",
@@ -789,13 +789,27 @@ VIEWS.installningar = async (args, tok) => {
 
 function backupPanel() {
   const restoreFile = h("input", { type: "file", accept: ".sqlite,.db" });
-  const askPw = (title) => new Promise((resolve) => {
-    const pw = h("input", { type: "password", autocomplete: "current-password" });
-    let done = false;
-    const dd = dialog(title, h("div", null, h("p", null, "Alla nuvarande uppgifter ersätts med dem i kopian. En säkerhetskopia av nuläget tas först. Bekräfta med ditt nuvarande lösenord. Logga sedan in med uppgifterna från kopian."), field("Bekräfta med lösenord", pw)), [
-      { label: "Avbryt", onClick: () => { done = true; resolve(null); } }, { label: "Återställ", cls: "primary danger", onClick: () => { done = true; resolve(pw.value); } }]);
-    dd.el.addEventListener("close", () => { if (!done) resolve(null); });
-  });
+  const review = (title, info, apply) => {
+    const pw = h("input", { type: "password", autocomplete: "current-password", required: true });
+    const years = d => !d.months ? "–" : d.first === d.last ? d.first : `${d.first}–${d.last}`;
+    const comparison = h("table", {"aria-label":"Nuvarande ekonomi och vald kopia"},
+      h("thead", null, h("tr", null, h("th", null, "Innehåll"), h("th", {class:"r"}, "Nu"),
+        h("th", {class:"r"}, "Vald kopia"))),
+      h("tbody", null, [["År", years], ["Månader", d=>d.months], ["Poster", d=>d.items],
+        ["Konton", d=>d.accounts], ["Lån", d=>d.debts]].map(([label, value]) =>
+        h("tr", null, h("th", {scope:"row"}, label), h("td", {class:"r"}, String(value(info.current))),
+          h("td", {class:"r"}, String(value(info.copy)))))));
+    dialog("Återställ säkerhetskopia", h("div", {class:"restore-review"},
+      h("p", {class:"small muted"}, title),
+      comparison,
+      h("p", {class:"warn"}, "Alla år, användarkontot och sparade inställningar ersätts. Logga sedan in med uppgifterna från kopian."),
+      h("p", {class:"small"}, "En skyddskopia kontrolleras först. Kopiemapp och schema behålls."),
+      field("Bekräfta med lösenord för nuvarande konto", pw)), [
+      { label: "Avbryt" }, { label: "Återställ", cls: "primary danger", onClick: async () => {
+        if (!pw.reportValidity()) return false;
+        afterRestore(await apply(pw.value, info.token));
+      }}], {noFocus:true});
+  };
   const afterRestore = (r) => { toast(`Återställd. Kopia före återställning: ${r.pre_restore_backup}`); S.csrf = null; setTimeout(() => showAuth(false), 800); };
 
   const panel = h("section", { class:"card", id:"kopior" });
@@ -810,18 +824,31 @@ function backupPanel() {
     const file = restoreFile.files[0];
     if (!file) { toast("Välj en fil", true); return; }
     if (file.size > 200 * 1024 * 1024) { toast("Filen är för stor. Högst 200 MiB.", true); return; }
-    const pw = await askPw("Återställ från " + file.name);
-    if (pw === null) return;
-    const raw = new Blob([JSON.stringify(pw), "\n", file]);
-    afterRestore(await api("POST", "/api/restore-upload", undefined, {raw, headers:{"X-KronSynq-Upload":"1"}}));
+    if (!file.size) { say("Filen är tom. Välj en säkerhetskopia.", true); return; }
+    await inspect(file.name, () => api("POST", "/api/restore-preview", undefined, {raw:file, quiet:true}),
+      (pw, token) => api("POST", "/api/restore-upload", undefined, {
+        raw:new Blob([JSON.stringify(pw), "\n", file]), quiet:true,
+        headers:{"X-KronSynq-Upload":"1","X-KronSynq-Preview":token}}));
   };
+  let reviewing = false;
+  async function inspect(title, preview, apply) {
+    if (reviewing) return;
+    reviewing = true;
+    say("Kontrollerar kopian …");
+    try {
+      const info = await preview();
+      if (!panel.isConnected) return;
+      say("");
+      review(title, info, apply);
+    } catch (e) { say(e.message, true); toast(e.message, true); }
+    finally { reviewing = false; }
+  }
   function row(b, count) {
     const url = "/api/backups/" + b.name;
     const source = "?source=" + b.source;
-    const restore = async () => {
-      const pw = await askPw("Återställ " + b.path + " · " + b.name);
-      if (pw !== null) afterRestore(await api("POST", url + "/restore" + source, {password:pw,revision:b.revision}));
-    };
+    const restore = () => inspect(b.path + " · " + b.name,
+      () => api("POST",url+"/preview"+source,{revision:b.revision},{quiet:true}),
+      (password,token) => api("POST",url+"/restore"+source,{password,token,revision:b.revision},{quiet:true}));
     return h("div",{class:"backup-item"},
       h("div",null,h("strong",null,b.created.replace("T"," · ")," · ",Math.round(b.size/1024)," kB"),
         h("div",{class:"muted small"},b.automatic ? "Automatisk · " : "",b.path," · ",b.name)),
@@ -870,6 +897,7 @@ function backupPanel() {
       h("button",{class:"btn",onclick:check},"Kontrollera mapp")),result,
     backupSchedule(), h("h3",null,"Återställ från server"),list,
     h("details",null,h("summary",null,"Ladda upp från dator"),
+      h("p",{class:"small"},"Välj en egen SQLite-kopia på högst 200 MiB. Du får granska den före återställning."),
       h("div",{class:"row"},fileField("Välj SQLite-säkerhetskopia",restoreFile),
         h("button",{class:"btn",onclick:upload},"Återställ från fil"))));
   load();
@@ -899,9 +927,9 @@ function advancedSettings(s0, np) {
     const mine = edits;
     save.disabled = true;
     try {
-      await api("PATCH", "/api/settings", { notify_ha_enabled: n.ha_en.checked, notify_ha_url: n.ha_url.value, notify_ha_entity: n.ha_ent.value,
+      await saveSettings(s0, { notify_ha_enabled: n.ha_en.checked, notify_ha_url: n.ha_url.value, notify_ha_entity: n.ha_ent.value,
         notify_tg_enabled: n.tg_en.checked, notify_tg_chat: n.tg_chat.value, notify_days_before: Number(n.days.value),
-        fx_auto_enabled: n.fx_en.checked, fx_auto_url: n.fx_url.value }, { quiet: true });
+        fx_auto_enabled: n.fx_en.checked, fx_auto_url: n.fx_url.value });
       if (mine === edits) say("Sparat.", "pos");
       drawPreview(await api("GET", "/api/notify/preview"));
     } catch (err) { say("Inte sparat. " + err.message, "neg"); }

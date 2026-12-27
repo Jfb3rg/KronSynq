@@ -45,12 +45,16 @@ class Client:
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
         self.csrf = None
         self.item_versions = {}
+        self.record_versions = {}
 
     def req(self, method, path, body=None, raw=None, headers=None, csrf=True):
         h = dict(headers or {})
         # Som webbläsaren använder vi bara versioner som den här klienten har sett.
         if path in self.item_versions:
             h.setdefault("If-Match", self.item_versions[path])
+        record = path.split("?")[0].removesuffix("/balances").removesuffix("/book").removesuffix("/prices")
+        if record in self.record_versions:
+            h.setdefault("If-Match", self.record_versions[record])
         data = None
         if raw is not None:
             data = raw
@@ -69,6 +73,16 @@ class Client:
                 if isinstance(result, dict) and "status_revision" in result:
                     for item in result["items"]:
                         self.item_versions[f"/api/items/{item['id']}"] = f'"{item["revision"]}"'
+                if isinstance(result, dict):
+                    for key in ("accounts", "calcs", "debts", "archived_debts", "subscriptions"):
+                        for row in result.get(key, []) if isinstance(result.get(key), list) else []:
+                            if isinstance(row, dict) and "revision" in row:
+                                route = key.removeprefix("archived_")
+                                version = f'"{row["revision"]}"'
+                                self.record_versions[f"/api/{route}/{row['id']}"] = version
+                                if route == "subscriptions":
+                                    for price in row["prices"]:
+                                        self.record_versions[f"/api/sub-prices/{price['id']}"] = version
                 return resp.status, result, resp.headers
         except urllib.error.HTTPError as e:
             b = e.read()
