@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.9 · Förberedd lokalt
+## 1.0.9 · Publicerad på main och latest 2026-12-28
 
 - **Abonnemang.** En ny månadsavgift med samma namn som ett tidigare engångs- eller livstidsköp följer med vid kopiering och i årsprognosen.
 - **Reserver.** Om det bokförda saldot blir negativt efter ett uttag trots att planen räcker kan du kontrollera befintliga avsättningar direkt.

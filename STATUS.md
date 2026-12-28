@@ -1,8 +1,12 @@
-# KronSynq · 1.0.9 förberedd lokalt
+# KronSynq · 1.0.9 publicerad på main och latest
 
 ## Slutgranskning 2026-12-28
 
-Ägaren bad om rättning av de fem fynden i 1.0.8 tillsammans med Claude Code. Ingen publicering eller installation ingår. Senast publicerad version på main och latest är 1.0.8. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
+Efter ägarens godkännande publicerades [8b35edd](https://github.com/Jfb3rg/KronSynq/commit/8b35edde8da83f491d85eaa56326561bfac65d7d) på main. [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52401792957) godkände alla 914 tester, Docker-bygget och provet med tom datamapp.
+
+Docker-taggarna `v1.0.9` och `latest` verifierades utan inloggning i GHCR. Båda pekade på `sha256:9c825cd1b4febdc413824dafc938d45834de66609455dcbc496c8073fbaed924`. Alla 40 filer under `/app` stämde med den publicerade revisionen. Versionsnummer, MIT-licens och körning som användaren kronsynq kontrollerades.
+
+Ingen ny GitHub-utgåva eller Git-tagg skapades. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
 
 1. Ett äldre engångs- eller livstidsköp blockerar inte en senare månadsavgift med samma namn. I köpmånaden har schemat företräde. För en återkommande rad som kopieringen tillfälligt hoppade över sparas en hänvisning i kopieringshistoriken. Den används för nästa förslag om källraden och kopplingen fortfarande stämmer. Ingen extra betalning registreras. Redan kopierade budgetar lämnas orörda.
 2. Betalt reservuttag med negativt bokfört saldo och täckning i planen ger en separat varning med möjlighet att kontrollera avsättningen. Det skapas ingen ny avsättning för en väntande insättning.
@@ -16,8 +20,6 @@
 - Claude Code arbetade med Excel och granskade integrationen. Nya tester finns i test_income109 och test_review109. Ett äldre prov använder nu en fil utan BW för att kontrollera den tidigare tvetydigheten och kontrollerar även att den nya exporten känns igen.
 - Alla 208 jämförelser mellan periodernas summor och deras underlag stämde. En betalning i januari påverkade inte föregående år. Chromium visade veckobeloppen vid sex bredder från 320 till 1 440 pixlar i ljust och mörkt läge.
 - Isolerade lokala Docker-prov med fiktiva uppgifter omfattade tom databas, uppgradering från 1.0.8, omstart, ångring och återställning med standardmapp och separat kopiemapp. Databasschema 4 är oförändrat. Alla 40 filer i avbilden stämde. En arbetsbok från 1.0.8 gick att läsa och en ny export till ett annat år bevarade alla tre inkomsttyper.
-
-Nästa steg efter ägarens godkännande är publicering på main och latest. Ingen ny GitHub-utgåva har skapats.
 
 ## Användarvänlighet 2026-12-28
 
