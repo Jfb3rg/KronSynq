@@ -85,6 +85,73 @@ function yearCopySummary(plan) {
     plan.count ? h("p",{class:"small muted"},"Engångsposter, utfall, betalmarkeringar och månadens anteckning lämnas kvar i originalet.") : null);
 }
 
+function yearChoiceText(c) {
+  if (!c.count) return c.months.some(m=>m.state==="off") ? "Kopieras inte" : "Kopieras inte. Lånet är slutbetalt enligt planen.";
+  if (c.even) return fmt(c.budget)+" × "+c.count+" = "+fmt(c.total);
+  return c.count+(c.count===1?" betalning":" betalningar")+", totalt "+fmt(c.total)+". Beloppet anpassas till lånets saldo.";
+}
+
+/* Årets återkommande rader. Raderna uppdateras på plats så att fokus och öppna månadsval ligger kvar. */
+function yearChoices(onchange) {
+  const excluded=new Set(), skipped=new Map(), rows=new Map(), box=h("section",{class:"year-choices"});
+  let drawn="";
+  function row(c) {
+    const off=skipped.get(c.id) || new Set();
+    skipped.set(c.id,off);
+    const whole=h("input",{type:"checkbox",onchange:()=>{
+      if (whole.checked) excluded.delete(c.id); else excluded.add(c.id);
+      onchange();
+    }});
+    const text=h("span");
+    const months=c.months.map(({month})=>{
+      const input=h("input",{type:"checkbox","aria-label":cap(monthName(month))+", "+c.label,onchange:()=>{
+        if (input.checked) off.delete(month); else off.add(month);
+        onchange();
+      }});
+      return {month,input,note:h("span",{class:"small muted"})};
+    });
+    const toggle=h("button",{type:"button",class:"btn",onclick:()=>{
+      if (off.size) off.clear(); else c.months.forEach(m=>off.add(m.month));
+      onchange();
+    }});
+    const pick=h("details",null,h("summary",{"aria-label":"Välj månader för "+c.label},"Välj månader"),
+      h("div",{class:"row"},months.map(m=>h("label",{class:"check"},m.input,cap(monthName(m.month)),m.note))),toggle);
+    rows.set(c.id,fresh=>{
+      whole.checked=!excluded.has(c.id);
+      text.textContent=fresh.label+" · "+yearChoiceText(fresh);
+      pick.hidden=!whole.checked;
+      toggle.textContent=off.size?"Markera alla":"Avmarkera alla";
+      fresh.months.forEach(({state},i)=>{
+        const ended=state==="ended";
+        months[i].input.checked=!ended && !off.has(months[i].month);
+        months[i].input.disabled=ended;
+        months[i].note.textContent=ended?"slutbetalt":"";
+      });
+    });
+    return h("div",null,h("label",{class:"check"},whole,text),pick);
+  }
+  return {
+    box,
+    reset() { excluded.clear(); skipped.clear(); rows.clear(); drawn=""; box.replaceChildren(); },
+    data() {
+      return {excluded:[...excluded],
+        excluded_months:Object.fromEntries([...skipped].filter(([,off])=>off.size).map(([id,off])=>[id,[...off]]))};
+    },
+    show(list) {
+      const key=JSON.stringify(list.map(c=>[c.id,c.label,c.months.map(m=>m.month)]));
+      if (key!==drawn) {
+        drawn=key;
+        rows.clear();
+        box.replaceChildren();
+        if (list.length) box.append(h("h3",null,"Återkommande poster under året"),
+          h("p",{class:"small muted"},"Kontrollera årssummorna. Kryssa ur det som inte ska följa med, eller välj månader för räkningar som bara betalas ibland."),
+          ...list.map(row));
+      }
+      for (const c of list) rows.get(c.id)(c);
+    },
+  };
+}
+
 async function undoCopy(d) {
   const path="/api/month/"+d.year+"/"+d.month+"/";
   const review=d.undo_copy;
@@ -134,7 +201,7 @@ async function createMonth(y,m,src) {
   const available = d.available.filter(([a,b])=>a!==y || b!==m).reverse();
   const prior = (src && available.find(([a,b])=>a===src.year && b===src.month)) || available.find(([a,b])=>a*12+b<y*12+m);
   let targetExists = d.available.some(([a,b])=>a===y && b===m);
-  const modes = available.length ? [["full","Kopiera hela budgeten"],["recurring","Endast återkommande"],["select","Välj poster"]] : [];
+  const modes = available.length ? [["full","Kopiera månadsbudget"],["select","Välj poster"]] : [];
   if (!targetExists) modes.push(["empty","Tom månad"]);
   const mode = select(modes,src && available.length?"full":"empty");
   const source = select(available.map(a=>[a.join("-"),period(a)]),(prior||available[0]||[]).join("-"));
@@ -149,6 +216,7 @@ async function createMonth(y,m,src) {
   const direction = h("p",{class:"info","aria-live":"polite"});
   const choices = h("div"), summary = h("div",{"aria-live":"polite"});
   const postCount = n => n+(n===1?" ny post":" nya poster");
+  const picker = yearChoices(()=>refresh(false));
   let request, count=0, sequence=0;
   const target = periodName([y,m]);
   const title = (targetExists || (src && available.length) ? "Kopiera till " : "Skapa ")+target;
@@ -156,16 +224,16 @@ async function createMonth(y,m,src) {
     [{label:"Avbryt"},{label:targetExists?"Komplettera":"Skapa månad",cls:"primary",onClick:async()=>{
       if (!request) return false;
       if (request.yearPath) {
-        const {yearPath,revision,excluded}=request;
+        const {yearPath,...approved}=request;
         request=null;
         try {
-          const result=await api("POST",yearPath+"apply",{revision,excluded});
+          const result=await api("POST",yearPath+"apply",approved);
           ST.mode="budget"; ST.filter=0;
           gotoPeriod(result.year,result.months[0]);
           toast("Skapade "+monthCount(result.months.length)+" för "+result.year+".");
           return;
         } catch(err) {
-          await refresh(false, true);
+          await refresh(false);
           throw err;
         }
       }
@@ -186,7 +254,7 @@ async function createMonth(y,m,src) {
     h("strong",null,(mode.value==="empty" ? "Tom månad" : period(source.value.split("-").map(Number)))+" → "+period([y,m])),
     targetExists ? h("br") : "",
     targetExists ? period([y,m])+" finns redan. Bara det som saknas läggs till. Befintliga poster, belopp och betalningar ändras inte." : "");
-  async function refresh(reset, rebuild=false) {
+  async function refresh(reset) {
     const n=++sequence;
     request=null; submit.disabled=true;
     const [year,month]=source.value.split("-").map(Number);
@@ -196,18 +264,18 @@ async function createMonth(y,m,src) {
     modeBox.hidden=yearly.checked;
     sourceBox.hidden=!yearly.checked && mode.value==="empty";
     onceBox.hidden=yearly.checked || mode.value!=="full";
-    if(reset) { choices.replaceChildren(); fill.checked=false; fillBox.hidden=true; }
+    if(reset) { choices.replaceChildren(); picker.reset(); fill.checked=false; fillBox.hidden=true; }
     const heading=yearly.checked?"Kopiera till hela "+(year+1):title;
     $(".d-head h2",el).textContent=heading;
     el.setAttribute("aria-label",heading);
     summary.replaceChildren();
     if (yearly.checked) {
-      direction.textContent="Befintliga månader behålls. Vanliga räkningar upprepas varje månad. Schemalagda abonnemang följer sina datum.";
+      direction.textContent="Befintliga månader behålls. Vanliga räkningar upprepas i alla nya månader om du inte väljer annat. Schemalagda abonnemang följer sina datum.";
       submit.textContent="Granskar…";
       const yearPath="/api/month/"+year+"/"+month+"/copy-year/";
-      const excluded=$$("input:not(:checked)",choices).map(i=>+i.value);
+      const selection=picker.data();
       let plan;
-      try { plan=await api("POST",yearPath+"preview",{excluded}); }
+      try { plan=await api("POST",yearPath+"preview",selection); }
       catch (err) {
         if (n===sequence) {
           submit.textContent="Kan inte skapa";
@@ -216,18 +284,11 @@ async function createMonth(y,m,src) {
         return;
       }
       if(n!==sequence) return;
-      if (reset || rebuild) {
-        choices.replaceChildren();
-        if (plan.choices.length) choices.append(h("details",{class:"year-choices"},
-          h("summary",null,"Välj återkommande poster"),
-          h("p",{class:"small muted"},"Kryssa ur räkningar som bara betalas ibland. De valda raderna upprepas varje månad."),
-          plan.choices.map(i=>h("label",{class:"check"},
-            h("input",{type:"checkbox",value:i.id,checked:!excluded.includes(i.id),onchange:()=>refresh(false)}),
-            i.label+" · "+fmt(i.budget)))));
-      }
+      picker.show(plan.choices);
+      if (picker.box.parentNode!==choices) choices.replaceChildren(picker.box);
       summary.replaceChildren(yearCopySummary(plan));
       submit.textContent=plan.count?"Skapa "+monthCount(plan.count):"Inget att skapa";
-      request=plan.count?{yearPath,revision:plan.revision,excluded}:null;
+      request=plan.count?{yearPath,revision:plan.revision,...selection}:null;
       submit.disabled=!request;
       return;
     }
@@ -279,21 +340,30 @@ async function createMonth(y,m,src) {
 }
 
 function payments(d) {
-  const paid=d.items.filter(i=>i.payment_state==="paid").length;
+  const automatic=d.items.filter(i=>i.payment_state==="paid" && i.debit_status==="automatic").length;
+  const paid=d.summary.formulas.confirmed.terms.length;
+  const selectFilter=i=>{
+    ST.filter=i;
+    renderMonth(ST.data);
+    focusPayment($(".payment-tools [aria-pressed=true]"));
+  };
   const total=paid+d.summary.unpaid_count;
   const pending=d.items.filter(i=>i.payment_state==="pending").length;
   return h("div",{class:"toolbar payment-tools"},
     h("button",{class:"btn primary",onclick:()=>itemDialog(d,null,"bill")},"+ Ny post"),
     h("div",{class:"seg"},["Alla","Obetalda","Betalda"].map((name,i)=>h("button",{
-      "aria-pressed":String((ST.filter||0)===i),onclick:()=>{ ST.filter=i; renderMonth(ST.data); }},name))),
-    h("button",{class:"amount-link small",title:"Visa betalda poster",onclick:()=>showFormula(d.summary.formulas.paid_total)},
-      paid+" av "+total+" betalda"),
-    h("progress",{value:paid,max:total||1,"aria-label":"Betalningar"}),
+      "aria-pressed":String((ST.filter||0)===i),onclick:()=>selectFilter(i)},name))),
+    h("div",{class:"payment-count"},
+      h("button",{class:"amount-link small",title:"Visa betalda poster",onclick:()=>showFormula(d.summary.formulas.confirmed)},
+        paid+" av "+total+" betalda"),
+      h("progress",{value:paid,max:total||1,"aria-label":"Betalningar"})),
+    automatic || ST.filter===4 ? h("button",{class:"amount-link debit-count","aria-pressed":String(ST.filter===4),
+      onclick:()=>selectFilter(ST.filter===4?0:4)},automatic+(automatic===1?" autogiro medräknat":" autogiron medräknade")):null,
     pending || ST.filter===3 ? h("button",{class:"btn","aria-pressed":String(ST.filter===3),
-      onclick:()=>{ST.filter=ST.filter===3?0:3;renderMonth(ST.data);}},"Kommande autogiro ("+pending+")"):null,
+      onclick:()=>selectFilter(ST.filter===3?0:3)},"Kommande autogiro ("+pending+")"):null,
     ST.filter?h("strong",{class:"filter-total small",role:"status"},
-      ["","Kvar att betala själv","Betalda","Kommande autogiro"][ST.filter]+" · "+
-      fmt([0,d.summary.remaining,d.summary.paid_total,d.summary.auto_pending][ST.filter])):null,
+      ["","Kvar att betala själv","Betalda","Kommande autogiro","Medräknade autogiron"][ST.filter]+" · "+
+      fmt([0,d.summary.remaining,d.summary.formulas.confirmed.result,d.summary.auto_pending,d.summary.auto_total][ST.filter])):null,
     h("div",{class:"spacer"}),
     h("button",{class:"btn",id:"toggle-groups",onclick:toggleGroups},"Fäll ihop alla"),
     h("div",{class:"seg layout-choice",role:"group","aria-label":"Månadsvy"},

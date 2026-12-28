@@ -167,7 +167,8 @@ function dialog(title, body, buttons = [], opts = {}) {
     }, b.label));
   }
   d.append(h("div", { class: "d-head" }, h("h2", null, title), h("button", { class: "btn ghost icon", "aria-label": "Stäng", onclick: dismiss }, "✕")),
-    h("div", { class: "d-body" }, body), buttons.length ? foot : null);
+    h("div", { class: "d-body" }, body));
+  if (buttons.length) d.append(foot);
   d.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); });
   d.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") {
@@ -180,14 +181,14 @@ function dialog(title, body, buttons = [], opts = {}) {
   if (first && !opts.noFocus) first.focus();
   return { el: d, close };
 }
-function confirmDialog(title, text, okLabel = "OK", danger = false) {
+function confirmDialog(title, text, okLabel = "OK", danger = false, cancelLabel = "Avbryt") {
   return new Promise((resolve) => {
-    let done = false;
+    const finish=value=>close=>{close();resolve(value);return false;};
     const dd = dialog(title, h("p", null, text), [
-      { label: "Avbryt", onClick: () => { done = true; resolve(false); } },
-      { label: okLabel, cls: danger ? "primary danger" : "primary", onClick: () => { done = true; resolve(true); } },
+      { label: cancelLabel, onClick: finish(false) },
+      { label: okLabel, cls: danger ? "primary danger" : "primary", onClick: finish(true) },
     ], { noFocus: true });
-    dd.el.addEventListener("close", () => { if (!done) resolve(false); });
+    dd.el.addEventListener("close", () => resolve(false));
   });
 }
 function field(label, input, opts = {}) {

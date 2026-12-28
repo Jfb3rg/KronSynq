@@ -437,9 +437,9 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 .compact .bill-group .items:not(:has(.dated)) :is(th,td):nth-child(5),
 .compact .bill-group .items :is(th,td):nth-child(6),
 .compact .bill-group .items :is(th,td):nth-child(7),
-.compact .bill-group .items td.lbl .badge,
-.compact .bill-group .items td.c-act .danger,
-.compact .bill-group details>p.muted {display:none}
+.compact .bill-group .items td.c-act .danger {display:none}
+.mlist .chk:has(.auto-debit) {width:auto;min-width:44px}
+.mlist .badge {white-space:normal;overflow-wrap:anywhere}
 .compact .bill-group .items td {padding-block:2px}
 .compact .bill-group .items td.c-amt {width:16%}
 .compact .bill-group .items td.c-act {width:9%}
@@ -587,12 +587,11 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
 }
 
 /* Visa gruppens egna kommandon först när innehållet är framme. */
-.bill-group details:not([open]) + .group-add,.mobile-clear {display:none}
+.bill-group details:not([open]) + .group-add {display:none}
 .bill-group details:not([open]) > summary {padding-right:0}
 .payment-tools .filter-total {grid-column:1/-1;overflow-wrap:anywhere}
 .month-options summary {display:list-item;cursor:pointer;color:var(--accent)}
 @media(max-width:600px) {
-  .mobile-clear {display:inline}
   .payment-tools .credit-info {grid-column:1/-1}
 }
 .year-detail {min-width:0;overflow-wrap:anywhere}
@@ -608,4 +607,56 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
   .year-detail td[data-title] {display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between;align-items:center;padding:4px 8px}
   .year-detail td[data-title]::before {content:attr(data-title);font-size:.875rem;color:var(--text-2)}
   .year-detail .amt {white-space:normal;overflow-wrap:anywhere}
+}
+
+/* Belopp och betalningsstatus i månaden */
+.show-unpaid {display:block;font-size:13px;font-weight:500;line-height:1.25}
+.payment-count {display:flex;align-items:center;gap:6px}
+.payment-tools .debit-count[aria-pressed=true] {font-weight:700;background:var(--accent-soft)}
+.year-choices>div {padding:6px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.year-choices summary {color:var(--accent);display:list-item;cursor:pointer;padding:7px 0}
+.year-choices details .row {display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))}
+.year-choices .check {min-height:38px;white-space:normal}
+@media(min-width:1001px) {
+  .bill-group input,.payment-tools button {scroll-margin-top:135px}
+  .show-unpaid {display:inline;margin-left:10px}
+}
+@media(max-width:1000px) {
+  .payment-tools .layout-choice {display:none}
+  .payment-count {flex-direction:column;gap:0}
+  .payment-tools .amount-link {min-height:40px}
+  .payment-count progress {max-width:95px}
+  .payment-tools .debit-count {justify-self:end}
+}
+@media(max-width:600px) {
+  .payment-tools #toggle-groups {grid-column:1/-1;justify-self:start}
+  .compact #m-sum .hero .tile {grid-template-columns:minmax(5rem,1fr) minmax(0,auto)}
+  .compact #m-sum .hero .t-label {min-height:0;line-height:1.25}
+  .compact #m-sum .hero .t-value {font-size:clamp(15px,4.7vw,18px)}
+  .compact #m-sum .hero .tile {min-height:48px}
+  .top-inner .brand .version-label {display:inline-block;font-size:12px}
+}
+@media(max-width:365px) {
+  .mlist li:has(.auto-debit) {grid-template-columns:64px minmax(0,1fr) 44px}
+}
+@media(max-width:600px) {
+  .period-tools .in-menu {display:none}
+  .top-inner {padding:2px 6px;gap:3px}
+  #logout-btn {padding:4px;white-space:nowrap;font-size:14px}
+  .compact .payment-tools {margin-top:4px;grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
+  .payment-tools .seg {grid-column:2/-1}
+  .payment-count progress {display:none}
+  .payment-tools #toggle-groups {grid-column:1;grid-row:2}
+  .payment-tools .payment-count {grid-column:2;justify-self:center}
+  .payment-tools .debit-count {grid-column:3;max-width:8em;line-height:1.35}
+  .payment-tools .amount-link {font-size:12px;line-height:1.35}
+  .compact .bill-group summary {min-height:44px}
+}
+@media(max-width:365px) {
+  nav.tabs {padding:0;gap:0}
+  nav.tabs a {min-height:38px;padding:8px 3px}
+  .period-tools .copy-arrow {display:none}
+  .period-tools .btn,.period-tools .seg button {padding-inline:4px}
+  .bill-group summary {grid-template-columns:14px 1fr auto}
+  .bill-group .tot {grid-column:auto;font-size:13px}
 }

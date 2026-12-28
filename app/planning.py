@@ -434,7 +434,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             notes.append(f"{i['label']} följer betalningsschemat och har ingen ny debitering denna månad.")
             continue
         if year_choices is not None:
-            year_choices[i["id"]] = dict(id=i["id"], label=i["label"], budget=i["budget"])
+            year_choices[i["id"]] = dict(label=i["label"], budget=i["budget"], state="off", amount=0)
             if i["id"] in excluded:
                 continue
         if others:
@@ -444,6 +444,8 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
         if message:
             notes.append(message)
             loans.append(dict(label=i["label"], state=state, text=message))
+        if year_choices is not None:
+            year_choices[i["id"]].update(state="copy" if row else "ended", amount=row["budget"] if row else 0)
         if not row:
             continue
         if i["due_date"]:
@@ -496,11 +498,35 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     return data
 
 
-def preview_year(conn, src, excluded=()):
-    """Samma källa för varje ny månad. Redan sparade månader deltar aldrig i kopieringen."""
+def month_exclusions(value):
+    """Månader som väljs bort per rad, {"radnummer": [månad, …]}. JSON har bara textnycklar."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not all(
+            isinstance(key, str) and key.isdecimal() and len(key) < 19 and isinstance(months, list)
+            and all(type(m) is int and 1 <= m <= 12 for m in months) for key, months in value.items()):
+        raise ValueError("Ogiltigt val av månader.")
+    return {int(key): sorted(set(months)) for key, months in value.items()}
+
+
+def year_choice(iid, months):
+    """Radens verkliga kopior. En slutbetalning kan ha ett annat belopp än källan."""
+    first = next(iter(months.values()))
+    amounts = [c["amount"] for c in months.values() if c["state"] == "copy"]
+    return dict(id=iid, label=first["label"], budget=first["budget"], count=len(amounts), total=sum(amounts),
+                even=all(a == first["budget"] for a in amounts),
+                months=[dict(month=m, state=c["state"], amount=c["amount"]) for m, c in months.items()])
+
+
+def preview_year(conn, src, excluded=(), excluded_months=None):
+    """Samma källa för varje ny månad. Redan sparade månader deltar aldrig i kopieringen.
+
+    excluded utesluter en rad hela året, excluded_months bara i angivna månader.
+    """
     if not isinstance(excluded, (list, tuple)) or any(type(i) is not int for i in excluded):
         raise ValueError("Ogiltigt val av månadsrader.")
     excluded = set(excluded)
+    skipped = month_exclusions(excluded_months)
     year = src[0] + 1
     source, items = calc.load_month(conn, *src)
     if not source or year > 2200:
@@ -521,14 +547,17 @@ def preview_year(conn, src, excluded=()):
                              "Månaden hoppas över. Använd Komplettera om resten av budgeten saknas.")
             months.append(dict(month=m, exists=True, partial=partial))
             continue
-        plan = preview(conn, src, (year, m), mode="recurring",
-                       year_choices=choices, excluded=excluded, planned=planned)
+        picks = {}
+        plan = preview(conn, src, (year, m), mode="recurring", year_choices=picks, planned=planned,
+                       excluded=excluded | {iid for iid, off in skipped.items() if m in off})
         if plan["blocked"]:
             warnings.add(plan["blocked"])
             months.append(dict(month=m, exists=True, partial=False, blocked=plan["blocked"]))
             continue
         plan["fields"]["note"] = ""
         plans.append(plan)
+        for iid, pick in picks.items():
+            choices.setdefault(iid, {})[m] = pick
         rows = [dict(row, actual=None, paid=0) for row in plan["rows"]]
         planned += [planned_payment(row, (year, m)) for row in plan["rows"] if row.get("debt_id")]
         summary = calc.summarize(plan["fields"], rows, accounts, projection=True)
@@ -549,8 +578,9 @@ def preview_year(conn, src, excluded=()):
     if plans and conn.execute("SELECT 1 FROM import_batches WHERE year=? AND undone=0", (year,)).fetchone():
         warnings.add("Kopieringen kan hindra dig från att ångra en tidigare Excel-import för året.")
     return dict(year=year, months=months, count=len(plans), gross=source["gross"],
-                living_budget=source["living_budget"], choices=list(choices.values()), warnings=sorted(warnings),
-                revision=digest([source, items, plans, sorted(warnings), sorted(excluded)])), plans
+                living_budget=source["living_budget"], warnings=sorted(warnings),
+                choices=[year_choice(iid, picked) for iid, picked in choices.items()],
+                revision=digest([source, items, plans, sorted(warnings), sorted(excluded), skipped])), plans
 
 
 def newly_debited(row, dst, state):

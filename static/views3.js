@@ -783,7 +783,7 @@ VIEWS.installningar = async (args, tok) => {
     h("span", { class: "version-label" }, "KronSynq · Version " + $("#version").textContent)),
     h("div", { class: "cards2" },
       h("section", { id: "set-daily", class: "card" }, h("h2", null, "Utseende och beräkning"), saved,
-        h("div", { class: "grid2" }, field("Tema", theme), field("Månadsvy", layout), field("Veckor per månad (för belopp per vecka)", weeks)),
+        h("div", { class: "grid2" }, field("Tema", theme), field("Månadsvy på dator", layout), field("Veckor per månad (för belopp per vecka)", weeks)),
         h("label", { class: "check" }, fxInput, "Hämta valutakurs när jag skriver till exempel 15 EUR"),
         h("p", { class: "muted small" }, "Kursen hämtas från Frankfurter för EUR, USD och GBP. Belopp och namn skickas aldrig. Utan markering används kurserna som redan finns i KronSynq.")),
       h("section", { class: "card" }, h("h2", null, "Konto"), h("p", { class: "muted small" }, `Inloggad som ${S.user}.`),

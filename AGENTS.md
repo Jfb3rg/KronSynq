@@ -147,6 +147,14 @@ Kontrollera manuella förfallodagar, kommande autogiro, kreditköp, interna avs�
 
 Stäm av prognosens underlag mot utfall, plan och levnadsbudget. Jämför december med januari, saknad månad, nollrad och flera likadana namn. Kontrollera länkar till rätt underlag på smal mobil och dator.
 
+## Kontroller från 1.0.8
+
+Kontrollera lånebetalning med och utan skuld samt betalning med två valbara reserver. Jämför bekräftade betalningar, automatisk medräkning och kommande autogiron. Prova tangentbord i filtrerade grupper ända till sista kryssrutan.
+
+Stäm av förhandsvisade årssummor per rad mot de skapade månaderna. Kontrollera en enda vald månad, en slutamortering, befintliga och låsta månader, ett årsabonnemang, ändrat underlag och gemensam ångring. Gamla anrop med recurring ska fungera.
+
+Prova både mobil och dator. Kontrollera val av konto, osparade fält vid övergång till hela raden, ISK, paus och permanent borttagning av schema. Håll terminalprov, Docker och skärmbilder isolerade med fiktiva uppgifter.
+
 ## Kontroller från 1.0.7
 
 Prova ångring av import med orörda, ändrade och äldre lån samt borttaget extrakonto följt av ett nytt konto. Kontrollera årets lönekonto vid import, kopiering, ändrad sparrad och byte av lönekonto. Ändra aldrig historiska sparrader automatiskt.

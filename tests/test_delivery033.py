@@ -397,9 +397,15 @@ class Browser(unittest.TestCase):
             p.set_viewport_size(dict(width=width, height=870))
             for theme in ("light", "dark"):
                 p.emulate_media(color_scheme=theme)
-                self.button("Kompakt").click()
-                test_ui.expect(self.button("Kompakt")).to_have_attribute("aria-pressed", "true")
-                self.button("Detaljerad").click()
+                if width <= 1000:
+                    test_ui.expect(p.locator(".layout-choice")).to_be_hidden()
+                    details = p.locator(".overview-grid")
+                    if not details.evaluate("e=>e.open"):
+                        details.locator("summary").click()
+                else:
+                    self.button("Kompakt").click()
+                    test_ui.expect(self.button("Kompakt")).to_have_attribute("aria-pressed", "true")
+                    self.button("Detaljerad").click()
                 test_ui.expect(self.button("Ändra Hyra")).to_be_visible()
                 test_ui.expect(p.get_by_label("Transport", exact=True)).to_be_visible()
                 self.assertTrue(p.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -408,6 +414,7 @@ class Browser(unittest.TestCase):
 
     def test_change_layout_without_storage(self):
         p = self.p
+        p.set_viewport_size(dict(width=1440, height=900))
         p.add_init_script("""Object.defineProperty(window, 'localStorage', {
             get() { throw new DOMException('Nekad', 'SecurityError'); }
         })""")

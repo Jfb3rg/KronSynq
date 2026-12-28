@@ -6,8 +6,8 @@ const YEAR_ROWS = [
   ["income_total", "Nettoinkomster", true], ["gross","Bruttolön (separat)",true], ["fixed_only", "Fasta räkningar", true], ["loans", "Lån", true],
   ["subs", "Abonnemang", true],
   ["autogiro_only", "Autogiro", true], ["savings_part", "Sparande i räkningar", true], ["bills_total", "Summa räkningar", true],
-  ["left", "Kvar efter räkningar", true], ["allocs_total", "Transport och reserver", true], ["disposable", "Disponibelt", true],
-  ["living_budget", "Levnadsbudget", true], ["extra", "Möjligt extra sparande", true],
+  ["left", "Kvar efter räkningar", true], ["allocs_total", "Transport och reserver", true], ["disposable", "Kvar att leva för", true],
+  ["living_budget", "Levnadsbudget", true], ["extra", "Kan sparas extra", true],
   ["savings_budget", "Planerat sparande", true], ["savings_actual", "Bokfört sparande", true],
   ["reserve_payments", "Uttag ur reserv · plan med utfall", true], ["card_invoices", "Kortfakturor · plan med utfall", true],
 ];
@@ -59,8 +59,8 @@ VIEWS.ar = async (args, tok) => {
   const t = d.totals;
   const tiles = h("div", { class: "hero" },
     tile("Nettoinkomster " + y, t.income_total, `Brutto ${fmt(t.gross)} (separat)`, null),
-    tile("Disponibelt " + y, t.disposable, `Räkningar ${fmt(t.bills_total)} · avsättningar ${fmt(t.allocs_total)}`, null),
-    tile("Möjligt extra sparande", t.extra, `Bokfört sparande ${fmt(t.savings_actual)}`, null));
+    tile("Kvar att leva för " + y, t.disposable, `Räkningar ${fmt(t.bills_total)} · avsättningar ${fmt(t.allocs_total)}`, null),
+    tile("Kan sparas extra", t.extra, `Bokfört sparande ${fmt(t.savings_actual)}`, null));
   const main = $("#main");
   main.replaceChildren(
     h("div", { class: "toolbar" }, h("h1", null, "Årsöversikt"), h("div", { class: "spacer" }), ysel, csel,
@@ -138,8 +138,8 @@ function yearChart(d, c) {
     const hit = s("rect", { x: P.l + bw * i, y: P.t, width: bw, height: H - P.t - P.b, class: "hit", tabindex: 0, role: "button",
       "aria-label": `${cap(MONTHS[i])}: ${m.exists ? `netto ${fmt(m.income_total)}, utgifter ${fmt(outs[i])}, disponibelt ${fmt(m.disposable)}` : "ingen budget"}` });
     const show = (ev) => {
-      const rows = m.exists ? [["Nettoinkomster", m.income_total], ["Räkningar + avsättningar", outs[i]], ["Disponibelt", m.disposable]] : [];
-      if (c && c.months[i].exists) rows.push([`Disponibelt ${c.year}`, c.months[i].disposable]);
+      const rows = m.exists ? [["Nettoinkomster", m.income_total], ["Räkningar + avsättningar", outs[i]], ["Kvar att leva för", m.disposable]] : [];
+      if (c && c.months[i].exists) rows.push([`Kvar att leva för ${c.year}`, c.months[i].disposable]);
       tip.replaceChildren(h("strong", null, `${cap(MONTHS[i])} ${d.year}`), ...(rows.length ? rows.map(([k, v]) => h("div", { class: "tr" }, h("span", null, k), amtSpan(v))) : [h("div", { class: "muted" }, "Ingen budget")]));
       tip.classList.remove("hidden");
       const r = (ev.target.getBoundingClientRect ? ev.target.getBoundingClientRect() : { right: ev.clientX, top: ev.clientY });
@@ -154,7 +154,7 @@ function yearChart(d, c) {
   });
   window.addEventListener("hashchange", () => tip.remove(), { once: true });
   const legend = h("div", { class: "legend" }, h("span", null, h("i", { class: "l1" }), "Nettoinkomster"), h("span", null, h("i", { class: "l2" }), "Räkningar + avsättningar"),
-    h("span", null, h("i", { class: "l3" }), `Disponibelt ${d.year}`), c ? h("span", null, h("i", { class: "l3c" }), `Disponibelt ${c.year}`) : null);
+    h("span", null, h("i", { class: "l3" }), `Kvar att leva för ${d.year}`), c ? h("span", null, h("i", { class: "l3c" }), `Kvar att leva för ${c.year}`) : null);
   return h("div", null, legend, g);
 }
 function niceStep(raw) {
@@ -286,7 +286,7 @@ function savingsOverview(d) {
     if(!panel.isConnected || +month.value!==row.month) return;
     const item=data.items.find(i=>i.id===row.id && i.kind==="savings_transfer");
     if(!item) {toast("Sparraden har ändrats. Laddar om.");return route();}
-    itemDialog(data,item);
+    editSavings(data,item);
   };
   const display=()=>{
     const rows=d.savings.filter(r=>r.month===+month.value);
@@ -354,7 +354,8 @@ VIEWS.konton = async (args, tok) => {
     h("div", { class: "hero" },
       tile(unknown ? "Kända skulder" : "Total skuld "+y, unknown && unknown === debts.length ? null : -totalDebt,
         unknown ? `${unknown} saknar saldo · se Historik` : `${debts.length} skulder`, null),
-      tile("Saldo på sparkonton och reserver", totalSave, "Senaste kända värden till och med december "+y+". Insättningar visas nedan.", null),
+      tile("Sparkonton, reserver och ISK", totalSave,
+        (missing===1?"1 okänt saldo. ":missing?missing+" okända saldon. ":"")+"Senaste kända värden till och med december "+y+".", null),
       tile("Känt sparande minus skulder", unknown || totalSave==null ? null : totalSave - totalDebt,
         unknown ? "Skuldsaldo saknas" : "Bankkonton ingår inte"+(missing===1?" · 1 okänt saldo":missing?" · "+missing+" okända saldon":""), null)),
     h("details",{class:"card flow-detail"},h("summary",null,"Vilka saldon ingår?"),
@@ -917,7 +918,27 @@ function subDialog(x, previous=null, month=null) {
   for (const input of [f.start_date, f.end_date, f.cycle]) input.addEventListener("change", syncInclude);
   syncInclude();
   const btns = [];
-  if (!isNew) btns.push({ label: "Ta bort", cls: "danger", onClick: async () => { if (!(await confirmDialog("Ta bort abonnemang", "Bokförda månadsposter ligger kvar.", "Ta bort", true))) return false; await api("DELETE", `/api/subscriptions/${x.id}`, undefined, matchRecord(x)); route(); } });
+  if (!isNew) {
+    const end=()=>{
+      f.end_date.focus({preventScroll:true});
+      f.end_date.scrollIntoView({block:"center"});
+    };
+    btns.push({label:"Avsluta från datum",onClick:()=>{end();return false;}},
+      {label:"Ta bort betalningsschema",cls:"danger",onClick:close=>{
+        dialog("Ta bort betalningsschema",h("div",null,
+          h("p",null,"Betalningsschemat för ",h("strong",null,x.name)," och hela prishistoriken tas bort permanent. Befintliga månadsposter ligger kvar."),
+          h("p",null,"För ett uppehåll kan du i stället ange sista giltighetsdag och behålla priserna.")),[
+          {label:"Avbryt"},
+          {label:"Avsluta från datum",onClick:dismiss=>{dismiss();end();}},
+          {label:"Ta bort permanent",cls:"danger",onClick:async()=>{
+            await api("DELETE","/api/subscriptions/"+x.id,undefined,matchRecord(x));
+            close();
+            route();
+          }}
+        ]);
+        return false;
+      }});
+  }
   btns.push({ label: "Avbryt" }, { label: "Spara", cls: "primary", onClick: async () => {
     const p = { name: f.name.value, category: f.category.value, cycle: f.cycle.value, start_date: f.start_date.value, end_date: f.end_date.value || null,
       cancelled_on: f.cancelled_on.value || null, notice_days: Number(f.notice_days.value || 0), method: f.method.value, note: f.note.value, kind: f.kind.value };
@@ -936,7 +957,7 @@ function subDialog(x, previous=null, month=null) {
     if (saved.warnings?.length) toast(saved.warnings.join(" "),true);
     else toast(!wanted ? "Sparat" : saved.included_count ? "Schemat är sparat och betalningen ligger i " + target + "."
       : "Schemat är sparat. Ingen ny betalning lades in i " + target + ".");
-    route();
+    await route();
   } });
   dialog(previous?"Starta igen":isNew ? "Nytt betalningsschema" : x.name, h("div", null,
     previous?h("p",{class:"info"},"Förra perioden slutade "+previous.end_date+". Kontrollera första debitering och pris. Tidigare månader behåller sina belopp."):null,
@@ -945,7 +966,7 @@ function subDialog(x, previous=null, month=null) {
       isNew ? h("div",null,field("Pris", f.amount),priceInfo) : null, isNew ? field("Valuta", f.currency) : null,
       field("Uppsagd datum", f.cancelled_on), field("Sista giltighetsdag", f.end_date), field("Uppsägningstid (dagar)", f.notice_days), paymentField(f), field("Bokförs som", f.kind)),
     includeField, includeInfo,
-    h("p", { class: "muted small" }, "Vid uppsägning anger du sista giltighetsdag. Befintliga månadsposter ligger kvar. Engång och livstid debiteras en gång och förnyas aldrig. Månadsdebiteringar på den 29–31:a flyttas till månadens sista dag i kortare månader."),
+    h("p", { class: "muted small" }, "Ange sista giltighetsdag och välj Spara. Betalningar till och med den dagen ingår. Du behöver själv säga upp tjänsten hos leverantören. Befintliga månadsposter ligger kvar. Engång och livstid debiteras en gång och förnyas aldrig. Månadsdebiteringar på den 29–31:a flyttas till månadens sista dag i kortare månader."),
     field("Anteckning", f.note), priceHist), btns);
 }
 

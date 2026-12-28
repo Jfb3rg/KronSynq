@@ -22,7 +22,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.7"
+VERSION = "1.0.8"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -436,7 +436,8 @@ def copy_year(req, y, m, action):
             if action.startswith("undo"):
                 proposal = planning.year_undo_preview(req.conn, period)
             else:
-                proposal, plans = planning.preview_year(req.conn, period, data.get("excluded", []))
+                proposal, plans = planning.preview_year(req.conn, period, data.get("excluded", []),
+                                                        data.get("excluded_months"))
             if action.endswith("preview"):
                 return proposal
             if data.get("revision") != proposal["revision"]:

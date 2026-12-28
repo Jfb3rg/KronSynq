@@ -1,4 +1,34 @@
-# KronSynq · 1.0.7 publicerad på main och latest
+# KronSynq · 1.0.8 lokalt förberedd
+
+## Användarvänlighet 2026-12-28
+
+Senast publicerad version är 1.0.7. Invänta ägarens godkännande före publicering. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
+
+1. Lån utan vald skuld visar konsekvensen och kräver bekräftelse i formuläret. Kopplad amortering minskar rätt skuld.
+2. En ny avsättning eller betalning med flera möjliga reserver kräver ett aktivt val. Förval från en specifik reserv behålls.
+3. Medräknade autogiron har eget filter, antal och belopp. Betalda omfattar manuellt bekräftade poster samt autogiron med utfall eller betalmarkering. Kassaflödet är oförändrat.
+4. Årskopieringen som Claude Code arbetade med visar antal, årssumma och månadsval per återkommande rad. Servern räknar om förslaget före sparning. Betalningsscheman följer kalendern.
+5. Månadens belopp styr detaljer på mobil och surfplatta. Kompakt och Detaljerad styr kolumner på dator.
+6. Fokus följer nästa kryssruta eller Visa alla poster efter avbockning. Filterknappar behåller fokus.
+7. Kopiera månadsbudget ersätter två likvärdiga val. Kopiera hela månaden på Inkomster anger omfattningen även på mobil.
+8. Engång, Styrs av schema, abonnemangslänkar och förklaringen vid betalning ur reserv syns i de mindre vyerna.
+9. Månadsval har samma namn på alla skärmar. Rensning vägleder till ångring. Dialoger utan knappar visar ingen tom fot.
+10. Kontoval visar månad och belopp samt val för nytt sparkonto och ISK. Det går att fortsätta till hela raden med inmatningen kvar.
+11. Saldoöversikten nämner ISK och visar antalet okända saldon. År och Månad använder samma begrepp för kvar att leva för och extra sparutrymme.
+12. Visa obetalda syns vid huvudbeloppet. På smala skärmar finns Idag och eventuell synkning under Månadsval.
+13. Ett abonnemang kan avslutas med sista giltighetsdag. Permanent borttagning namnger tjänsten och förklarar vad som händer med schemat, priserna och månadsraderna.
+
+### Kontroll av 1.0.8 på Debian
+
+- 886 av 886 unika tester godkändes i sex grupper med 148, 148, 148, 148, 147 och 147 tester. Inga hoppades över. 14 nya tester ingår. Programfilerna och testerna jämfördes mot de provade kopiorna.
+- Under arbetet identifierades äldre testantaganden om knappar och texter samt ett för tidigt återöppnande av ett ändrat schema. De berörda proven kördes om efter rättning. En körning av hela sviten avbröts med kod 143. Ovanstående resultat gäller den kompletta omkörningen.
+
+- 208 avstämningar av belopp mot underliggande poster stämde. En reservbetalning i januari ändrade inget i föregående år.
+- Chromium visade åtta huvudvyer i båda temana vid 320, 390, 768 och 1 440 pixlar. Inga skriptfel eller sidöverflöden i de 64 proven. Första räkningen i den fiktiva januaribudgeten började vid 759, 742, 793 respektive 621 pixlar. Vid 320 × 720 behövs fortfarande rullning till första raden. Inga prov på fysisk mobil.
+- Nätisolerad Docker med och utan separat kopiemapp. Tom installation, uppgradering från lokalt byggd 1.0.7, omstart, ångring, återställning, historik, konton, årsbelopp och databasintegritet kontrollerades. Databasschema 4 är oförändrat. Alla 40 programfiler i avbilden stämde.
+- Drift utan root, hälsokontroll, nytt konto, utloggning, inloggning och månadsanrop via HTTP godkändes. JavaScript och installationsskript klarade syntaxkontrollen. Compose validerades med båda alternativen för kopiemapp.
+
+## 1.0.7 publicerad på main och latest
 
 ## Uppföljning av granskningen 2026-12-27
 

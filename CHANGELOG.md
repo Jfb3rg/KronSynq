@@ -1,5 +1,14 @@
 # Ändringslogg
 
+## 1.0.8 · Lokalt förberedd 2026-12-28
+
+- **Lån och reserver** visar vilken skuld eller reserv du valt. Du kan bekräfta en lånebetalning utan skuldkoppling. Vid flera reserver krävs ett val för en ny rad.
+- **Betalda** och automatiskt medräknade autogiron har egna räknare och filter. Efter avbockning i Obetalda behåller du platsen med tangentbordet.
+- **Kopiera månadsbudget** samlar standardvalen. För hela nästa år ser du antal och summa per återkommande rad och kan välja enskilda månader.
+- **Månad** visar engångsposter och betalningsscheman även i kompakt vy och på mobil. Mobilen har en kortare översikt med **Visa obetalda** och **Månadens belopp**. Rensning förklarar hur du ångrar dig.
+- **Sparande** öppnar direkt på kontovalet. ISK och okända saldon framgår i summeringen. Månad och År använder samma namn på huvudbeloppen.
+- **Abonnemang** skiljer mellan sista giltighetsdag och permanent borttagning av schema och prishistorik.
+
 ## 1.0.7 · Publicerad på main och latest 2026-12-27
 
 - **Ångra import** behåller lån som du ändrat och visar orsaken. Konton från äldre importer behålls om ursprungsuppgifter saknas. Ett nytt konto ärver inte ett borttaget kontos roll.

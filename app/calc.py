@@ -201,7 +201,7 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
     disp_week = money.div_round(disposable, weeks) if weeks else 0
 
     payments = {"unpaid": [], "paid": [], "pending": []}
-    automatic = []
+    automatic, confirmed = [], []
     for item in items:
         debit = debit_status(item, period, today)
         state = payment_state(item, debit)
@@ -209,6 +209,8 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
             payments[state].append(item)
         if debit == "automatic":
             automatic.append(item)
+        elif state == "paid":
+            confirmed.append(item)
     unpaid, paid, upcoming = payments["unpaid"], payments["paid"], payments["pending"]
     remaining = sum(eff(i) for i in unpaid)
     paid_total = sum(map(eff, paid))
@@ -278,7 +280,8 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
         ("loans", "Varav lån", [i for i in items if display_kind(i) == "debt_payment"]),
         ("savings", "Sparande i räkningar", by.get("savings_transfer", [])),
         ("actual_bills", "Utfall räkningar", actual_items),
-        ("paid_total", "Betalda poster inklusive autogiro", paid),
+        ("paid_total", "Betalda och automatiskt medräknade poster", paid),
+        ("confirmed", "Betalda poster", confirmed),
         ("auto_total", "Automatiskt medräknade autogiron", automatic),
         ("auto_pending", "Kommande autogiron", upcoming),
     ):

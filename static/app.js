@@ -167,6 +167,10 @@ function monthOptions(d) {
   function add(label,action) {
     actions.append(h("button",{class:"btn",onclick:()=>{menu.close(); action();}},label));
   }
+  if (matchMedia("(max-width: 600px)").matches) {
+    add("Idag",()=>$(".period-tools .today").click());
+    if (!incomeView() && d.has_schedules) add("Synka abonnemang",()=>syncSubscriptions(ST.data));
+  }
   if (d.available.length>1) add("Komplettera",()=>createMonth(d.year,d.month,d.prev));
   add("Ändra belopp framåt",()=>forwardMonth(ST.data));
   add("Rensa månad",()=>clearMonth(d));
@@ -240,8 +244,8 @@ function renderMonth(d) {
       h("button", { class: "btn icon", "aria-label": "Föregående månad", disabled: d.prev.year < 1900, onclick: () => gotoPeriod(d.prev.year, d.prev.month) }, "◀"),
       h("h1", { class: "label", style: null }, title),
       h("button", { class: "btn icon", "aria-label": "Nästa månad", disabled: d.next.year > 2200, onclick: () => gotoPeriod(d.next.year, d.next.month) }, "▶")),
-    d.exists ? h("button",{class:"btn month-options-button","aria-label":"Månadsval",onclick:()=>monthOptions(ST.data)},"Månadsval",h("span",{class:"mobile-clear"}," · Rensa")) : null,
-    h("button", { class: "btn today", onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
+    d.exists ? h("button",{class:"btn month-options-button","aria-label":"Månadsval",onclick:()=>monthOptions(ST.data)},"Månadsval") : null,
+    h("button", { class: "btn today"+(d.exists?" in-menu":""), onclick: () => { const n = new Date(); gotoPeriod(n.getFullYear(), n.getMonth() + 1); } }, "Idag"),
     h("div", { class: "spacer" }),
     d.exists && !incomes ? h("div", { class: "seg", role: "group", "aria-label": "Visa" },
       h("button", { "aria-pressed": String(ST.mode === "budget"), onclick: () => { ST.mode = "budget"; renderMonth(ST.data); } }, "Budget"),
@@ -251,9 +255,10 @@ function renderMonth(d) {
     d.exists && d.next.year <= 2200 ? h("button", { class: "btn copy-next",
       "aria-label":"Kopiera "+(incomes?"hela månaden ":"")+"till "+monthName(d.next.month)+(d.year<2200?" eller hela "+(d.year+1):""),
       onclick: () => createMonth(d.next.year, d.next.month, { year: d.year, month: d.month }) },
-      "Kopiera", h("span",{class:"copy-from"},incomes?" hela månaden":"")," till "+monthName(d.next.month),
-      h("span",{class:"copy-from"},d.year<2200?" eller hela "+(d.year+1):"")," →") : null,
-    !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
+      incomes?"Kopiera hela månaden":"Kopiera",
+      h("span",{class:incomes?"copy-from":null}," till "+monthName(d.next.month)),
+      h("span",{class:"copy-from"},d.year<2200?" eller hela "+(d.year+1):""),h("span",{class:"copy-arrow"}," →")) : null,
+    !incomes && d.exists && d.has_schedules ? h("button", { class: "btn sync-subs in-menu", "aria-label":"Synka abonnemang", title: "Lägg in månadens abonnemangsdebiteringar", onclick: () => syncSubscriptions(ST.data) }, "Synka", h("span",null,"abonnemang"), h("span",{class:"short"},"schema")) : null);
   if (!d.exists) {
     const src = d.prev.exists ? d.prev : d.copy_source || (d.available.length ? d.prev : null);
     main.replaceChildren(calendarBar(d),tb, h("div", { class: "card" },
@@ -276,7 +281,7 @@ function renderMonth(d) {
   else {
     const groups=SECTIONS.map(sec=>renderSection(d,sec)).filter(Boolean);
     if (!groups.length && ST.filter) groups.push(h("p",{class:"info",role:"status"},
-      ["","Inga obetalda poster.","Inga betalda poster.","Inga kommande autogiron."][ST.filter]," ",
+      ["","Inga obetalda poster.","Inga betalda poster.","Inga kommande autogiron.","Inga automatiskt medräknade autogiron."][ST.filter]," ",
       h("button",{class:"btn",onclick:()=>{ST.filter=0;renderMonth(ST.data);}},"Visa alla poster")));
     body.replaceChildren(...groups,renderMonthNote(d));
   }
@@ -329,29 +334,30 @@ function updateSummary(d) {
         const first=$(".payment-tools [aria-pressed=true]");
         first?.focus({preventScroll:true});
         first?.scrollIntoView({block:"center"});
-      }},fmt(sm.remaining)));
+      }},fmt(sm.remaining),h("span",{class:"show-unpaid"},"Visa obetalda")));
   }
   if (sm.auto_pending) hero.classList.add("has-upcoming");
   const warns = sm.warnings.filter(w=>!w.acked && (w.type!=="reserve_unknown" || !d.accounts.some(a=>a.id===w.account_id && a.overview))).map((w) => renderWarning(d, w));
   const cell = (k, v, fx, extra) => h("div", null, h("div", { class: "k" }, k, fx ? fxBtn(fx, "ƒ") : null), extra || h("div", { class: "v" }, amtSpan(v)));
-  const compact = ST.mode==="budget" && compactMode();
+  const mobile=monthMobile.matches;
+  const compact = mobile || compactMode();
   const grid = h("div", { class: "sumgrid", "aria-label": "Månadens summor" },
     cell(h("a",{href:"#/inkomster/"+d.year+"/"+d.month},"Nettoinkomster"), sm.income_total, f.income),
     cell("Räkningar", sm.bills_total, f.bills),
     cell("Transport", sm.allocs.transport, f.transport, allocationControl(d,"transport","Transport")),
     cell("Skattereserv · linser", sm.allocs.tax, f.tax, allocationControl(d,"tax","Skattereserv")),
     cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")));
-  if (!compact) grid.append(
+  if (mobile || !compact) grid.append(
     cell("Varav lån", sm.loans, f.loans),
     cell("Kvar efter räkningar", sm.left, f.left),
     cell("Utfall räkningar", sm.actual_bills, f.actual_bills, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
-  if (!compact && sm.auto_total) grid.append(cell("Medräknade autogiron",sm.auto_total,f.auto_total));
-  if (!compact && sm.auto_pending) grid.append(cell("Kommande autogiro",sm.auto_pending,f.auto_pending));
-  const expanded=$("#m-sum .overview-grid")?.open ?? (ST.mode==="budget" && !compact);
+  if ((mobile || !compact) && sm.auto_total) grid.append(cell("Medräknade autogiron",sm.auto_total,f.auto_total));
+  if ((mobile || !compact) && sm.auto_pending) grid.append(cell("Kommande autogiro",sm.auto_pending,f.auto_pending));
+  const expanded=$("#m-sum .overview-grid")?.open ?? false;
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
   $("#main").classList.toggle("compact",compact);
   $("#m-sum").replaceChildren(hero, ...warns,
-    matchMedia("(max-width: 1000px)").matches ? h("details", {class:"overview-grid",open:expanded},
+    mobile ? h("details", {class:"overview-grid",open:expanded},
       h("summary",null,"Månadens belopp"),grid):grid,reservePanel(d), ST.mode==="budget"?payments(d):"");
   syncGroupButton();
   $$("#m-sum .reserve-card").forEach((el,i)=>{el.open=!!opened[i];});
@@ -448,7 +454,7 @@ function subscriptionStatus(i) {
 }
 
 function countedPayment(i) {
-  return i.debit_status ? ["automatic","recorded"].includes(i.debit_status) : !!i.paid;
+  return i.debit_status ? i.debit_status==="recorded" : !!i.paid;
 }
 
 function debitLabel(i) {
@@ -461,7 +467,7 @@ function paymentBadge(i) {
     return h("span",{class:"auto-debit",title:"Betalas via separat kortfaktura"},"Faktura");
   if (!i.debit_status) return null;
   return h("span",{class:"auto-debit",title:debitLabel(i),"aria-label":debitLabel(i)},
-    {pending:"Senare",empty:"—",automatic:"Auto",recorded:i.actual===null?"Betald":"Utfall"}[i.debit_status]);
+    {pending:"Senare",empty:"—",automatic:"Medräknat",recorded:i.actual===null?"Betald":"Utfall"}[i.debit_status]);
 }
 
 function paymentNote(it) {
@@ -475,6 +481,8 @@ function paymentNote(it) {
 function sectionItems(d, sec) {
   return d.items.filter(i => {
     if (!sec.kinds.includes(i.display_kind)) return false;
+    if (ST.filter===4) return i.payment_state==="paid" && i.debit_status==="automatic";
+    if (ST.filter===2 && i.debit_status==="automatic") return false;
     if (ST.filter) return i.payment_state===[null,"unpaid","paid","pending"][ST.filter];
     // En enkel transportbudget redigeras redan i beloppsöversikten.
     return !(sec.key === "allocs" && d.accounts.some(a => a.id === i.account_id && a.simple_transport));
@@ -486,6 +494,12 @@ function sectionTotal(d, sec) {
 function updateSectionTotals(d) {
   for (const sec of SECTIONS) { const el = $(`#tot-${sec.key}`); if (el) el.replaceChildren(amtSpan(sectionTotal(d, sec))); }
 }
+
+const monthMobile=matchMedia("(max-width: 1000px)");
+monthMobile.addEventListener("change",()=>{
+  if ($("#m-sum") && ST.data && currentPeriod(ST.data) && !incomeView() && ST.mode==="budget")
+    renderSummary(ST.data);
+});
 
 function compactMode() {
   return readPreference("kronsynq-compact")!=="no";
@@ -514,8 +528,6 @@ function showLayout(compact) {
     else if (changed) restoreGroup(group);
   }
   updateSummary(ST.data);
-  const overview=$("#m-sum .overview-grid");
-  if (overview) overview.open=!compact;
   $('.layout-choice [aria-pressed="true"]').focus({preventScroll:true});
 }
 
@@ -575,6 +587,18 @@ function itemList(d, sec, items) {
 }
 
 const COLS = ["label", "budget", "actual", "due", "method", "note"];
+function rowExceptions(d,it) {
+  const badges=[];
+  if (it.kind==="debt_payment" && !it.debt_id)
+    badges.push(h("span",{class:"badge"},"Utan skuldkoppling"));
+  if (it.subscription_id || it.period?.scheduled)
+    badges.push(h("a",{class:"badge",href:"#/abonnemang/"+d.year+"/"+d.month,
+      onclick:event=>event.stopPropagation()},"Styrs av schema"));
+  else if (!it.recurring)
+    badges.push(h("span",{class:"badge",title:"Kopieras inte till nästa månad"},"Engång"));
+  return badges;
+}
+
 function itemRow(d, it, sec) {
   const tr = h("tr", { class: countedPayment(it) ? "paid" : null, "data-kind": it.kind, "data-id": it.id });
   const fk = (c) => `${it.id}:${c}`;
@@ -639,8 +663,7 @@ function itemRow(d, it, sec) {
   if (it.kind==="savings_transfer") badges.push(savingsTarget(d,it));
   if (it.kind !== it.display_kind || (it.kind !== sec.add && sec.kinds.length > 1)) badges.push(h("span", { class: "badge" }, d.kinds[it.kind]));
   if (it.orig_currency && it.orig_currency !== "SEK") badges.push(h("span", { class: "badge", title: it.note }, it.orig_currency));
-  if (it.subscription_id) badges.push(h("span", {class:"badge"}, "Schemalagt"));
-  else if (!it.recurring) badges.push(h("span", { class: "badge", title: "Kopieras inte till nästa månad" }, "engång"));
+  badges.push(...rowExceptions(d,it));
   tr.append(
     h("td", { class: "c-paid" }, paid),
     h("td", { class: "lbl" }, h("div", { class: "row", style: null }, label), badges.length ? h("div", { class: "row" }, badges) : null),
@@ -677,7 +700,7 @@ function savingsTarget(d,it) {
   const title=account?accountName(account,d.accounts):it.investment?"ISK / fonder":"Välj sparkonto";
   return h("button",{class:"amount-link small savings-target",type:"button",
     "aria-label":"Välj sparkonto för "+it.label,
-    onclick:ev=>{ev.stopPropagation();itemDialog(d,it);}},title);
+    onclick:ev=>{ev.stopPropagation();editSavings(d,it);}},title);
 }
 
 function accountName(account,accounts) {
@@ -702,7 +725,7 @@ function itemCard(d, it, sec) {
   ].filter(Boolean).join(" · ");
   li.append(
     h("label", { class: "chk" }, chk),
-    h("div", { class: "body clickable", onclick: () => itemDialog(d, it) }, h("div", { class: "name" }, it.label), h("div", { class: "meta" }, note,note && details?" · ":null,details || (note || outflow ? "" : d.kinds[it.kind])),it.kind==="savings_transfer"?savingsTarget(d,it):it.kind==="card_sub"?monthlyRestart(d,it):null),
+    h("div", { class: "body clickable", onclick: () => itemDialog(d, it) }, h("div", { class: "name" }, it.label), h("div", { class: "meta" }, note,note && details?" · ":null,details || (note || outflow ? "" : d.kinds[it.kind])),rowExceptions(d,it),it.kind==="savings_transfer"?savingsTarget(d,it):it.kind==="card_sub"?monthlyRestart(d,it):null),
     h("div", { class: "amtcol clickable", onclick: () => itemDialog(d, it) }, amtSpan(it.eff)),
     h("button", { class: "btn ghost open", "aria-label": `Ändra ${it.label}`, onclick: () => itemDialog(d, it) }, "Ändra"));
   return li;
@@ -712,14 +735,36 @@ function itemRequest(it, method, data, suffix="") {
   return api(method, "/api/items/" + it.id + suffix, data, {headers:{"If-Match": '"' + it.revision + '"'}});
 }
 
+function focusPayment(el) {
+  if (!el) return;
+  el.focus({preventScroll:true});
+  const rect=el.getBoundingClientRect();
+  const header=$("header.top");
+  const top=header && getComputedStyle(header).position==="sticky" ? header.getBoundingClientRect().bottom : 0;
+  if (rect.top<top+6 || rect.bottom>innerHeight-6) el.scrollIntoView({block:"center"});
+}
+
+function visibleChecks() {
+  return $$('#m-body input[type="checkbox"]').filter(el=>el.getClientRects().length);
+}
+
 async function changePaid(it, box) {
   const focused=document.activeElement===box;
+  const filter=ST.filter, page=location.hash;
+  const index=focused && filter ? visibleChecks().indexOf(box) : -1;
   box.disabled = true;
   try {
     if (!await saveItem(it, {paid:box.checked})) box.checked = !!it.paid;
   } finally {
     box.disabled=false;
-    if(focused && box.isConnected && document.activeElement===document.body) box.focus({preventScroll:true});
+    if (focused && document.activeElement===document.body && page===location.hash && filter===ST.filter) {
+      if (box.isConnected) box.focus({preventScroll:true});
+      else if (index!==-1) {
+        const checks=visibleChecks();
+        focusPayment(checks[Math.min(index,checks.length-1)] || $("#m-body .info button") ||
+          $("#m-body .bill-group summary") || $(".payment-tools [aria-pressed=true]"));
+      }
+    }
   }
 }
 
@@ -814,7 +859,7 @@ async function saveRow(it, patch) {
     Object.assign(it, r.items.find((x) => x.id === it.id) || {});
     const dayChanged=ST.data?.today!==r.today;
     ST.data = r;
-    if (dayChanged || group !== it.display_kind || (ST.filter && oldPayment!==it.payment_state) || (incomeView() && wasInactive !== inactiveIncome(it))) {
+    if (dayChanged || group !== it.display_kind || (ST.filter && (oldPayment!==it.payment_state || oldDebit!==it.debit_status)) || (incomeView() && wasInactive !== inactiveIncome(it))) {
       renderMonth(r);
     } else {
       const row = $(`table.items tr[data-id="${it.id}"]`);
@@ -882,7 +927,11 @@ function confirmDebitDate(d, date) {
 const ITEM_CYCLES = {month:"Varje månad",quarter:"Var tredje månad",halfyear:"Varje halvår",
   year:"En gång per år",once:"Engångsbetalning",lifetime:"Livstid"};
 
-async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
+function editSavings(d,it) {
+  return itemDialog(d,it,null,null,"",!it.account_id);
+}
+
+async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", chooseAccount=false) {
   if (it && itemSaves.has(it)) {
     const hash=location.hash;
     await itemSaves.get(it);
@@ -931,11 +980,15 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   if(it.investment) newName.value=it.label.slice(0,80);
   const opening=amountInput(null,{placeholder:"Okänt"});
   let creating=false;
-  const create=h("button",{type:"button",class:"btn",onclick:()=>{
+  const toggleCreation=kind=>{
+    if (chooseAccount && !creating) newKind.value=kind;
     creating=!creating;
     sync();
     if(creating) newName.focus();
-  }},"+ Nytt sparkonto");
+    else f.account_id.focus();
+  };
+  const create=h("button",{type:"button",class:"btn",onclick:()=>toggleCreation("savings")},"+ Nytt sparkonto");
+  const createFund=h("button",{type:"button",class:"btn",onclick:()=>toggleCreation("isk")},"+ Nytt ISK");
   const openingField=field("Saldo före överföringar i "+period([d.year,d.month])+" (valfritt)",opening);
   const fundHint=h("p",{class:"muted small"},"På ISK är överföringen en insättning. Registrera marknadsvärdet separat under Skulder & sparande.");
   const newFields=h("div",{class:"grid2 new-savings"},
@@ -944,6 +997,8 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     h("p",{class:"small muted"},"Kontot skapas när du sparar raden. Kopplingen gäller den här månaden och följer med vid kopiering."));
   const classification=select([["tax","Fordonsskatt"],["lenses","Linser"]],it.payment_class||"tax");
   const wrapClass=field("Betalningen gäller",classification);
+  const loanWarning="Ingen skuld vald. Betalningen räknas i månaden men minskar inget skuldsaldo.";
+  const noDebt=h("p",{class:"warn",role:"status"},loanWarning);
   const wrapDebt = h("div", { class: "grid2" }, field("Skuld", f.debt_id), field("Amortering", f.amort), field("Ränta", f.interest));
   const wrapPayDay = field("Utbetalningsdag", f.pay_day);
   const wrapDue = field("Förfallodatum", f.due_date);
@@ -1012,6 +1067,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     timingField.firstChild.textContent=k==="card_sub"?"När räknas dragningen?":"Räkna autogiro";
     autoNote.hidden=!auto;
     create.hidden=!saving;
+    createFund.hidden=!saving || creating || !chooseAccount;
     create.textContent=creating?"Välj befintligt konto":"+ Nytt sparkonto";
     newFields.hidden=!saving || !creating;
     openingField.hidden=newKind.value==="isk";
@@ -1019,7 +1075,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     wrapAcc.classList.toggle("hidden", (saving && creating) || !["reserve_alloc","reserve_payment","savings_transfer"].includes(k));
     const isReserve=["reserve_payment","reserve_alloc"].includes(k);
     wrapAcc.firstChild.textContent=k==="savings_transfer"?(it.investment?"Till ISK":"Till sparkonto"):"Konto / reserv";
-    f.account_id.options[0].textContent=k==="savings_transfer"?"Inget konto valt":"—";
+    f.account_id.options[0].textContent=k==="savings_transfer"?"Inget konto valt":"Välj reserv…";
     if(k==="savings_transfer" && d.accounts.some(a=>a.id===+f.account_id.value && a.kind==="reserve"))
       f.account_id.value="";
     for(const opt of f.account_id.options) {
@@ -1032,10 +1088,12 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     if (isReserve && (!f.account_id.value || f.account_id.selectedOptions[0]?.disabled)) {
       // En äldre okopplad reserv ska inte byta till skattereserven av sig själv.
       const existing = !isNew && ["reserve_payment","reserve_alloc"].includes(it.kind);
-      f.account_id.value = existing ? "" : (d.accounts.find(a=>!a.archived && a.purpose==="tax" && a.kind==="reserve")?.id || "");
+      const choices=Array.from(f.account_id.options).filter(opt=>opt.value && !opt.disabled);
+      f.account_id.value = !existing && choices.length===1 ? choices[0].value : "";
     }
     noTarget.hidden=!saving || creating || !!f.account_id.value;
     wrapClass.hidden=k!=="reserve_payment" || !d.accounts.some(a=>a.id===+f.account_id.value && a.purpose==="tax");
+    noDebt.hidden=k!=="debt_payment" || !!f.debt_id.value;
     wrapDebt.classList.toggle("hidden", k !== "debt_payment");
     f.recurring.disabled = k === "reserve_payment";
     if (f.recurring.disabled) f.recurring.checked = false;
@@ -1059,6 +1117,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       try { f.budget.value = fmtIn((parseKr(f.amort.value) || 0) + (parseKr(f.interest.value) || 0)); } catch { /* visas vid spara */ }
     }
   };
+  f.debt_id.addEventListener("change",sync);
   f.account_id.addEventListener("change",sync);
   timing.addEventListener("change",sync);
   f.due_date.addEventListener("change",()=>{
@@ -1072,8 +1131,8 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
   sync();
   const body = h("div", null,
     h("div", { class: "grid2" }, field("Benämning", f.label), field("Typ", f.kind), h("div",null,field("Budget", f.budget),budgetInfo), h("div",null,field("Utfall", f.actual),actualInfo),
-      cycleGroup, paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category), wrapAcc,wrapClass),
-    forwardBox,create,newFields,hint,autoNote,noTarget,wrapDebt,
+      wrapAcc,wrapClass,cycleGroup, paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category)),
+    forwardBox,create,newFields,hint,autoNote,noTarget,wrapDebt,noDebt,
     h("div", { class: "row" }, paidField, recurringField),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
     field("Anteckning", f.note), field("Symbol (från Excel, tolkas inte)", f.marker),
@@ -1108,6 +1167,35 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
     return p;
   };
   const before = isNew ? null : collect(null, null);
+  const chooseSavings=()=>{
+    // Använd samma kontofält som i hela formuläret. Skicka bara ändringar i kontovalet.
+    const extra=h("div",{class:"row"},create,createFund);
+    const quick=h("div",null,h("p",null,it.label+" · "+periodName([d.year,d.month])+" · "+fmt(it.eff)),
+      wrapAcc,extra,newFields,paidField,
+      h("p",{class:"small muted"},"Kopplingen gäller den här månaden och följer med vid kopiering."));
+    dialog("Välj sparkonto",quick,[{label:"Ändra hela raden",onClick:close=>{
+      close();
+      chooseAccount=false;
+      cycleGroup.before(wrapAcc);
+      forwardBox.after(create,newFields);
+      recurringField.before(paidField);
+      const full=dialog(it.label,body,buttons);
+      if (creating || f.account_id.value || f.paid.checked!==!!it.paid)
+        full.el.dispatchEvent(new Event("input"));
+      return false;
+    }},{label:"Avbryt"},{label:"Spara",cls:"primary",onClick:async()=>{
+      if (!creating && !f.account_id.value) {
+        f.account_id.focus();
+        throw new Error("Välj ett konto eller skapa ett nytt.");
+      }
+      const fields=collect(null,null);
+      const patch=creating?{new_savings:fields.new_savings}:{account_id:fields.account_id};
+      if (fields.paid!==!!it.paid) patch.paid=fields.paid;
+      const result=await itemRequest(it,"PATCH",patch);
+      renderMonth(result);
+      toast("Kontot är kopplat till "+periodName([d.year,d.month])+".");
+    }}]);
+  };
   f.budget.addEventListener("input",showForward);
   for(const ctl of [forwardChoice,cycle,f.kind,f.recurring]) ctl.addEventListener("change",showForward);
   const buttons = [];
@@ -1131,14 +1219,21 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       const aq=await f.actual.quote();
       if(aq===false || !body.isConnected || rawBudget!==f.budget.value) return false;
       const p = collect(bq,aq);
+      if (p.kind==="debt_payment" && !p.debt_id &&
+          !await confirmDialog("Lånebetalning utan skuld",loanWarning,"Spara utan koppling",false,"Välj skuld")) {
+        f.debt_id.focus();
+        return false;
+      }
       if (!isNew && p.cycle && !it.subscription_id && it.period?.scheduled &&
           !await confirmDialog("Samma namn i betalningsschemat",
             "Vill du ändra perioden för "+it.label+" från "+monthName(d.month)+" "+d.year+"? Befintliga månadsrader behålls.",
             "Ändra perioden")) return false;
       if (!timingField.hidden && p.due_date && p.due_date!==it.due_date &&
           !await confirmDebitDate(d,p.due_date)) return false;
-      if (["reserve_payment","reserve_alloc"].includes(p.kind) && !p.account_id)
+      if (["reserve_payment","reserve_alloc"].includes(p.kind) && !p.account_id) {
+        f.account_id.focus();
         throw new Error("Välj en reserv under Konto / reserv.");
+      }
       if (isNew && ["card_sub","bill","autogiro"].includes(p.kind)) {
         const name = label => label.trim().toLocaleLowerCase("sv").replace(/\s+/g," ");
         const twin = d.items.find(i => ["card_sub","bill","autogiro"].includes(i.kind) &&
@@ -1170,7 +1265,8 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="") {
       renderMonth(r); toast(isNew ? "Posten lades till" : "Sparat");
     },
   });
-  dialog(isNew ? "Ny post" : it.label, body, buttons);
+  if (chooseAccount) chooseSavings();
+  else dialog(isNew ? "Ny post" : it.label, body, buttons);
 }
 
 async function undoChange(d) {
@@ -1246,6 +1342,7 @@ async function clearMonth(d) {
   const actuals=month.items.filter(i=>i.actual!==null).length;
   const warning=h("div",{hidden:true},explanation,
     h("p",null,"Konton, lånesaldon, fondvärden och betalningsscheman ligger kvar. Saldon som förs vidare kan ändras."),
+    h("p",null,"Du kan normalt ångra rensningen här i månaden. Senare ändringar kan hindra det."),
     h("p",{class:"small muted"},"En säkerhetskopia skapas först. Återställning av kopian ersätter hela databasen."),
     field("Bekräfta med lösenord",password));
   const {el}=dialog("Rensa "+title,h("div",null,field("Vad vill du göra?",choice),warning),
@@ -1256,7 +1353,9 @@ async function clearMonth(d) {
         {password:password.value,revision:month.clear.revision});
       ST.filter=0;
       await route();
-      toast((remove?"Tog bort budgeten för ":"Nollställde betalningar i ")+title+". Säkerhetskopian finns under Inställningar.");
+      toast((remove?"Tog bort budgeten för ":"Nollställde betalningar i ")+title+". "+
+        ($("#undo-change:not([hidden])") && currentPeriod(month) && ST.data?.last_change?.password
+          ? "Välj Ångra rensning vid månadens namn." : "Säkerhetskopian finns under Inställningar."));
     }}]);
   const submit=$(".d-foot .danger",el);
   submit.disabled=true;

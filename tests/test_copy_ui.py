@@ -216,10 +216,8 @@ class CopyUiTest(ServerMixin, unittest.TestCase):
         expect(submit).to_be_enabled()
         expect(dialog.locator(".year-existing")).to_contain_text("Januari")
         self.assertIsNone(calc.load_month(self.conn, 2028, 2)[0])
-        dialog.locator(".year-choices summary").click()
-        dialog.get_by_role("checkbox", name=re.compile("Provgym")).uncheck()
+        dialog.get_by_role("checkbox", name=re.compile("^Provgym")).uncheck()
         expect(submit).to_be_enabled()
-        dialog.locator(".year-choices summary").click()
         for width in (320, 390, 768, 1440):
             p.set_viewport_size(dict(width=width, height=890))
             for theme in ("light", "dark"):

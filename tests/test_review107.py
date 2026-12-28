@@ -216,7 +216,7 @@ class Browser(unittest.TestCase):
         with self.p.expect_response("**/api/items/*"):
             self.p.get_by_role("checkbox", name="Betald: Testhyra", exact=True).check()
         self.p.wait_for_function("ST.data.today==='2032-01-12'")
-        self.assertEqual(self.badge.text_content(), "Auto")
+        self.assertEqual(self.badge.text_content(), "Medräknat")
         self.assertFalse(self.ui.errors)
 
     def test_focus_protects_unsaved_text(self):
@@ -231,7 +231,7 @@ class Browser(unittest.TestCase):
     def test_refresh_and_mobile_targets(self):
         self.today.return_value = "2032-01-12"
         self.p.evaluate("refreshPaymentDay()")
-        self.assertEqual(self.badge.text_content(), "Auto")
+        self.assertEqual(self.badge.text_content(), "Medräknat")
         for width in [320, 390, 768]:
             self.p.set_viewport_size(dict(width=width, height=800))
             sizes = self.p.locator(".fxbtn:visible").evaluate_all(
