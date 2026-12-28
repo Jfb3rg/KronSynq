@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.8 · Lokalt förberedd 2026-12-28
+## 1.0.8 · Publicerad på main och latest 2026-12-28
 
 - **Lån och reserver** visar vilken skuld eller reserv du valt. Du kan bekräfta en lånebetalning utan skuldkoppling. Vid flera reserver krävs ett val för en ny rad.
 - **Betalda** och automatiskt medräknade autogiron har egna räknare och filter. Efter avbockning i Obetalda behåller du platsen med tangentbordet.

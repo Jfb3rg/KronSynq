@@ -1,8 +1,12 @@
-# KronSynq · 1.0.8 lokalt förberedd
+# KronSynq · 1.0.8 publicerad på main och latest
 
 ## Användarvänlighet 2026-12-28
 
-Senast publicerad version är 1.0.7. Invänta ägarens godkännande före publicering. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
+Efter ägarens godkännande publicerades [d6eda8d](https://github.com/Jfb3rg/KronSynq/commit/d6eda8d7c6d36e3d4af91d9af87c5906970a8976) på main. Alla 886 tester, bygget och provet med tom datamapp godkändes i [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52225078017).
+
+Docker-taggarna `v1.0.8` och `latest` verifierades utan inloggning i GHCR. Båda pekade på `sha256:760ab6dfd1598930296b72b216061c8ef460a4f519b8ef93d8c6103260aefcf8`. Alla 40 filer under `/app` stämde med den publicerade revisionen. Versionsnummer, MIT-licens och körning som användaren kronsynq kontrollerades.
+
+Ingen ny GitHub-utgåva eller Git-tagg skapades. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
 
 1. Lån utan vald skuld visar konsekvensen och kräver bekräftelse i formuläret. Kopplad amortering minskar rätt skuld.
 2. En ny avsättning eller betalning med flera möjliga reserver kräver ett aktivt val. Förval från en specifik reserv behålls.
