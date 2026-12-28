@@ -785,6 +785,18 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     "igen, eller välj månadens början.",
                     [{"value": STOP, "label": "Välj… (stoppar importen)"}, {"value": "start", "label": DEBIT_START}], STOP)
 
+        def income_kind(it, key, row):
+            """Inkomsttypen i egen export. Saknas den tolkas namnet som förut. En okänd typ redovisas med ett val."""
+            guess, text = guess_income_kind(it["label"]), " ".join(info_of(key, row).split())
+            kind = next((k for k in INCOME_KINDS if KIND_LABEL[k].casefold() == text.casefold()), None)
+            if text and not kind:
+                it["flag"] = flag(
+                    "income_kind", sname, it["ref"], f"Blad {sname} {it['ref']} '{it['label']}' ({money.fmt(it['amount'])}): "
+                    f"inkomsttypen '{text[:40]}' i {ref(meta[key], row)} är okänd. Förslaget utgår från namnet.",
+                    [{"value": k, "label": KIND_LABEL[k]} for k in INCOME_KINDS], guess)
+            it["kind_known"] = bool(kind)
+            return kind or guess
+
         # Delposter till samlingsrader i egen export: {nyckel: rader}
         parts = {}
         for c, r in sorted(sheets[sname]["cells"]):
@@ -813,6 +825,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                       "info": info_of("part_note", r), "empty": False, "kind": kind or kinds[0],
                       **recurring_of("part_rec", r, ci["ref"], label, amt)}
                 if group == "income":
+                    it["kind"] = income_kind(it, "part_kind", r)
                     day = info_of("part_day", r)
                     it["pay_day"] = int(day) if re.fullmatch(r"\d{1,2}", day) and 1 <= int(day) <= 31 else None
                 else:
@@ -984,10 +997,13 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                 elif extended and group=="fixed" and text_of(take("R",r))=="Lånebetalning":
                     it.update(loan_split(it, amount_of(take("S",r))[0], amount_of(take("T",r))[0]),
                               kind="debt_payment", debt=text_of(take("U",r)), debt_file_id=_file_id(info_of("pay_debt", r), "L"))
+                elif group == "income":
+                    it["kind"] = income_kind(it, "income_kind", r)
+                    if lines and len({i["kind"] for i in lines}) == 1:
+                        it["kind"] = lines[0]["kind"]  # en samlad post av samma typ
+                    it["pay_day"] = income_day(it, r)
                 else:
                     it["kind"] = kind_fn(it)
-                if group == "income":
-                    it["pay_day"] = income_day(it, r)
                 if group in method_cols:
                     text = text_of(take(method_cols[group], r))
                     if text or group != "review" or not older_methods:
@@ -1047,7 +1063,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                                        {"value": str(shown), "label": f"Dag {shown}"}], str(day))
             return day
 
-        add_rows("income", lambda it: guess_income_kind(it["label"]))
+        add_rows("income", None)
         add_rows("fixed", lambda it: "bill")
         add_rows("subs", lambda it: "card_sub")
 
@@ -2082,7 +2098,8 @@ def _merge_entries(preview, m):
             and it["kind"] == "reserve_payment" else None,
             "role": it.get("role"), "merged": it.get("merged"), "group": it["group"],
             "method": it.get("method"), "due": _debit_value(it["kind"], it)[0] if it.get("debit_known") else None,
-            "debit_known": it.get("debit_known") and not it.get("debit_flag")} for it in m["items"]]
+            "debit_known": it.get("debit_known") and not it.get("debit_flag"),
+            "income_kind": it["kind"] if it.get("kind_known") else None} for it in m["items"]]
     for key, x in m["field_links"].items():
         out.append({"ref": x["ref"], "label": ALLOC_LABEL[key], "amount": x["amount"],
                     "kinds": {"reserve_alloc"}, "purpose": key, "link": x["link"]})
@@ -2130,6 +2147,8 @@ def _merge_plan(conn, preview, m, month_id, links, pairs=None):
             text += f", {money.fmt(r['budget'])} i appen behålls ({money.fmt(e['amount'])} i filen)"
         if e.get("debit_known") and direct_debit(r) and r["due_date"] != e["due"]:
             text += f", dragning {_debit_name(r['due_date'])} i appen behålls ({_debit_name(e['due'])} i filen)"
+        if e.get("income_kind") and r["kind"] != e["income_kind"]:
+            text += f", typen {KIND_LABEL[r['kind']]} i appen behålls ({KIND_LABEL[e['income_kind']]} i filen)"
         plan[e["ref"]] = ("same", text)
 
     entries = _merge_entries(preview, m)
@@ -2196,15 +2215,17 @@ def _merge_plan(conn, preview, m, month_id, links, pairs=None):
             continue
         free = [r for r in rows if r["id"] not in taken]
         cell = next((r for r in free if r["source_ref"] == e["cell"]), None)
-        # Egna rader saknar cellreferens. Exporten kan ha ersatt namn eller inkomsttyp.
-        twin = next((r for r in free if e["amount"] in (r["budget"], r["actual"]) and (
-            (e["amount"] and r["kind"] in e["kinds"]) or
-            (r["kind"] in INCOME_KINDS and e["kinds"].intersection(INCOME_KINDS)
-             and _norm(e["label"]) == _norm(r["label"])))), None)
+        # Egna rader saknar cellreferens. Äldre exporter kan sakna inkomsttyp även när beloppet ändrats.
+        income = next((r for r in free if r["kind"] in INCOME_KINDS and e["kinds"].intersection(INCOME_KINDS)
+                       and _norm(e["label"]) == _norm(r["label"])), None)
+        twin = next((r for r in free if e["amount"] and e["amount"] in (r["budget"], r["actual"])
+                     and r["kind"] in e["kinds"]), None)
         if cell:
             why = f"cellen innehöll tidigare '{cell['label']}' ({money.fmt(cell['budget'])}). Bytt namn eller ny post?"
         elif any(r["names"] & e["names"] for r in rows):
             why = "filen har fler rader med samma namn än månaden i appen."
+        elif income:
+            why = f"det finns redan en inkomst med samma namn under {KIND_LABEL[income['kind']]} ({money.fmt(income['budget'])}). Är det en ny post?"
         elif e["kinds"].intersection(("card_sub", "autogiro", "bill")) and any(
                 r["subscription_id"] and _norm(e["label"]) == _norm(r["label"]) for r in rows):
             why = "ett schemalagt abonnemang med samma namn är redan bokfört i en annan grupp."

@@ -1,3 +1,12 @@
+## v1.0.9
+
+- Återkommande poster med samma namn som ett tidigare engångs- eller livstidsköp följer med vid kopiering och i årsprognosen. Kontrollera redan kopierade månader om du har återanvänt sådana namn.
+- Kontrollera en väntande avsättning om det bokförda saldot blir negativt trots att planen räcker.
+- Nya Excel-exporter bevarar inkomsttyp. Äldre filer tolkas utifrån namnet om typen saknas. Kontrollera eventuella frågor vid sammanfogning.
+- På små skärmar finns båda veckobeloppen under Månadens belopp. Handboken förklarar hur Excel bevarar autogirodatum.
+
+Uppdateringen ändrar inga tidigare importer eller sparade månadsrader. Behåll datamapp och kopiemapp. Ladda om öppna flikar efter uppdatering.
+
 ## v1.0.3
 
 - Granska vilka år, månader, poster, konton och lån som ingår i en kopia före återställning. Vid ändrad fil behöver du granska på nytt.

@@ -177,16 +177,75 @@ def scheduled_names(conn, base, dst):
     """Avtal i kopieringsperioden styr även månader då inget ska dras."""
     if not base:
         return set()
-    start = subs.month_bounds(base["year"], base["month"])[0].isoformat()
-    end = subs.month_bounds(*dst)[1].isoformat()
-    return {contract_name(r["name"]) for r in conn.execute(
-        "SELECT name FROM subscriptions WHERE start_date<=? AND (end_date IS NULL OR end_date>=?)",
-        (end, start))}
+    first, last = subs.month_bounds(base["year"], base["month"])
+    target, end = subs.month_bounds(*dst)
+    # Ett enstaka köp mellan månaderna får inte avsluta en fristående serie.
+    # I själva köp- eller källmånaden gäller fortfarande skyddet mot dubbelräkning.
+    schedules = conn.execute(
+        "SELECT name, cycle, start_date, end_date FROM subscriptions WHERE start_date<=? "
+        "AND (end_date IS NULL OR end_date>=?)", (end.isoformat(), first.isoformat()))
+    names = set()
+    for row in schedules:
+        start, stop = subs.active_period(dict(row))
+        if stop < first.isoformat():
+            continue
+        if row["cycle"] in ("once", "lifetime") and last.isoformat() < start < target.isoformat():
+            continue
+        names.add(contract_name(row["name"]))
+    return names
 
 
 def follows_schedule(item, names):
     return (item["kind"] in ("card_sub", "autogiro", "bill") and item["recurring"]
             and contract_name(item["label"]) in names)
+
+
+def recurring_revision(row):
+    # En ändrad anteckning eller sortering avslutar inte ett abonnemang.
+    return digest({k: row[k] for k in ("kind", "label", "budget", "method", "recurring", "series_key",
+                                       "due_date", "anchor_day", "budget_fx", "subscription_id")})
+
+
+def saved_resume(conn, period, items):
+    saved = conn.execute("SELECT value FROM meta WHERE key=?", (undo_key(period),)).fetchone()
+    if not saved:
+        return []
+    charges = {(i["subscription_id"], i["id"]) for i in items if i["subscription_id"]}
+    return [ref for ref in json.loads(saved[0]).get("resume", []) if (ref["schedule"], ref["charge"]) in charges]
+
+
+def forget_copy(conn, period, *, keep_rows):
+    """Nollställda betalningar ska inte bryta en serie som tillhör budgeten."""
+    refs = saved_resume(conn, period, calc.load_month(conn, *period)[1]) if keep_rows else []
+    if refs:
+        conn.execute("UPDATE meta SET value=? WHERE key=?",
+                     (json.dumps(dict(resume=refs, rows=[], reset=True)), undo_key(period)))
+    else:
+        conn.execute("DELETE FROM meta WHERE key=?", (undo_key(period),))
+
+
+def resumed_rows(conn, period, items):
+    """Återuppta bara en rad som kopieringen själv hoppade över för ett enstaka köp."""
+    linked = {i["subscription_id"]: i for i in items if i["subscription_id"]}
+    if not linked:
+        return []
+    refs = saved_resume(conn, period, items)
+    if not refs:
+        return []
+    single = {r[0] for r in conn.execute("SELECT id FROM subscriptions WHERE cycle IN ('once','lifetime')")}
+    result = []
+    for ref in refs:
+        charge = linked.get(ref["schedule"])
+        if ref["schedule"] not in single:
+            continue
+        origin = tuple(ref["origin"])
+        row = next((i for i in calc.load_month(conn, *origin)[1] if i["id"] == ref["id"]), None)
+        if not row or recurring_revision(row) != ref["revision"]:
+            continue
+        if not contract_match(row, [charge]) or any(same_item(row, i) for i in items if i["subscription_id"] not in single):
+            continue
+        result.append(dict(row, origin=origin))
+    return result
 
 
 def archived_links(conn, year):
@@ -340,6 +399,9 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
     if source and not target and mode != "select":
         fields = {k: source[k] for k in ("gross", "living_budget", "note")}
     rows, conflicts, notes, choices, loans = [], [], [], [], []
+    resume = []
+    if source and tuple(src) < tuple(dst):
+        items += resumed_rows(conn, src, items)
     if year_choices is None and any(i.get("debt_id") for i in items):
         _, planned = prior_budget(conn, dst)
         notes.extend(gap_notes(items, planned))
@@ -421,6 +483,19 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             or contract_match(i, contracts)
             or contract_match(i, booked)
         ):
+            # Spara en hänvisning, aldrig en extra betalning. Hämta inte tillbaka
+            # borttagna rader eller sådana som användaren själv har valt bort.
+            if (tuple(src) < tuple(dst) and mode != "select" and i["recurring"]
+                    and i["id"] not in excluded and i["budget"] > 0):
+                for charge in contracts:
+                    sid = charge["subscription_id"]
+                    if contract_match(i, [charge]) and conn.execute(
+                            "SELECT 1 FROM subscriptions WHERE id=? AND cycle IN ('once','lifetime')", (sid,)).fetchone():
+                        resume.append(dict(schedule=sid, origin=i.get("origin", src), id=i["id"],
+                                           revision=recurring_revision(i)))
+                        notes.append(f"{i['label']} har en engångsbetalning denna månad. "
+                                     "Den återkommande raden föreslås igen vid nästa kopiering.")
+                        break
             conflicts.append(i["label"])
             continue
         others = separate_allocs(i, items, existing)
@@ -430,7 +505,9 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
                          f"{money.fmt(sum(map(calc.eff, others)))} i {period_name(dst)}. Använd Välj poster "
                          "om beloppet är en extra delbetalning.")
             continue
-        if mode != "select" and follows_schedule(i, scheduled):
+        origin = i.get("origin", src)
+        active = scheduled_names(conn, dict(year=origin[0], month=origin[1]), dst) if "origin" in i else scheduled
+        if mode != "select" and follows_schedule(i, active):
             notes.append(f"{i['label']} följer betalningsschemat och har ingen ny debitering denna månad.")
             continue
         if year_choices is not None:
@@ -448,8 +525,10 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             year_choices[i["id"]].update(state="copy" if row else "ended", amount=row["budget"] if row else 0)
         if not row:
             continue
+        if "origin" in i:
+            notes.append(f"{i['label']} återupptas från {period_name(origin)} efter en engångsbetalning.")
         if i["due_date"]:
-            date, day, offset, kept = move_due_date(i, src, dst)
+            date, day, offset, kept = move_due_date(i, origin, dst)
             row.update(due_date=date.isoformat(), anchor_day=day)
             if date.day != day:
                 notes.append(
@@ -489,6 +568,7 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
         fields=fields,
         rows=rows,
         conflicts=conflicts,
+        resume=resume,
         notes=notes,
         choices=choices,
         can_fill=can_fill,
@@ -665,6 +745,11 @@ def apply(conn, plan, *, batch=None):
             copy_id=db.new_series(), copied_on=calc.iso_today(), month=month if created else None, filled=plan["fields"] if filled else None,
             rows=[i for i in rows if i["id"] in ids]
         )
+        retained = [] if created else saved_resume(conn, dst, [i for i in rows if i["id"] not in ids])
+        if plan.get("resume") or retained:
+            charges = {r["subscription_id"]: r["id"] for r in state["rows"] if r["subscription_id"]}
+            state["resume"] = retained + [dict(ref, charge=charges[ref["schedule"]]) for ref in plan.get("resume", [])
+                                          if ref["schedule"] in charges]
         if batch:
             state["batch"] = batch
             # Behåll tidigare kurser. En ny reservkurs hör till just denna kopia.
@@ -685,6 +770,8 @@ def undo_preview(conn, dst):
     if not value:
         return None
     state = json.loads(value[0])
+    if state.get("reset"):
+        return None
     month, rows = calc.load_month(conn, *dst)
     if not month:
         return None
@@ -728,7 +815,7 @@ def undo(conn, dst, proposal=None):
     if plan["delete_month"]:
         conn.execute("DELETE FROM months WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE month_id=?)",
                      (mid, mid))
-    conn.execute("DELETE FROM meta WHERE key=?", (undo_key(dst),))
+    forget_copy(conn, dst, keep_rows=not plan["delete_month"])
 
 
 def recurring_rows(items):
@@ -773,6 +860,7 @@ def merge_template(template, items):
 def next_basis(conn, basis, month, items):
     """Underlaget efter en sparad månad. Läser bara, månadens egna uppgifter ändras aldrig."""
     period = month["year"], month["month"]
+    items = items + resumed_rows(conn, period, items)
     template = without_archived(conn, basis["rows"], month["year"]) if basis else []
     if basis and partly_filled(conn, template, month, items):
         rows = [dict(i, origin=i.get("origin", period)) for i in merge_template(template, items)]
@@ -781,7 +869,7 @@ def next_basis(conn, basis, month, items):
                     living_origin=period if month["living_budget"] else basis["living_origin"],
                     partial=[*basis["partial"], period]), True
     return dict(month=month, period=period, living_origin=period, partial=[],
-                rows=[dict(i, origin=period) for i in recurring_rows(items)]), False
+                rows=[dict(i, origin=i.get("origin", period)) for i in recurring_rows(items)]), False
 
 
 def basis_warnings(basis):

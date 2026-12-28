@@ -1,4 +1,23 @@
-# KronSynq · 1.0.8 publicerad på main och latest
+# KronSynq · 1.0.9 förberedd lokalt
+
+## Slutgranskning 2026-12-28
+
+Ägaren bad om rättning av de fem fynden i 1.0.8 tillsammans med Claude Code. Ingen publicering eller installation ingår. Senast publicerad version på main och latest är 1.0.8. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
+
+1. Ett äldre engångs- eller livstidsköp blockerar inte en senare månadsavgift med samma namn. I köpmånaden har schemat företräde. För en återkommande rad som kopieringen tillfälligt hoppade över sparas en hänvisning i kopieringshistoriken. Den används för nästa förslag om källraden och kopplingen fortfarande stämmer. Ingen extra betalning registreras. Redan kopierade budgetar lämnas orörda.
+2. Betalt reservuttag med negativt bokfört saldo och täckning i planen ger en separat varning med möjlighet att kontrollera avsättningen. Det skapas ingen ny avsättning för en väntande insättning.
+3. Excel bevarar inkomsttyp per rad i BW och läser även typen på delposter. Okänd typ går att välja i förhandsgranskningen. Vid sammanfogning kräver en möjlig dubblett med annat belopp och annan kategori ett val. Äldre filer utan uppgiften tolkas utifrån namnet. Granska tidigare importer manuellt vid behov.
+4. Månadens belopp visar båda veckobeloppen med formler på mobil och surfplatta. Första skärmen förblir kompakt.
+5. Handboken beskriver hur dragningsdatum och regeln för månadens början bevaras i BR–BV. Äldre exporter kan sakna uppgifterna.
+
+### Kontroller på Debian
+
+- Alla 914 unika tester godkändes i sex grupper utan överhoppade tester. 28 nya prov ingår. Slutversionens programfiler och tester jämfördes med den isolerade kopian. Årskopiering genom API med två återanvända namn och ett nytt engångsköp gav förväntat belopp i alla tolv månader utan kopierade betalmarkeringar.
+- Claude Code arbetade med Excel och granskade integrationen. Nya tester finns i test_income109 och test_review109. Ett äldre prov använder nu en fil utan BW för att kontrollera den tidigare tvetydigheten och kontrollerar även att den nya exporten känns igen.
+- Alla 208 jämförelser mellan periodernas summor och deras underlag stämde. En betalning i januari påverkade inte föregående år. Chromium visade veckobeloppen vid sex bredder från 320 till 1 440 pixlar i ljust och mörkt läge.
+- Isolerade lokala Docker-prov med fiktiva uppgifter omfattade tom databas, uppgradering från 1.0.8, omstart, ångring och återställning med standardmapp och separat kopiemapp. Databasschema 4 är oförändrat. Alla 40 filer i avbilden stämde. En arbetsbok från 1.0.8 gick att läsa och en ny export till ett annat år bevarade alla tre inkomsttyper.
+
+Nästa steg efter ägarens godkännande är publicering på main och latest. Ingen ny GitHub-utgåva har skapats.
 
 ## Användarvänlighet 2026-12-28
 

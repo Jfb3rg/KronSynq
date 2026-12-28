@@ -22,7 +22,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.8"
+VERSION = "1.0.9"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -595,7 +595,7 @@ def clear_month(req, y, m, *, remove):
             req.conn.execute("UPDATE items SET actual=NULL, actual_fx=NULL, paid=0, ack=0 WHERE month_id=?",
                              (mo["id"],))
             req.conn.execute("DELETE FROM meta WHERE key=?", (f"month-status-{mo['id']}",))
-        req.conn.execute("DELETE FROM meta WHERE key=?", (planning.undo_key(period),))
+        planning.forget_copy(req.conn, period, keep_rows=not remove)
         history.record(req.conn, [before], "remove" if remove else "reset")
         db.audit(req.conn, "month_delete" if remove else "month_reset", period)
     return {"ok": True, "backup": name}

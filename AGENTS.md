@@ -147,6 +147,12 @@ Kontrollera manuella förfallodagar, kommande autogiro, kreditköp, interna avs�
 
 Stäm av prognosens underlag mot utfall, plan och levnadsbudget. Jämför december med januari, saknad månad, nollrad och flera likadana namn. Kontrollera länkar till rätt underlag på smal mobil och dator.
 
+## Kontroller från 1.0.9
+
+Prova att återanvända ett namn efter ett engångs- eller livstidsköp. Jämför månadskopiering, årskopiering och prognos med ett aktivt årsschema. Kontrollera att bokfört underskott med täckning i planen leder till den befintliga avsättningen och att månadsbudgeten är oförändrad efter bekräftelse.
+
+Prova inkomsttyper med missvisande namn, samlingsrader och en äldre arbetsbok utan typkolumn. Vid sammanfogning ska en möjlig dubblett med ändrat belopp och annan kategori granskas. Kontrollera de två veckobeloppen och deras formler på båda sidor om gränsen vid 1 000 pixlar.
+
 ## Kontroller från 1.0.8
 
 Kontrollera lånebetalning med och utan skuld samt betalning med två valbara reserver. Jämför bekräftade betalningar, automatisk medräkning och kommande autogiron. Prova tangentbord i filtrerade grupper ända till sista kryssrutan.

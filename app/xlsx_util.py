@@ -42,6 +42,8 @@ META_COLUMNS = {
     "debit_fixed": ("BR", "Dragning fast utgift"), "debit_subs": ("BS", "Dragning abonnemang"),
     "debit_autogiro": ("BT", "Dragning autogiro"), "debit_extra": ("BU", "Dragning övrig betalning"),
     "part_debit": ("BV", "Delpostens dragning"),
+    # Namnet avslöjar inte alltid om en inkomst är lön, bidrag eller övrigt. Äldre exporter saknar uppgiften.
+    "income_kind": ("BW", "Inkomsttyp"),
 }
 DEBIT_START = "Från månadens början"
 _DEBIT = re.compile(r"(\d{4}-\d{2}-\d{2})(?:, ursprungligen dag (\d{1,2}))?")

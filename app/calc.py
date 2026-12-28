@@ -235,9 +235,11 @@ def summarize(month, items, accounts, weeks=4, *, projection=False):
         disposable)
     fx["extra"] = _formula("Möjligt extra sparande", [
         ("Disponibelt", disposable, "+"), ("Levnadsbudget", living, "-")], extra)
-    fx["per_week"] = {"name": "Levnadsbudget per vecka", "result": per_week,
-                      "text": f"Levnadsbudget per vecka = {_f(living)} / {weeks} veckor = {_f(per_week)}",
-                      "terms": [{"label": "Levnadsbudget", "amount": living, "sign": "+"}]}
+    for key, label, amount, weekly in (("per_week", "Levnadsbudget", living, per_week),
+                                       ("disposable_per_week", "Kvar att leva för", disposable, disp_week)):
+        fx[key] = {"name": f"{label} per vecka", "result": weekly,
+                   "text": f"{label} per vecka = {_f(amount)} / {weeks} veckor = {_f(weekly)}",
+                   "terms": []}
     fx["remaining"] = _formula("Kvar att betala", [
         (i["label"] or KIND_LABEL[i["kind"]], eff(i), "+") for i in unpaid], remaining)
 
@@ -535,6 +537,15 @@ def reserve_warnings(conn, year, month, items):
                           "shortage": -row["closing"], "acked": acked,
                           "text": f"{led['account']['name']} räcker inte: underskott {_f(row['closing'])}. "
                                   "Välj: ange ingångssaldo, täck underskottet från disponibelt eller behåll negativt."})
+        elif (not led["account"]["budget_only"] and row["actual_out"] > 0
+              and row["actual_closing"] is not None and row["actual_closing"] < 0):
+            # Planen räcker. Att föreslå en ny insättning här kan ge dubbel avsättning.
+            pending = [x for x in row["items"] if x["kind"] == "reserve_alloc"
+                       and not x["booked"] and x["amount"] > 0]
+            warns.append({"type": "reserve_booked_shortage", "account_id": aid,
+                          "account": led["account"]["name"], "acked": acked,
+                          "balance": row["actual_closing"], "pending_ids": [x["id"] for x in pending],
+                          "pending": sum(x["amount"] for x in pending)})
     return warns
 
 

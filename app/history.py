@@ -214,6 +214,9 @@ def moved_copy(copy, mid, ids):
         data["month"]["id"] = mid
     for row in data["rows"]:
         row.update(month_id=mid, id=ids.get(row["id"], row["id"]))
+    for ref in data.get("resume", []):
+        # Bara köpet ligger i den återställda månaden. Källradens id hör till en annan månad.
+        ref["charge"] = ids.get(ref["charge"], ref["charge"])
     return json.dumps(data)
 
 

@@ -323,7 +323,7 @@ def build_report(conn, year):
             def meta(i):
                 acc = accounts.get(i["account_id"])
                 if i["kind"] in calc.INCOME_KINDS:
-                    return {"pay_day": i["pay_day"]}
+                    return {"pay_day": i["pay_day"], "income_kind": calc.KIND_LABEL[i["kind"]]}
                 if i["kind"] == "debt_payment" and i["debt_id"]:
                     return {"pay_debt": f"L{i['debt_id']}"}
                 if i["kind"] == "savings_transfer" and acc:

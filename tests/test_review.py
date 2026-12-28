@@ -152,10 +152,21 @@ class ReimportTest(TempDataMixin, unittest.TestCase):
                             for f in p["flags"]))
 
     def test_manual_income_and_tax_are_not_repeated_silently(self):
+        import io
+        import openpyxl
+        from app.xlsx_util import META_COLUMNS, save_with_cache
+
         add(self.conn, 2034, 1, "other_income", "Barnbidrag", kr(870))
         add(self.conn, 2034, 1, "reserve_payment", "Våravgift", kr(975),
             payment_class="tax", account_id=db.reserve_id(self.conn, "tax"))
-        p = xlsx_import.analyze(xlsx_export.build(self.conn, 2034), 2034, conn=self.conn)
+        data = xlsx_export.build(self.conn, 2034)
+        current = xlsx_import.analyze(data, 2034, conn=self.conn)
+        entry = next(r for r in current["merge_plan"][0]["rows"] if r["label"] == "Barnbidrag")
+        self.assertEqual(entry["status"], "same")
+        # Äldre exporter saknar inkomsttypen. Namnet tolkas då som bidrag och kräver ett beslut.
+        wb = openpyxl.load_workbook(io.BytesIO(data))
+        wb["1"].delete_cols(openpyxl.utils.column_index_from_string(META_COLUMNS["income_kind"][0]))
+        p = xlsx_import.analyze(save_with_cache(wb), 2034, conn=self.conn)
         conflicts = [f for f in p["flags"] if f["type"] == "merge_conflict"]
         self.assertEqual({f["ref"] for f in conflicts}, {"C4", "H14"})
         with self.assertRaises(xlsx_import.ImportFailure), db.tx(self.conn):

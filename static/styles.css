@@ -431,6 +431,10 @@ dialog .d-body{min-height:0;overscroll-behavior:contain}
 .items td input.amt:not([readonly]) {border-color:var(--border)}
 .items td input.amt:not([readonly]):is(:hover,:focus) {border-color:var(--accent)}
 #m-sum .overview-grid>summary {color:var(--accent);cursor:pointer}
+@media(max-width:360px) {
+  .overview-grid .sumgrid > div {padding-inline:6px}
+  .overview-grid .sumgrid .k {gap:3px}
+}
 .bill-group:has(>details:not([open])) {padding-block:6px;margin-bottom:6px}
 .bill-group:has(>details:not([open])) .group-add {top:8px}
 .bill-group .items tbody tr:focus-within {background:var(--accent-soft)}

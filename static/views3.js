@@ -173,6 +173,7 @@ function bookCalc(c) {
 
 /* ---------- import / export ---------- */
 const FLAG_TITLE = {
+  income_kind: "Kontrollera inkomsttyp",
   loan_link: "Välj lån för skuldraderna", account_link: "Välj konto", replace_links: "Kopplingar och datum som kan försvinna vid Ersätt",
   pay_day: "Kontrollera utbetalningsdag", reserve_sum: "Kontrollera reservbelopp", loan_split:"Lånebetalningens fördelning",
   review: "Granska H14:H15 (skatt/reserv)", outside_sum: "Belopp utanför summor", year_single_month: "Årsformler som bara refererar en månad",
@@ -426,7 +427,7 @@ function drawImportQuestions() {
   const before = new Map($$("details[data-type]", box).map((el) => [el.dataset.type, el.open]));
   const cards = importQuestions().map(([type, fl]) => {
     // Koppling till lån och konton samt frågor med egna belopp väljs rad för rad.
-    const single = ["loan_link", "account_link", "replace_links", "replace_loss", "pay_day", "reserve_sum", "year_mismatch", "unknown_value", "merge_field", "merged_row", "recurring_mixed", "debit_date"].includes(type);
+    const single = ["loan_link", "account_link", "replace_links", "replace_loss", "pay_day", "income_kind", "reserve_sum", "year_mismatch", "unknown_value", "merge_field", "merged_row", "recurring_mixed", "debit_date"].includes(type);
     const bulk = !single && fl.length > 1 ? select([["", "Sätt alla till…"], ...fl[0].options.filter((o) => o.value !== "stop").map((o) => [o.value, o.label])], "", { "aria-label": `Sätt alla: ${FLAG_TITLE[type] || type}` }) : null;
     const rows = fl.map(importQuestion);
     if (bulk) bulk.addEventListener("change", () => {

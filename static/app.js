@@ -346,13 +346,16 @@ function updateSummary(d) {
     cell("Räkningar", sm.bills_total, f.bills),
     cell("Transport", sm.allocs.transport, f.transport, allocationControl(d,"transport","Transport")),
     cell("Skattereserv · linser", sm.allocs.tax, f.tax, allocationControl(d,"tax","Skattereserv")),
-    cell("Levnadsbudget", 0, f.per_week, monthInput(d, "living_budget", "Levnadsbudget")));
+    cell("Levnadsbudget", 0, mobile ? null : f.per_week, monthInput(d, "living_budget", "Levnadsbudget")));
   if (mobile || !compact) grid.append(
     cell("Varav lån", sm.loans, f.loans),
     cell("Kvar efter räkningar", sm.left, f.left),
     cell("Utfall räkningar", sm.actual_bills, f.actual_bills, h("div", { class: "v" }, sm.actual_count ? amtSpan(sm.actual_bills) : h("span", { class: "muted" }, "ej angivet"))));
   if ((mobile || !compact) && sm.auto_total) grid.append(cell("Medräknade autogiron",sm.auto_total,f.auto_total));
   if ((mobile || !compact) && sm.auto_pending) grid.append(cell("Kommande autogiro",sm.auto_pending,f.auto_pending));
+  if (mobile) grid.append(
+    cell("Kvar att leva för per vecka", sm.disposable_per_week, f.disposable_per_week),
+    cell("Levnadsbudget per vecka", sm.per_week, f.per_week));
   const expanded=$("#m-sum .overview-grid")?.open ?? false;
   const opened=$$("#m-sum .reserve-card").map(el=>el.open);
   $("#main").classList.toggle("compact",compact);
@@ -375,6 +378,17 @@ function renderWarning(d, w) {
       h("button",{class:"btn",onclick:()=>itemDialog(d,item)},"Kontrollera sparrad"));
   }
   const acc = d.accounts.find((a) => a.id === w.account_id);
+  if (w.type==="reserve_booked_shortage") {
+    const pending=d.items.filter(i=>w.pending_ids.includes(i.id));
+    return h("div",{class:"warn",role:"alert"},
+      h("strong",null,w.account+" har negativt bokfört saldo "+fmt(w.balance)+". "),
+      pending.length
+        ? (pending.length===1?"En avsättning":"Avsättningar")+" på "+fmt(w.pending)+" väntar på bekräftelse. Markera bara överföringar som är gjorda."
+        : "Kontrollera tidigare överföringar och saldot på kontot.",
+      h("div",{class:"row"},pending.map(i=>h("button",{class:"btn",onclick:()=>itemDialog(d,i)},
+        pending.length===1?"Kontrollera avsättning":i.label+" · "+fmt(i.eff))),
+        !pending.length && acc?.overview ? h("button",{class:"btn",onclick:()=>reconcile(d,acc)},"Stäm av saldo"):null));
+  }
   const payItems = d.items.filter((i) => i.kind === "reserve_payment" && i.account_id === w.account_id);
   const checked = acc?.overview?.current?.check != null;
   const btns = [

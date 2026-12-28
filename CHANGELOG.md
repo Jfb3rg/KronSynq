@@ -1,5 +1,13 @@
 # Ändringslogg
 
+## 1.0.9 · Förberedd lokalt
+
+- **Abonnemang.** En ny månadsavgift med samma namn som ett tidigare engångs- eller livstidsköp följer med vid kopiering och i årsprognosen.
+- **Reserver.** Om det bokförda saldot blir negativt efter ett uttag trots att planen räcker kan du kontrollera befintliga avsättningar direkt.
+- **Excel.** Nya exporter bevarar lön, bidrag och övriga inkomster var för sig. Vid sammanfogning får du granska möjliga dubbletter även när en äldre fil saknar inkomsttyp och beloppet har ändrats.
+- **Mobil och surfplatta.** Under Månadens belopp visas både kvar att leva för och levnadsbudget per vecka med var sin formel.
+- **Handbok.** Avsnitten om autogiro och Excel beskriver nu samma hantering av dragningsdatum.
+
 ## 1.0.8 · Publicerad på main och latest 2026-12-28
 
 - **Lån och reserver** visar vilken skuld eller reserv du valt. Du kan bekräfta en lånebetalning utan skuldkoppling. Vid flera reserver krävs ett val för en ny rad.
