@@ -1,14 +1,18 @@
-# KronSynq · 1.0.10 förberedd lokalt
+# KronSynq · 1.0.10 publicerad på main och latest
 
-## Lokal kontroll 2026-12-31
+## Slutkontroll 2026-12-31
 
-Senast publicerad är 1.0.9 på main och latest. GitHub har enbart main. Den lokala dev-grenen finns kvar. Ägaren har godkänt publicering av 1.0.10 på main och latest utan GitHub-utgåva. Fortsatta beställda ändringar får pushas till main efter godkända tester och kontroller. Ägaren uppdaterar själv i Unraid.
+[Revision c621f52](https://github.com/Jfb3rg/KronSynq/commit/c621f522fb8f61cb61bed3bab3ee09423a9921a2) publicerades efter ägarens godkännande. [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52920217288) godkände samtliga 927 tester, Dockerbygget och provet med tom datamapp.
+
+Docker-taggarna `v1.0.10` och `latest` verifierades utan inloggning i GHCR. Båda pekade på `sha256:8388bbd210534b28f04f49a5f2461a0c4cab883a14275407aee5e4dc197b6fab`. Alla 40 filer under `/app` i den hämtade avbilden stämde med revisionen. Version, MIT-licens, ikon, körning som användaren kronsynq och tom databas kontrollerades utan nätanslutning.
+
+Ingen ny GitHub-utgåva eller Git-tagg skapades. GitHub har enbart main. Behåll den lokala dev-grenen. Fortsatta beställda ändringar får pushas till main efter godkända tester och kontroller enligt AGENTS.md. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
 
 - Under Saldon visas Ta bort för tomma konton och Arkivera för lönekonton och konton med historik. Även vid en samtidig ändring skyddas sparade uppgifter.
 - Abonnemang visas på flikar efter betalsätt eller eget namn på konto eller kort. Flikarna sorterar bara visningen. Ingen saldokoppling eller ändring av betalningssätt görs automatiskt. Fliknamnen följer med vid kopiering, återstart, nya schemalagda debiteringar och Excel-export i BX–CA.
 - Sju nya teman under Inställningar. Y2K Cyber, Synthwave och Aurora har valfria effekter som är avstängda från början.
 
-Samtliga 927 tester godkändes i fyra isolerade testgrupper på Debian med enbart fiktiva uppgifter. Två anslutningar i testerna för säkerhetskopiering stängs nu uttryckligen. Alla 27 berörda prov godkändes vid omkörning utan resursvarningar. Webbläsarprov kördes i 320, 390, 768 och 1 440 pixlar.
+Efter en avbruten körning inför publiceringen kördes hela testsviten om i tolv isolerade grupper på Debian. Samtliga 927 tester godkändes med fiktiva uppgifter. Två anslutningar i testerna för säkerhetskopiering stängs nu uttryckligen. Alla 27 berörda prov godkändes vid omkörning utan resursvarningar. Webbläsarprov kördes i 320, 390, 768 och 1 440 pixlar.
 
 Den lokala Docker-avbilden stämde med samtliga 40 programfiler och kördes som kronsynq utan nätanslutning. Tom databas och uppgradering från 1.0.9 kontrollerades. Säkerhetskopian validerades och årsskifte, sparkontosaldo och ångring av en tidigare kopiering verifierades. Inga ändringar på Unraid.
 

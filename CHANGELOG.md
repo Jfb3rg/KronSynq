@@ -1,6 +1,6 @@
 # Ändringslogg
 
-## 1.0.10 · Förberedd lokalt 2026-12-31
+## 1.0.10 · Publicerad på main och latest 2026-12-31
 
 - **Saldon.** Tomma extrakonton kan tas bort direkt på kontoraden. Lönekonton och konton med historik kan arkiveras. Om ett tomt konto hinner få poster avbryts borttagningen.
 - **Abonnemang.** Filtrera efter betalsätt eller välj egna fliknamn för konton och kort. Se flikens månadssumma. Namnen följer med vid kopiering, återstart, nya schemalagda debiteringar och Excel-export.
