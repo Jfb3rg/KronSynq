@@ -4,6 +4,8 @@
 
 Ägaren har godkänt automatisk Git-tagg och stabil GitHub-utgåva för varje ny programversion efter godkända tester och verifierad publicering av versionsavbilden och latest. Endast aktuell versionsinformation och gemensamma uppdateringsråd följer med. Arbetsflödet hämtar bilagorna från samma revision som avbilden. Manuell återhämtning finns kvar enligt [utvecklingsguiden](docs/utveckling.md).
 
+Samtliga 933 lokala tester godkändes för [61dcc6d](https://github.com/Jfb3rg/KronSynq/commit/61dcc6d5ea5e121c142d82b7896ee84d627c9f55). Båda arbetsflödena klarade actionlint. Testerna använde tillfälliga Git-repon och simulerade skrivningar. Ett läsprov mot den publika avbilden och utgåvan v1.0.10 bekräftade att flödet lämnar befintliga utgåvor orörda. På GitHub startade endast [Installationsprov](https://github.com/Jfb3rg/KronSynq/actions/runs/52934743685) och alla steg godkändes.
+
 Ändringen gäller publiceringsflödet. Version 1.0.10 och tidigare utgåvor lämnas orörda. Första automatiska publiceringen sker vid nästa programversion.
 
 ## Slutkontroll 2026-12-31
