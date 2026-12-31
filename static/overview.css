@@ -91,3 +91,10 @@
   .sub-rates td:nth-child(4) {grid-column:1/-1;grid-row:3}
   .sub-rates td:last-child {grid-area:2/2}
 }
+
+/* Namngivna kort och konton får egna flikar även på små skärmar. */
+.payment-tabs {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.payment-tabs .btn {min-height:42px;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.payment-tabs [aria-pressed="true"] {background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:700}
+.subscription-content > [hidden], .sub-schedules tr[hidden] {display:none!important}
+.month-subs li small, .sub-schedules td:first-child {overflow-wrap:anywhere}

@@ -123,7 +123,9 @@ Använd bankkonton, sparkonton eller barnsparande. Registrera aldrig samma över
 
 Vid ett sparmål visas återstående belopp om saldot är känt. Antalet månader förutsätter fortsatt sparande i samma takt som den senaste registrerade månadens återkommande insättning under året. Kalkylen antar ingen avkastning. Vid slutbetalning av ett lån visar förhandsgranskningen av kopieringen både amortering och ränta. Kontrollera räntan mot långivarens uppgifter.
 
-Välj **Ändra → Arkivera** för att stänga ett konto för nya poster från det valda året. Befintliga kopplingar ligger kvar. Öppna **Arkiverade konton och reserver** längst ned och välj **Återaktivera** för att kunna välja kontot på nytt. En ersättare som redan tagit över som lönekonto behåller sina år.
+Under **Skulder & sparande → Saldon** kan du välja **Ta bort** direkt på raden för ett tomt konto. Kontrollera namnet innan du bekräftar. Även eventuella anteckningar och sparmål tas bort permanent. Välj **Ändra → Arkivera** om du vill kunna ångra dig.
+
+Lönekonton och konton med ingångssaldo, poster, avstämningar, överföringar eller fondvärden skyddas. Även ett angivet ingångssaldo på noll räknas. Välj **Arkivera** på raden för att stänga kontot för nya poster från januari det valda året. Befintliga kopplingar ligger kvar. Öppna **Arkiverade konton och reserver** längst ned och välj **Återaktivera** för att kunna välja kontot på nytt. En ersättare som redan tagit över som lönekonto behåller sina år.
 
 ### ISK och fonder
 
@@ -134,6 +136,16 @@ Om en äldre arbetsbok saknar kontotyper kan servern läsa en valfri lokal textf
 ## Abonnemang och prenumerationer
 
 Gruppen **Abonnemang** i Månad hette tidigare Kortabonnemang. Fliken **Abonnemang** visar samma poster och summa för vald månad. Registrera varje kostnad en gång. Du kan ändra posten i båda vyerna. Excel-poster visas direkt. Debiteringar som hör till andra grupper visas separat.
+
+### En flik per konto eller kort
+
+Öppna en månadspost och skriv ett smeknamn i **Flik för konto eller kort**. Du kan till exempel lägga två dragningar på **Konto 3**, en på **Kort 1** och en på **Kort 2**. Använd aldrig kortnummer. Välj samma namn igen från förslagen för att samla flera abonnemang. Töm fältet för att återgå till fliken för betalsättet.
+
+Varje flik visar summan för de synliga månadsposterna, även om en schemalagd betalning ligger i en annan budgetgrupp. **Alla** visar den vanliga summan för gruppen Abonnemang och särredovisar andra grupper. Där finns även historiken och kalendern. Fliknamnet flyttar inga pengar och ändrar varken kontosaldo, betalsätt eller budget.
+
+En ändring på en månadspost gäller den månaden och följer med vid kopiering. Ändra fliknamnet på **Betalningsschema** för att använda det på nya schemalagda debiteringar. Redan skapade poster behåller sina uppgifter. I en Excel-export finns fliknamnen i BX–CA. Äldre filer saknar dem.
+
+### Betalsätt
 
 Välj ett abonnemang i **Abonnemang** eller tryck på **Ändra** vid raden i **Månad**. I fältet **Hur betalas abonnemanget?** väljer du vad som ska hända.
 
@@ -216,6 +228,8 @@ Ange fler än noll månader och minst noll dagar i kalkylerna. Om du bokför sam
 Skriv exempelvis 15eur eller 9,50 GBP i Budget eller Utfall. Vid ett valutasuffix hämtas senast publicerade referenskurser via [Frankfurter](https://frankfurter.dev/v1/) eller en egen aktiverad kurstjänst. Standardanropet hämtar en fast tabell för EUR, USD och GBP utan belopp eller namn. Kurser sparas i minnet i högst 15 minuter. Du kan stänga av hämtningen i Inställningar. Lokal kurs eller manuell reservkurs kan användas vid avbrott. Kontrollera kursdatumet och bekräfta varningen. På månadsposten sparas det omräknade kronbeloppet och kursunderlaget. Bankens slutliga debitering kan anges som utfall. På abonnemang ger suffix ett fast pris i kronor. Välj valuta i listan med ett rent sifferbelopp för schemalagda betalningar i utländsk valuta.
 
 ## Inställningar och sparande
+
+Välj **Tema** under **Inställningar → Utseende och beräkning**. Y2K Cyber, Synthwave och Aurora har valfria **⚡ Effekter** med färgtoningar, sken och linjer. Effekterna är från början avstängda. Med minskad rörelse i enhetens inställningar står linjerna stilla. Midnatt och Skog är mörka teman. Nordic och Papper är ljusa. Temat och effekterna sparas i webbläsaren.
 
 Tema, månadsvy och antal veckor sparas direkt. Avancerade inställningar har en egen **Spara**. När du ändrar ett belopp på en månadsrad visar programmet om det sparades. Om du stänger en ändrad redigeringsdialog med Esc eller krysset får du först välja om du vill kasta ändringarna.
 

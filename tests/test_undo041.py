@@ -38,10 +38,14 @@ class SafeUndo(ServerMixin, unittest.TestCase):
         c.execute("INSERT INTO subscriptions(id,name,cycle,start_date) VALUES(7,'Prov','month','2032-02-29')")
         states = [{"rows": [{"subscription_id": 7}], "checks": []}]
         old = dict(c.execute("SELECT * FROM subscriptions WHERE id=7").fetchone())
+        # Den äldre versionen saknade båda de valfria kolumnerna.
         old.pop("anchor_day")
+        old.pop("payment_group")
         previous = planning.digest([["subscriptions", 7, old]])
         self.assertEqual(history.links(c, states), previous)
         c.execute("UPDATE subscriptions SET anchor_day=31 WHERE id=7")
+        self.assertNotEqual(history.links(c, states), previous)
+        c.execute("UPDATE subscriptions SET anchor_day=NULL,payment_group='Extrakort' WHERE id=7")
         self.assertNotEqual(history.links(c, states), previous)
 
     def test_only_reviewed_copy_and_rows_can_be_removed(self):

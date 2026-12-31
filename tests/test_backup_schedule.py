@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from unittest.mock import patch
 
 from app import backup, backup_schedule as schedule, db
@@ -199,7 +200,7 @@ class Scheduled(TempDataMixin, unittest.TestCase):
 
     def test_registration_failure_does_not_duplicate_copies(self):
         due = self.enable(keep=1)
-        with sqlite3.connect(self.state) as c:
+        with closing(sqlite3.connect(self.state)) as c, c:
             c.execute("""CREATE TRIGGER full BEFORE INSERT ON copies
                          BEGIN SELECT RAISE(FAIL, 'full'); END""")
         with self.assertRaises(sqlite3.IntegrityError):
@@ -229,7 +230,7 @@ class Scheduled(TempDataMixin, unittest.TestCase):
         due = self.enable()
         with patch("app.backup._create_backup", side_effect=OSError):
             schedule.run_due(due)
-        with sqlite3.connect(self.state) as c:
+        with closing(sqlite3.connect(self.state)) as c, c:
             name, = c.execute("SELECT pending FROM schedule").fetchone()
         work = Path(self.tmp) / "backups" / (".prov-" + name)
         work.mkdir()

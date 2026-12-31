@@ -1,4 +1,18 @@
-# KronSynq · 1.0.9 publicerad på main och latest
+# KronSynq · 1.0.10 förberedd lokalt
+
+## Lokal kontroll 2026-12-31
+
+Senast publicerad är 1.0.9 på main och latest. GitHub har enbart main. Den lokala dev-grenen finns kvar. Ägaren har godkänt publicering av 1.0.10 på main och latest utan GitHub-utgåva. Fortsatta beställda ändringar får pushas till main efter godkända tester och kontroller. Ägaren uppdaterar själv i Unraid.
+
+- Under Saldon visas Ta bort för tomma konton och Arkivera för lönekonton och konton med historik. Även vid en samtidig ändring skyddas sparade uppgifter.
+- Abonnemang visas på flikar efter betalsätt eller eget namn på konto eller kort. Flikarna sorterar bara visningen. Ingen saldokoppling eller ändring av betalningssätt görs automatiskt. Fliknamnen följer med vid kopiering, återstart, nya schemalagda debiteringar och Excel-export i BX–CA.
+- Sju nya teman under Inställningar. Y2K Cyber, Synthwave och Aurora har valfria effekter som är avstängda från början.
+
+Samtliga 927 tester godkändes i fyra isolerade testgrupper på Debian med enbart fiktiva uppgifter. Två anslutningar i testerna för säkerhetskopiering stängs nu uttryckligen. Alla 27 berörda prov godkändes vid omkörning utan resursvarningar. Webbläsarprov kördes i 320, 390, 768 och 1 440 pixlar.
+
+Den lokala Docker-avbilden stämde med samtliga 40 programfiler och kördes som kronsynq utan nätanslutning. Tom databas och uppgradering från 1.0.9 kontrollerades. Säkerhetskopian validerades och årsskifte, sparkontosaldo och ångring av en tidigare kopiering verifierades. Inga ändringar på Unraid.
+
+## 1.0.9 publicerad på main och latest
 
 ## Slutgranskning 2026-12-28
 

@@ -741,7 +741,18 @@ function deleteBackupDialog(copy,count) {
 }
 
 // Knappen i sidhuvudet byter tema när som helst. Håll listan under Inställningar i takt.
-window.addEventListener("themechange", () => { const el = $("#set-theme"); if (el) el.value = currentTheme(); });
+window.addEventListener("themechange", () => {
+  const theme = $("#set-theme"), effects = $("#set-effects");
+  if (theme) theme.value = currentTheme();
+  if (effects) effects.disabled = !THEMES[currentTheme()].effects;
+});
+function themeSelect() {
+  const all = Object.entries(THEMES), groups = [...new Set(all.map(([, t]) => t.group))];
+  const el = h("select", { id: "set-theme" }, groups.map((label) =>
+    h("optgroup", { label }, all.filter(([, t]) => t.group === label).map(([key, t]) => h("option", { value: key }, t.label)))));
+  el.value = currentTheme();
+  return el;
+}
 
 VIEWS.installningar = async (args, tok) => {
   const [st, np] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/notify/preview")]);
@@ -771,8 +782,9 @@ VIEWS.installningar = async (args, tok) => {
     return el;
   };
   const patch = (key) => (value) => saveSettings(s0, { [key]: value });
-  const theme = direct(select([["system", "Följ systemet"], ["light", "Ljust"], ["dark", "Mörkt"]], currentTheme(), { id: "set-theme" }), "Tema",
-    (v) => { const kept = writePreference("kronsynq-theme", v); applyTheme(v); return kept; });
+  const theme = direct(themeSelect(), "Tema", chooseTheme);
+  const effects = direct(h("input", { type: "checkbox", id: "set-effects", checked: effectsWanted(),
+    disabled: !THEMES[currentTheme()].effects, "aria-describedby": "set-effects-help" }), "Effekter", chooseEffects);
   const layout = direct(select([["compact", "Kompakt"], ["detail", "Detaljerad"]], compactMode() ? "compact" : "detail"), "Månadsvy",
     (v) => { chooseLayout(v === "compact"); return !temporaryPreferences.has("kronsynq-compact"); });
   const weeks = direct(h("input", { type: "number", min: 1, max: 6, step: 1, required: true, inputmode: "numeric", value: s0.weeks_per_month, "data-hint": "Ange 1–6 veckor." }), "Veckor per månad",
@@ -785,6 +797,8 @@ VIEWS.installningar = async (args, tok) => {
     h("div", { class: "cards2" },
       h("section", { id: "set-daily", class: "card" }, h("h2", null, "Utseende och beräkning"), saved,
         h("div", { class: "grid2" }, field("Tema", theme), field("Månadsvy på dator", layout), field("Veckor per månad (för belopp per vecka)", weeks)),
+        h("label", { class: "check" }, effects, "⚡ Effekter"),
+        h("p", { class: "muted small", id: "set-effects-help" }, "Färgtoningar, sken och svaga linjer i rörelse. Går att slå på i Y2K Cyber, Synthwave och Aurora. Linjerna står stilla om enheten är inställd på minskad rörelse."),
         h("label", { class: "check" }, fxInput, "Hämta valutakurs när jag skriver till exempel 15 EUR"),
         h("p", { class: "muted small" }, "Kursen hämtas från Frankfurter för EUR, USD och GBP. Belopp och namn skickas aldrig. Utan markering används kurserna som redan finns i KronSynq.")),
       h("section", { class: "card" }, h("h2", null, "Konto"), h("p", { class: "muted small" }, `Inloggad som ${S.user}.`),

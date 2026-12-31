@@ -132,7 +132,8 @@ def _write_parts(ws, parts, bad):
                             ("part_debt_id", meta.get("pay_debt") or meta.get("bal_debt")),
                             ("part_acc", meta.get("sav_name")), ("part_acc_kind", meta.get("sav_kind")),
                             ("part_acc_id", meta.get("sav_id")), ("part_marker", e.get("marker")),
-                            ("part_note", e.get("note")), ("part_debit", e.get("debit"))):
+                            ("part_note", e.get("note")), ("part_debit", e.get("debit")),
+                            ("part_tab", e.get("payment_group"))):
             if value:
                 _text(ws, f"{META[name]}{row}", value, bad)
         for name, value in (("part_amount", kr(e["amount"])), ("part_amort", kr(e.get("amort"))),
@@ -322,6 +323,9 @@ def build_report(conn, year):
 
             def meta(i):
                 acc = accounts.get(i["account_id"])
+                if i.get("payment_group") and i["kind"] in ("card_sub", "autogiro", "bill"):
+                    key = {"card_sub":"tab_subs", "autogiro":"tab_autogiro", "bill":"tab_fixed"}[i["kind"]]
+                    return {key: i["payment_group"]}
                 if i["kind"] in calc.INCOME_KINDS:
                     return {"pay_day": i["pay_day"], "income_kind": calc.KIND_LABEL[i["kind"]]}
                 if i["kind"] == "debt_payment" and i["debt_id"]:
@@ -332,7 +336,7 @@ def build_report(conn, year):
 
             def ent(kinds):
                 return [{"kind":i["kind"], "method":i["method"], "amort":i["amort"], "interest":i["interest"],
-                         "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i),
+                         "debt": debt_names.get(i["debt_id"], ""), "meta": meta(i), "payment_group":i.get("payment_group"),
                          "label": _label(i), "amount": calc.eff(i), "marker": i["marker"] or "",
                          "recurring": i["recurring"], "note": i["note"] or "",
                          "debit": debit_text(i) if calc.direct_debit(i) else None,

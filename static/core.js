@@ -243,9 +243,43 @@ function writePreference(key, value) {
 }
 
 /* ---------- tema ---------- */
+const THEMES = {
+  system: { label: "Följ systemet", group: "Standard" },
+  light: { label: "Ljust", group: "Standard" },
+  dark: { label: "Mörkt", group: "Standard" },
+  y2k: { label: "Y2K Cyber", group: "Med ⚡ Effekter som tillval", effects: true },
+  synth: { label: "Synthwave", group: "Med ⚡ Effekter som tillval", effects: true },
+  aurora: { label: "Aurora", group: "Med ⚡ Effekter som tillval", effects: true },
+  midnatt: { label: "Midnatt (mörkt)", group: "Färgteman" },
+  skog: { label: "Skog (mörkt)", group: "Färgteman" },
+  nordic: { label: "Nordic (ljust)", group: "Färgteman" },
+  papper: { label: "Papper (ljust)", group: "Färgteman" },
+};
+const knownTheme = (t) => Object.keys(THEMES).includes(t) ? t : "system";
+const effectsWanted = () => readPreference("kronsynq-effects") === "on";
 function applyTheme(t) {
-  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+  const root = document.documentElement, theme = knownTheme(t);
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  root.toggleAttribute("data-effects", !!THEMES[theme].effects && effectsWanted());
 }
-function currentTheme() { return readPreference("kronsynq-theme") || "system"; }
+function currentTheme() { return knownTheme(readPreference("kronsynq-theme")); }
+function chooseTheme(t) {
+  // Ett valt färgtema stannar i knappens ordning tills ett annat färgtema väljs.
+  if (THEMES[t].group !== "Standard") writePreference("kronsynq-own-theme", t);
+  const kept = writePreference("kronsynq-theme", t);
+  applyTheme(t);
+  window.dispatchEvent(new Event("themechange"));
+  return kept;
+}
+function chooseEffects(on) {
+  const kept = writePreference("kronsynq-effects", on ? "on" : "off");
+  applyTheme(currentTheme());
+  return kept;
+}
+function nextTheme() {
+  const own = knownTheme(readPreference("kronsynq-own-theme"));
+  const order = [...new Set(["system", "light", "dark", own])];
+  return order[(order.indexOf(currentTheme()) + 1) % order.length];
+}
 applyTheme(currentTheme());

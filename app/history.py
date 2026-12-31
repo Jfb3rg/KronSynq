@@ -29,6 +29,10 @@ def put(conn, name, data):
 
 def snapshot(conn, period):
     month, rows = calc.load_month(conn, *period)
+    # Tomma fliknamn ska ge samma historik som före uppgraderingen.
+    for row in rows:
+        if row.get("payment_group") is None:
+            row.pop("payment_group", None)
     checks = db.rows(conn.execute("SELECT * FROM reserve_checks WHERE year=? AND month=? ORDER BY account_id", period))
     transfers = db.rows(conn.execute(
         "SELECT * FROM account_transfers WHERE year=? AND month=? ORDER BY id", period))
@@ -59,6 +63,8 @@ def links(conn, states):
         # Ett tomt nytt fält får inte göra ångersteg från före uppgraderingen ogiltiga.
         if table == "subscriptions" and data and data.get("anchor_day") is None:
             data.pop("anchor_day", None)
+        if table == "subscriptions" and data and data.get("payment_group") is None:
+            data.pop("payment_group", None)
         linked.append([table, ident, data])
     return planning.digest(linked)
 
@@ -294,7 +300,7 @@ def restore(conn, state, action, entries, owner):
     reserved = max([reserved, *(r["id"] for r in state["rows"])])
     for row in state["rows"]:
         update = action not in ("remove", "delete") and row["id"] not in state.get("deleted", ())
-        ids[row["id"]] = write_row(conn, "items", dict(row, month_id=mid), update, reserved)
+        ids[row["id"]] = write_row(conn, "items", {"payment_group": None, **row, "month_id": mid}, update, reserved)
     if action == "remove":
         conn.executemany("INSERT INTO account_transfers(id,year,month,source,target,amount) "
                          "VALUES(:id,:year,:month,:source,:target,:amount)", state.get("transfers", []))

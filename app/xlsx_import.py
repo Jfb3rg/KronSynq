@@ -746,6 +746,16 @@ def analyze(data, year, mapping=None, filename="", conn=None):
         def info_of(key, row):
             return text_of(book.cell(sname, meta[key], row)) if key in meta else ""
 
+        def tab_of(it, key, row):
+            if it["kind"] not in ("card_sub", "autogiro", "bill"):
+                return
+            name = info_of(key, row)
+            if name and (len(name) > 40 or clean_text(name) != name):
+                flag("invalid_tab", sname, it["ref"], f"Blad {sname} {it['ref']} har ett ogiltigt fliknamn. "
+                     "Posten läses in utan fliknamn. Använd högst 40 tecken.")
+            elif name:
+                it["payment_group"] = name
+
         def recurring_of(key, row, cref, label, amount):
             """Uppgifter om posten är återkommande: {} om det är okänt, annars recurring eller en fråga."""
             nonlocal any_recurring
@@ -842,6 +852,7 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     it.update(loan_split(it, *(amount_of(book.cell(sname, meta[k], r))[0] if k in meta else None
                                                for k in ("part_amort", "part_interest"))),
                               debt=info_of("part_debt", r), debt_file_id=_file_id(info_of("part_debt_id", r), "L"))
+                tab_of(it, "part_tab", r)
                 debit_of("part_debit", r, it)
                 out.append(it)
             return out, broken
@@ -1004,6 +1015,8 @@ def analyze(data, year, mapping=None, filename="", conn=None):
                     it["pay_day"] = income_day(it, r)
                 else:
                     it["kind"] = kind_fn(it)
+                if not lines:
+                    tab_of(it, "tab_"+group, r)
                 if group in method_cols:
                     text = text_of(take(method_cols[group], r))
                     if text or group != "review" or not older_methods:
@@ -1493,7 +1506,7 @@ def _written(preview, m, decisions, resolved):
     for kind, it in resolved:
         out.append({"ref": it["ref"], "kind": kind, "label": it["label"], "budget": it["amount"], "note": it["info"],
                     "marker": it["marker"], "category": CATEGORY.get(it["group"], ""), "pay_day": _day_value(it, decisions),
-                    "method": _method_value(kind, it), "recurring": _recurring_value(kind, it, decisions),
+                    "method": _method_value(kind, it), "payment_group": it.get("payment_group"), "recurring": _recurring_value(kind, it, decisions),
                     "target": target(it, kind), "amort": it.get("amort"), "interest": it.get("interest"),
                     "payment_class": it.get("payment_class"), "due_date": _debit_value(kind, it)[0]})
     blank = {"note": "", "marker": "", "category": "", "pay_day": None, "method": "", "target": None, "amort": None,
@@ -1530,7 +1543,7 @@ def _lost_details(old, new):
     if old["paid"]:
         lost("Betalmarkeringen")
     for key, what in (("note", "Anteckningen"), ("marker", "Symbolen"), ("category", "Kategorin"), ("method", "Betalsättet"),
-                      ("pay_day", "Utbetalningsdagen")):
+                      ("payment_group", "Fliknamnet"), ("pay_day", "Utbetalningsdagen")):
         if old[key] and old[key] != new.get(key):
             lost(f"{what} '{old[key]}'", key, lambda v: f"'{v}'")
     if old["due_date"] and old["due_date"] != new.get("due_date"):
@@ -2456,9 +2469,10 @@ def commit(conn, preview, decisions=None, strategies=None):
             series[(*key, account)] = sk
             conn.execute("INSERT INTO items(month_id, kind, label, category, budget, marker, note, pay_day, "
                          "account_id, recurring, source_ref, series_key, import_batch, method, payment_class, due_date, "
-                         "anchor_day) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         "anchor_day, payment_group) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (mid, kind, label, category, amount, marker, note, pay_day, account, recurring,
-                          f"{m['sheet']}!{sref}", sk, batch, method, (details or {}).get("payment_class"), due, anchor))
+                          f"{m['sheet']}!{sref}", sk, batch, method, (details or {}).get("payment_class"), due, anchor,
+                          (details or {}).get("payment_group")))
             if kind=="debt_payment" and details:
                 iid=conn.execute("SELECT last_insert_rowid()").fetchone()[0]
                 did = linked(details["link"]) if details.get("link") else None
@@ -2547,15 +2561,20 @@ def _statuses(conn, year):
         "SELECT mo.id, s.value FROM months mo JOIN meta s ON s.key='month-status-'||mo.id WHERE mo.year=?", (year,))}
 
 
+def _item_values(row):
+    # Bevara kontrollsumman för importer från före tillägget av fliknamn.
+    return [row[k] for k in row.keys() if k != "payment_group" or row[k] is not None]
+
+
 def _month_basis(conn, mid):
     from .planning import digest
-    return digest([[list(r) for r in conn.execute(sql, (mid,))] for sql in (
+    return digest([[_item_values(r) for r in conn.execute(sql, (mid,))] for sql in (
         "SELECT gross, living_budget, note FROM months WHERE id=?", "SELECT * FROM items WHERE month_id=? ORDER BY id")])
 
 
 def item_state(conn, year):
     from .planning import digest
-    return digest([list(r) for r in conn.execute(
+    return digest([_item_values(r) for r in conn.execute(
         "SELECT i.* FROM items i JOIN months mo ON mo.id=i.month_id WHERE mo.year=? ORDER BY i.id", (year,))])
 
 

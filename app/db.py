@@ -179,13 +179,16 @@ def init_db(path=None, *, disposable=False):
             if version > SCHEMA_VERSION:
                 raise ValueError("Databasen kräver en nyare version av KronSynq.")
             upgrade = 0 < version < 3
-            # Tillägget läses inte av äldre versioner och kräver därför ingen ny schemaversion.
-            add_anchor = "anchor_day" not in {r["name"] for r in conn.execute("PRAGMA table_info(subscriptions)")}
-            if version and not disposable and (version < SCHEMA_VERSION or add_anchor):
+            # Valfria kolumner som äldre versioner inte läser.
+            columns = {t: {r["name"] for r in conn.execute(f"PRAGMA table_info({t})")}
+                       for t in ("items", "subscriptions")}
+            add_anchor = "anchor_day" not in columns["subscriptions"]
+            group_tables = [t for t, names in columns.items() if "payment_group" not in names]
+            if version and not disposable and (version < SCHEMA_VERSION or add_anchor or group_tables):
                 from . import backup
-                tag = "foreschema4" if version < SCHEMA_VERSION else "foredebiteringsdag"
+                tag = "foreschema4" if version < SCHEMA_VERSION else "foredebiteringsdag" if add_anchor else "forebetalgrupper"
                 name = backup.create_backup(tag, path=path)
-                if version == 3 and conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+                if version >= 3 and conn.execute("SELECT 1 FROM users LIMIT 1").fetchone():
                     if backup.validate_file(backup.backup_path(name)):
                         raise ValueError("Kunde inte verifiera kopian före uppgradering.")
             if upgrade:
@@ -206,7 +209,11 @@ def init_db(path=None, *, disposable=False):
                     conn.execute("UPDATE accounts SET name='Fordonsskatt & linser' WHERE kind='reserve' AND purpose='tax' AND name='Fordonsskatt'")
                 if upgrade:
                     conn.execute(SUBSCRIPTIONS.format(table="subscriptions_new"))
-                    conn.execute("INSERT INTO subscriptions_new SELECT * FROM subscriptions")
+                    for extra, field_type in (("anchor_day", "INTEGER"), ("payment_group", "TEXT")):
+                        if extra in columns["subscriptions"]:
+                            conn.execute(f"ALTER TABLE subscriptions_new ADD COLUMN {extra} {field_type}")
+                    names = ",".join(r["name"] for r in conn.execute("PRAGMA table_info(subscriptions_new)"))
+                    conn.execute(f"INSERT INTO subscriptions_new SELECT {names} FROM subscriptions")
                     conn.execute("DROP TABLE subscriptions")
                     conn.execute("ALTER TABLE subscriptions_new RENAME TO subscriptions")
                     if conn.execute("PRAGMA foreign_key_check").fetchone():
@@ -214,6 +221,8 @@ def init_db(path=None, *, disposable=False):
                 if add_anchor:
                     # Ursprunglig debiteringsdag när ett schema börjar i en kortare månad. NULL = startdagen.
                     conn.execute("ALTER TABLE subscriptions ADD COLUMN anchor_day INTEGER")
+                for table in group_tables:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN payment_group TEXT")
                 if version < SCHEMA_VERSION:
                     conn.execute("INSERT OR REPLACE INTO meta VALUES('schema_version', ?)", (str(SCHEMA_VERSION),))
                 # Äldre versioner lät odaterade saldon börja vid första registrerade

@@ -22,7 +22,7 @@ from . import reserves, fx_quote, planning, forward, history, backup, backup_sch
 
 from .xlsx_util import clean_text
 
-VERSION = "1.0.9"
+VERSION = "1.0.10"
 STATIC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 COOKIE = "kronsynq_dev" if os.getenv("CHANNEL", "dev") == "dev" else "kronsynq"
 MAX_JSON = 1024 * 1024
@@ -118,6 +118,7 @@ ITEM_FIELDS = {
     "kind": lambda v: v if v in calc.ALL_KINDS else (_ for _ in ()).throw(ApiError(400, "Ogiltig posttyp")),
     "label": lambda v: v_str(v, "Benämning", 120),
     "category": lambda v: v_str(v, "Kategori", 60),
+    "payment_group": lambda v: v_str(v, "Flik för konto eller kort", 40) or None,
     "budget": lambda v: v_int(v, "Budget"),
     "actual": lambda v: v_int(v, "Utfall", null=True),
     "paid": lambda v: 1 if v else 0,
@@ -315,6 +316,13 @@ def checked_record(req, table, key):
     return row
 
 
+def payment_tab(row):
+    """Ett eget fliknamn är bara en etikett. Betalsätt och bokföring ändras aldrig."""
+    if row.get("payment_group"):
+        return "name:" + row["payment_group"].casefold()
+    return "method:" + (row.get("method") or ("autogiro" if row.get("kind") == "autogiro" else ""))
+
+
 def month_payload(conn, y, m):
     mo, items, s = calc.month_summary(conn, y, m)
     states, revision = planning.month_progress(conn, y, m, mo, items)
@@ -335,6 +343,9 @@ def month_payload(conn, y, m):
                                  "ORDER BY year DESC, month DESC LIMIT 1", (ym,)).fetchone()
     labels = investment_labels()
     restart = restart_candidates(conn, y, m, mo, items)
+    tab_totals = {}
+    for entry in restart:
+        entry["payment_tab"] = payment_tab(entry)
     schedules = item_schedules(conn, y, m)
     today = calc.iso_today()
     payroll = calc.payroll_id(conn, y, calc.accounts_by_id(conn))
@@ -347,6 +358,8 @@ def month_payload(conn, y, m):
         i["revision"] = planning.digest(dict(i, year=y, month=m))
         if i["kind"] == "card_sub" or i["subscription_id"]:
             i["period"] = item_period(conn, i, schedules)
+            tab = i["payment_tab"] = payment_tab(i)
+            tab_totals[tab] = tab_totals.get(tab, 0) + calc.eff(i)
         i["eff"] = calc.eff(i)
         i["forward"] = forward.supported(i)
         i["idle_subscription"] = calc.idle_subscription(i)
@@ -372,6 +385,7 @@ def month_payload(conn, y, m):
     undo = planning.undo_preview(conn, (y, m))
     midnight = dt.datetime.combine(dt.date.today() + dt.timedelta(days=1), dt.time())
     return {"year": y, "month": m, "today": today, "next_day": int(midnight.timestamp()), "exists": bool(mo), "data": mo, "items": items, "summary": s, "restart": restart,
+            "tab_totals": tab_totals,
             "has_schedules": bool(conn.execute("SELECT 1 FROM subscriptions LIMIT 1").fetchone()),
             "accounts": accounts, "debts": debts,
             "last_change": history.summary(conn, (y, m)),
@@ -946,7 +960,7 @@ def set_item_period(req, fields, year, month, old=None):
         fields.update(orig_amount=price, orig_currency=currency, fx_rate_id=None)
     method = row.get("method", "")
     values = dict(name=row["label"], category=row.get("category", ""), kind=row["kind"],
-                  cycle=cycle, start_date=date, method=method, anchor_day=anchor)
+                  cycle=cycle, start_date=date, method=method, anchor_day=anchor, payment_group=row.get("payment_group"))
     if schedule:
         guard_schedule(conn, {**schedule, **values}, schedule)
         if schedule["kind"] != row["kind"]:
@@ -959,8 +973,8 @@ def set_item_period(req, fields, year, month, old=None):
             for change in schedule["changes"]:
                 if change not in keep:
                     conn.execute("DELETE FROM sub_prices WHERE id=? AND sub_id=?", (change["id"], sid))
-            conn.execute("UPDATE subscriptions SET cycle=?,start_date=?,anchor_day=?,method=? WHERE id=?",
-                         (cycle, date, anchor, method, sid))
+            conn.execute("UPDATE subscriptions SET cycle=?,start_date=?,anchor_day=?,method=?,payment_group=? WHERE id=?",
+                         (cycle, date, anchor, method, values["payment_group"], sid))
         else:
             # Behåll tidigare kalender, priser och länkar. Ändra bara från vald månad.
             conn.execute("UPDATE subscriptions SET end_date=? WHERE id=?",
@@ -1313,12 +1327,23 @@ def undo_transfer(req, ident):
     return {"ok": True}
 
 
+def account_history(conn, account):
+    if account["opening"] is not None:
+        return "Kontot har ett ingångssaldo."
+    aid = account["id"]
+    if has_transfers(conn, aid):
+        return "Kontot har överföringar."
+    for table, reason in (("items", "Kontot har kopplade poster."),
+                          ("reserve_checks", "Kontot har sparade avstämningar."),
+                          ("investment_values", "Kontot har sparade marknadsvärden.")):
+        if conn.execute(f"SELECT 1 FROM {table} WHERE account_id=? LIMIT 1", (aid,)).fetchone():
+            return reason
+    return ""
+
+
 def account_locked(conn, account):
-    # Lönekontot beräknas även utan direkt kontokoppling på månadsraderna.
-    if account["kind"] == "bank" or account["opening"] is not None or account["archived"]:
-        return True
-    return has_transfers(conn, account["id"]) or any(conn.execute(f"SELECT 1 FROM {table} WHERE account_id=? LIMIT 1", (account["id"],)).fetchone()
-               for table in ("items", "reserve_checks", "investment_values"))
+    # Även en tom extrabank ska behålla sin typ, men kan tas bort.
+    return account["kind"] == "bank" or bool(account["archived"]) or bool(account_history(conn, account))
 
 
 @route("GET", "/api/accounts")
@@ -1328,6 +1353,7 @@ def accounts(req):
     until = (year, 12)
     archive = req.query.get("archive") == "1"
     payroll = calc.payroll_id(req.conn, year, calc.accounts_by_id(req.conn))
+    payroll_accounts = set(payroll_years(req.conn, year).values())
     out = []
     for a in req.conn.execute("SELECT * FROM accounts ORDER BY archived, kind, id"):
         # Arkivet visar även konton utan poster under året. De ingår inte i årets saldon.
@@ -1342,8 +1368,11 @@ def accounts(req):
         valuations = {date: amount for date, amount in req.conn.execute(
             "SELECT valued_on,amount FROM investment_values WHERE account_id=? AND valued_on BETWEEN ? AND ? ORDER BY valued_on",
             (a["id"], f"{year:04d}-01-01", f"{year:04d}-12-31"))} if a["purpose"] == "isk" else {}
+        history = account_history(req.conn, a)
         out.append({**dict(a), "revision": planning.digest(dict(a)),
-                    "payroll": a["id"] == payroll, "structure_locked": account_locked(req.conn, a),
+                    "payroll": a["id"] == payroll,
+                    "archive_reason": "Kontot används eller har använts som lönekonto." if a["id"] in payroll_accounts else history,
+                    "structure_locked": a["kind"] == "bank" or bool(a["archived"]) or bool(history),
                     "can_payroll": payroll is None and a["kind"] == "bank" and not a["archived"],
                     "goal_progress": calc.goal_progress(a, led), "valuations": valuations, "archive_only": archive_only,
                     "archived": archive_only or calc.archived_in_year(req.conn, a, year),
@@ -1486,11 +1515,9 @@ def patch_account(req, aid):
 def delete_account(req, aid):
     with request_tx(req):
         old = checked_record(req, "accounts", aid)
-        used = has_transfers(req.conn, aid) or req.conn.execute(
-            "SELECT 1 FROM items WHERE account_id=? LIMIT 1", (aid,)).fetchone()
-        saved = req.conn.execute("SELECT 1 FROM reserve_checks WHERE account_id=? UNION ALL "
-                                 "SELECT 1 FROM accounts WHERE id=? AND opening IS NOT NULL", (int(aid), int(aid))).fetchone()
-        if preserve_payroll(req, aid) or used or saved or req.conn.execute("SELECT 1 FROM investment_values WHERE account_id=?", (aid,)).fetchone():
+        if preserve_payroll(req, aid) or account_history(req.conn, old):
+            if req.query.get("empty_only") == "1":
+                raise ApiError(409, "Kontot behöver bevaras. Ladda om sidan för att arkivera det.")
             archive_period(req, "accounts", old, True)
             req.conn.execute("UPDATE accounts SET archived=1 WHERE id=?", (int(aid),))
         else:
@@ -1571,6 +1598,7 @@ def debt_balance(req, did):
 SUB_FIELDS = {
     "name": lambda v: v_str(v, "Namn", 80) or (_ for _ in ()).throw(ApiError(400, "Namn saknas")),
     "category": lambda v: v_str(v, "Kategori", 60),
+    "payment_group": lambda v: v_str(v, "Flik för konto eller kort", 40) or None,
     "cycle": lambda v: v if v in subs.CYCLES else (_ for _ in ()).throw(ApiError(400, "Ogiltig period")),
     "start_date": lambda v: v_date(v, "Startdatum", null=False),
     "end_date": lambda v: v_date(v, "Slutdatum"),
@@ -1622,6 +1650,7 @@ def restart_candidates(conn, year, month, mo=None, items=None):
         result.append(dict(label=source["label"], item_id=current["id"] if current else None,
                            previous=calc.eff(previous) if previous else None,
                            recurring=source["recurring"], method=source["method"], category=source["category"],
+                           payment_group=source["payment_group"],
                            revision=planning.digest([mo["id"], year, month, current, previous])))
     return result
 
@@ -1644,10 +1673,10 @@ def restart_monthly_subscription(req, y, m):
                              (amount, fx, recurring, entry["item_id"]))
         else:
             mid, _ = db.get_or_create_month(req.conn, y, m)
-            req.conn.execute("INSERT INTO items(month_id,kind,label,budget,budget_fx,recurring,series_key,method,category) "
-                             "VALUES(?,'card_sub',?,?,?,?,?,?,?)",
+            req.conn.execute("INSERT INTO items(month_id,kind,label,budget,budget_fx,recurring,series_key,method,category,payment_group) "
+                             "VALUES(?,'card_sub',?,?,?,?,?,?,?,?)",
                              (mid, entry["label"], amount, fx, recurring, db.new_series(),
-                              entry["method"], entry["category"]))
+                              entry["method"], entry["category"], entry["payment_group"]))
     return month_payload(req.conn, y, m)
 
 
@@ -1667,6 +1696,7 @@ def list_subs(req):
             continue
         prices = [dict(p) for p in req.conn.execute("SELECT * FROM sub_prices WHERE sub_id=? ORDER BY valid_from", (s["id"],))]
         s["revision"] = planning.digest((s, prices))
+        s["payment_tab"] = payment_tab(s)
         s["future"] = s["start_date"] > last.isoformat()
         charges = subs.charge_dates(s, first, last)
         single = s["cycle"] in sub_status.SINGLE
@@ -1706,6 +1736,9 @@ def list_subs(req):
               "monthly_comparable_missing": len(running) - len(known), "today": today.isoformat()}
     if "month" in req.query:
         result["history"] = subscription_history(req.conn, first.year)
+        result["payment_groups"] = [r[0] for r in req.conn.execute(
+            "SELECT payment_group FROM items WHERE payment_group IS NOT NULL "
+            "UNION SELECT payment_group FROM subscriptions WHERE payment_group IS NOT NULL ORDER BY 1")]
     return result
 
 

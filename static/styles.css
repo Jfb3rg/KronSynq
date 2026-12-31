@@ -30,6 +30,81 @@
   --shadow: 0 1px 2px rgba(0,0,0,.4);
 }
 
+/* Valbara färgteman. Varje tema anger alla färger själv, så att systemets ljusa eller mörka läge inte slår igenom. */
+:root[data-theme="y2k"] {
+  color-scheme: dark;
+  --bg: #05060f; --surface: #10142a; --surface-2: #1c2350; --border: #2f3a70; --border-strong: #6f7fc4;
+  --text: #eaf6ff; --text-2: #aec3ea; --text-3: #93a6d6;
+  --accent: #d09aff; --accent-soft: #2b1d52; --accent-text: #14051f;
+  --good: #00e5c4; --good-soft: #07302f; --bad: #ff8fa5; --bad-soft: #3f1428; --bad-text: #05060f; --warn: #ffea00; --warn-soft: #312d0c;
+  --series-1: #4fb3ff; --series-2: #ff7ac0; --series-3: #00e5c4;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --fx-grad: linear-gradient(100deg, #8ea2ff 0%, #c58bff 50%, #ff7ac0 100%); --fx-glow: rgba(168,85,247,.5); --fx-glow-2: rgba(56,189,248,.4);
+}
+:root[data-theme="synth"] {
+  color-scheme: dark;
+  --bg: #180a12; --surface: #2a1024; --surface-2: #3a1730; --border: #5a2a4a; --border-strong: #a86a8c;
+  --text: #fff2e8; --text-2: #e6b8c9; --text-3: #cf9bb0;
+  --accent: #ffa552; --accent-soft: #4a1f28; --accent-text: #200a06;
+  --good: #6fe3a5; --good-soft: #173427; --bad: #ff8c9c; --bad-soft: #541427; --bad-text: #180a12; --warn: #ffd34d; --warn-soft: #40290f;
+  --series-1: #ffa552; --series-2: #f072c0; --series-3: #6fd6ff;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --fx-grad: linear-gradient(100deg, #ffe066 0%, #ff9e44 50%, #ff7ab8 100%); --fx-glow: rgba(255,158,68,.45); --fx-glow-2: rgba(214,36,159,.45);
+}
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --bg: #03120f; --surface: #0a2420; --surface-2: #103430; --border: #1f4f48; --border-strong: #4f9486;
+  --text: #e6fff8; --text-2: #9ad9c8; --text-3: #84c0b0;
+  --accent: #35f0b8; --accent-soft: #0d4238; --accent-text: #04120d;
+  --good: #7dff9f; --good-soft: #12402a; --bad: #ff93a8; --bad-soft: #421a28; --bad-text: #03120f; --warn: #ffe46a; --warn-soft: #363411;
+  --series-1: #3fb8ff; --series-2: #b79aff; --series-3: #35f0b8;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --fx-grad: linear-gradient(100deg, #2df0ae 0%, #4cc3ff 50%, #b09aff 100%); --fx-glow: rgba(0,255,190,.4); --fx-glow-2: rgba(138,92,255,.4);
+}
+:root[data-theme="midnatt"] {
+  color-scheme: dark;
+  --bg: #0b1020; --surface: #121a30; --surface-2: #1a2440; --border: #2a365a; --border-strong: #6577ac;
+  --text: #e6ecff; --text-2: #a9b9de; --text-3: #8d9dc8;
+  --accent: #b39dfb; --accent-soft: #262350; --accent-text: #0d0a1f;
+  --good: #4ade80; --good-soft: #12332a; --bad: #ff8f92; --bad-soft: #3b1a2c; --bad-text: #0b1020; --warn: #fbbf24; --warn-soft: #352a14;
+  --series-1: #6ea8ff; --series-2: #f59e5b; --series-3: #4ade80;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+:root[data-theme="skog"] {
+  color-scheme: dark;
+  --bg: #0f1512; --surface: #16201b; --surface-2: #1e2b24; --border: #31443a; --border-strong: #658272;
+  --text: #e7f0ea; --text-2: #a9bfb1; --text-3: #90a899;
+  --accent: #e0b45a; --accent-soft: #363019; --accent-text: #171204;
+  --good: #5fdc8c; --good-soft: #173825; --bad: #fb9093; --bad-soft: #3f1f20; --bad-text: #0f1512; --warn: #fba35a; --warn-soft: #3b2814;
+  --series-1: #e0b45a; --series-2: #6fb7e8; --series-3: #5fdc8c;
+  --shadow: 0 1px 2px rgba(0,0,0,.4);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+:root[data-theme="nordic"] {
+  color-scheme: light;
+  --bg: #eef2f6; --surface: #ffffff; --surface-2: #e6ecf2; --border: #d0d9e3; --border-strong: #78899c;
+  --text: #1b2733; --text-2: #4a5b6c; --text-3: #5b6b7c;
+  --accent: #2a5b93; --accent-soft: #e0ebf7; --accent-text: #ffffff;
+  --good: #1f6a4a; --good-soft: #e0f1e9; --bad: #a82f24; --bad-soft: #fbe9e7; --bad-text: #eef2f6; --warn: #7f4d06; --warn-soft: #fbf0dc;
+  --series-1: #2f74bd; --series-2: #c8622a; --series-3: #1f8a68;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+:root[data-theme="papper"] {
+  color-scheme: light;
+  --bg: #f5efe4; --surface: #fffdf8; --surface-2: #f0e8d9; --border: #ded1bb; --border-strong: #948063;
+  --text: #2b2117; --text-2: #5f503d; --text-3: #6e5e49;
+  --accent: #8f4322; --accent-soft: #f6e5d8; --accent-text: #ffffff;
+  --good: #2b6628; --good-soft: #e8f0dd; --bad: #a0291f; --bad-soft: #fae5df; --bad-text: #f5efe4; --warn: #794b06; --warn-soft: #fbedcc;
+  --series-1: #a8522c; --series-2: #3f7391; --series-3: #5f7d2c;
+  --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -181,7 +256,7 @@ dialog .d-body { padding: 16px 18px; overflow: auto; }
 dialog .d-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface); }
 #toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 100; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast { background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; box-shadow: var(--shadow); pointer-events: auto; max-width: 92vw; }
-.toast.err { background: var(--bad); color: #fff; }
+.toast.err { background: var(--bad); color: var(--bad-text, #fff); }
 .formula { font-variant-numeric: tabular-nums; }
 .formula .ftext { font-weight: 600; margin-bottom: 10px; }
 .formula table td { padding: 4px 6px; }
@@ -664,3 +739,22 @@ dialog:has(.year-ledger) { width:min(940px,96vw); }
   .bill-group summary {grid-template-columns:14px 1fr auto}
   .bill-group .tot {grid-column:auto;font-size:13px}
 }
+
+/* ⚡ Effekter: frivilligt val i Y2K Cyber, Synthwave och Aurora. Enbart på skärm och aldrig vid systemets kontrastläge. */
+@media screen and (forced-colors: none) {
+  :root[data-effects] :is(h1,.brand) {background:var(--fx-grad);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 9px var(--fx-glow))}
+  :root[data-effects] .brand span {color:transparent}
+  :root[data-effects] header.top {box-shadow:0 10px 34px -20px var(--fx-glow-2)}
+  :root[data-effects] .btn.primary:not(.danger) {background:var(--fx-grad) border-box;border-color:transparent}
+  :root[data-effects] .btn.primary:not(.danger,:disabled,:focus-visible) {box-shadow:0 0 16px -4px var(--fx-glow)}
+  :root[data-effects] .hero .tile {box-shadow:0 0 26px -12px var(--fx-glow)}
+  /* Linjerna ligger 120 px utanför överkanten och flyttas lika långt. Då syns ingen skarv och sidan behöver inte ritas om. */
+  :root[data-effects] body::after {content:"";position:fixed;inset:-120px 0 0;z-index:30;pointer-events:none;
+    background:repeating-linear-gradient(to bottom,rgba(255,255,255,.03) 0 1px,transparent 1px 3px)}
+}
+@media screen and (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  :root[data-effects] body::after {animation:fx-scan 9s linear infinite}
+}
+@keyframes fx-scan {to {transform:translateY(120px)}}
+.check:has(input:disabled) {color:var(--text-2)}

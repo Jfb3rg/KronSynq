@@ -25,10 +25,9 @@ const ST = { year: null, month: null, mode: "budget", data: null };
 /* ---------- inloggning ---------- */
 async function boot() {
   $("#theme-btn").addEventListener("click", () => {
-    const order = ["system", "light", "dark"];
-    const next = order[(order.indexOf(currentTheme()) + 1) % 3];
-    writePreference("kronsynq-theme", next); applyTheme(next); window.dispatchEvent(new Event("themechange"));
-    toast({ system: "Tema: följer systemet", light: "Tema: ljust", dark: "Tema: mörkt" }[next]);
+    const next = nextTheme();
+    chooseTheme(next);
+    toast({ system: "Tema: följer systemet", light: "Tema: ljust", dark: "Tema: mörkt" }[next] || `Tema: ${THEMES[next].label}`);
   });
   $("#logout-btn").addEventListener("click", async () => { await api("POST", "/api/logout", {}).catch(() => {}); S.csrf = null; showAuth(); });
   window.addEventListener("hashchange", route);
@@ -433,6 +432,21 @@ function methodsFor(kind,current) {
   return Object.entries(METHOD_LABEL).filter(([method])=>!INCOME_KINDS.includes(kind) ||
     ["","manuell","swish","övrigt",current].includes(method));
 }
+function paymentGroupField(input, month, scheduled=false, linked=false) {
+  const names = new Set([...(month?.payment_groups || []), ...(month?.items || []).map(i=>i.payment_group),
+    ...(month?.accounts || []).filter(a=>!a.archived && a.kind==="bank").map(a=>a.name)]);
+  const id = "payment-names-"+(scheduled ? "schedule" : "item");
+  input.setAttribute("list", id);
+  const title = "Flik för konto eller kort";
+  return h("div", null, field(title,input),
+    h("datalist",{id},[...names].filter(Boolean).map(value=>h("option",{value}))),
+    h("small",{class:"muted"},"Ange ett smeknamn, aldrig kortnummer. Fliken påverkar bara sorteringen."+
+      (scheduled ? " Gäller nya debiteringar." : linked ? " Gäller denna månad. Ändra även schemat för nya debiteringar." : "")));
+}
+function paymentGroupInput(value) {
+  return h("input",{value:value || "",maxlength:40,autocomplete:"off",placeholder:"T.ex. Konto 3 eller Kort 1"});
+}
+
 function paymentField(f) {
   const fieldNode=field("Betalningssätt",f.method);
   const draw=()=>{
@@ -963,6 +977,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
     due_date: h("input", { type: "date", value: it.due_date || "" }),
     pay_day: h("input", { type: "number", min: 1, max: 31, value: it.pay_day ?? "" }),
     method: select(Object.entries(METHOD_LABEL), it.method || ""),
+    payment_group: paymentGroupInput(it.payment_group || (isNew && subscriptionsView() ? d.selectedGroup : "")),
     note: h("textarea", { maxlength: 1000 }, it.note || ""),
     recurring: h("input", { type: "checkbox", checked: !!it.recurring }),
     marker: h("input", { value: it.marker || "", maxlength: 10 }),
@@ -982,6 +997,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
     const save=$(".d-foot .primary",body.closest("dialog"));
     if(save) save.textContent=forwardChoice.checked?"Granska framåt":isNew?"Lägg till":"Spara";
   };
+  const groupField = paymentGroupField(f.payment_group,d,false,!!it.subscription_id);
   const wrapAcc = field("Konto / reserv", f.account_id);
   const noTarget = h("p",{class:"small muted"},"Utan kontokoppling visas raden under Skulder & sparande. Inget kontosaldo ändras.");
   const paidField=h("label",{class:"check"},f.paid,incomeView()?"Mottagen":"Betald");
@@ -1065,6 +1081,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
   const sync = () => {
     const k = f.kind.value;
     cycleGroup.hidden=k!=="card_sub" && !it.subscription_id;
+    groupField.hidden=cycleGroup.hidden;
     recurringField.hidden=!cycleGroup.hidden;
     periodText();
     const saving=k==="savings_transfer";
@@ -1145,7 +1162,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
   sync();
   const body = h("div", null,
     h("div", { class: "grid2" }, field("Benämning", f.label), field("Typ", f.kind), h("div",null,field("Budget", f.budget),budgetInfo), h("div",null,field("Utfall", f.actual),actualInfo),
-      wrapAcc,wrapClass,cycleGroup, paymentField(f), timingField, wrapDue, wrapPayDay, field("Kategori", f.category)),
+      wrapAcc,wrapClass,cycleGroup, paymentField(f), groupField, timingField, wrapDue, wrapPayDay, field("Kategori", f.category)),
     forwardBox,create,newFields,hint,autoNote,noTarget,wrapDebt,noDebt,
     h("div", { class: "row" }, paidField, recurringField),
     h("p",{class:"small muted"},"Skriv exempelvis 15 EUR i Budget eller Utfall för att räkna om till kronor. Endast kurser hämtas externt."),
@@ -1160,6 +1177,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
       account_id: !wrapAcc.classList.contains("hidden") && f.account_id.value ? Number(f.account_id.value) : null,
     };
     if (!cycleGroup.hidden) {
+      p.payment_group=f.payment_group.value.trim() || null;
       delete p.recurring;
       if (isNew || cycle.value!==originalCycle || (!it.period && k!==it.kind)) {
         p.cycle=cycle.value;
@@ -1178,6 +1196,7 @@ async function itemDialog(d, it, kind, presetAccount=null, presetLabel="", choos
       p.amort = readAmount(f.amort); p.interest = readAmount(f.interest);
     }
     if (!(k === "debt_payment" && (p.amort !== null || p.interest !== null))) p.budget = bq?.sek??readAmount(f.budget)??0;
+    if (cycleGroup.hidden && it.payment_group) p.payment_group=null;
     return p;
   };
   const before = isNew ? null : collect(null, null);

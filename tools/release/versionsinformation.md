@@ -1,3 +1,11 @@
+## v1.0.10
+
+- Sortera abonnemang efter betalsätt eller ge konto och kort egna fliknamn. Flikarna påverkar bara visningen.
+- Ta bort tomma extrakonton direkt under Saldon. Konton med historik och lönekonton kan arkiveras.
+- Välj bland sju nya teman under Inställningar. Slå på effekter för Y2K Cyber, Synthwave eller Aurora om du vill.
+
+Behåll datamapp och kopiemapp. KronSynq säkerhetskopierar den befintliga databasen innan fliknamnen läggs till.
+
 ## v1.0.9
 
 - Återkommande poster med samma namn som ett tidigare engångs- eller livstidsköp följer med vid kopiering och i årsprognosen. Kontrollera redan kopierade månader om du har återanvänt sådana namn.

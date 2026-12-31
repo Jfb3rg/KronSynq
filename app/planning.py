@@ -62,6 +62,7 @@ def charge_row(conn, s, p, date):
         budget=sek,
         due_date=date.isoformat(),
         method=s["method"],
+        payment_group=s.get("payment_group"),
         note=note,
         recurring=0,
         subscription_id=s["id"],
@@ -476,6 +477,8 @@ def preview(conn, src, dst, mode="full", selected=None, once=False, fill_empty=F
             conflicts.append(i["label"])
             continue
         row = {k: i[k] for k in calc.COPY_FIELDS}
+        if i.get("payment_group"):
+            row["payment_group"] = i["payment_group"]
         row["series_key"] = i["series_key"] or f"rad-{i['id']}"
         if (
             row["series_key"] in keys
@@ -683,7 +686,9 @@ def year_undo_preview(conn, dst):
         if state.get("batch") != batch:
             continue
         month, rows = calc.load_month(conn, year, m)
-        if month != state["month"] or rows != state["rows"] or any(newly_debited(r, (year, m), state) for r in rows):
+        # En kopia från före fliknamnen har samma innehåll som ett tomt fliknamn.
+        copied = [{"payment_group": None, **r} for r in state["rows"]]
+        if month != state["month"] or rows != copied or any(newly_debited(r, (year, m), state) for r in rows):
             continue
         if conn.execute(
                 "SELECT 1 FROM meta WHERE key=? UNION ALL "
@@ -787,7 +792,7 @@ def undo_preview(conn, dst):
                       "SELECT 1 FROM investment_values WHERE substr(valued_on,1,7)=? LIMIT 1",
                       (*dst, "%04d-%02d" % tuple(dst))).fetchone():
         blocked = "Månaden har ett avläst lånesaldo eller fondvärde. Kopieringen är skyddad."
-    copied = {r["id"]: r for r in state["rows"]}
+    copied = {r["id"]: {"payment_group": None, **r} for r in state["rows"]}
     remove = [r for r in rows if r == copied.get(r["id"]) and not newly_debited(r, dst, state)]
     fields = [k for k in ("gross", "living_budget") if state.get("filled") and
               month[k] and month[k] == state["filled"][k]]

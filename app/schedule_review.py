@@ -40,6 +40,7 @@ def proposed_row(conn, schedule, date, prices, old):
         new["note"] = note + new["note"][len(schedule["note"] or ""):]
         new["budget_fx"] = None
         new["category"] = old["category"]
+        new["payment_group"] = old["payment_group"]
     return new
 
 
