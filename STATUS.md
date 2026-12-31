@@ -6,7 +6,9 @@
 
 Docker-taggarna `v1.0.10` och `latest` verifierades utan inloggning i GHCR. Båda pekade på `sha256:8388bbd210534b28f04f49a5f2461a0c4cab883a14275407aee5e4dc197b6fab`. Alla 40 filer under `/app` i den hämtade avbilden stämde med revisionen. Version, MIT-licens, ikon, körning som användaren kronsynq och tom databas kontrollerades utan nätanslutning.
 
-Ingen ny GitHub-utgåva eller Git-tagg skapades. GitHub har enbart main. Behåll den lokala dev-grenen. Fortsatta beställda ändringar får pushas till main efter godkända tester och kontroller enligt AGENTS.md. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
+Efter separat godkännande publicerades [GitHub-utgåvan v1.0.10](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.10) med Git-taggen på c621f52. Den första körningen avbröts för att kontrollera publiceringsrutinen. [Omkörningen](https://github.com/Jfb3rg/KronSynq/actions/runs/52923462677/attempts/2) godkände samtliga 927 tester och skapade utgåvan utan att bygga om avbilden. GitHub visar v1.0.10 som senaste stabila utgåva. Unraid-mallen, ikonen och MIT-licensen hämtades utan inloggning och stämde byte för byte med revisionen. Utgåvan v1.0.0 och dess bilagor finns kvar.
+
+GitHub har enbart main. Behåll den lokala dev-grenen. Fortsatta beställda ändringar får pushas till main efter godkända tester och kontroller enligt AGENTS.md. Ägaren uppdaterar själv i Unraid. Unraid Apps ligger på vänt.
 
 - Under Saldon visas Ta bort för tomma konton och Arkivera för lönekonton och konton med historik. Även vid en samtidig ändring skyddas sparade uppgifter.
 - Abonnemang visas på flikar efter betalsätt eller eget namn på konto eller kort. Flikarna sorterar bara visningen. Ingen saldokoppling eller ändring av betalningssätt görs automatiskt. Fliknamnen följer med vid kopiering, återstart, nya schemalagda debiteringar och Excel-export i BX–CA.
