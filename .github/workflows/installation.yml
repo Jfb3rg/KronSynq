@@ -9,7 +9,7 @@ on:
       - 'compose*.yaml'
       - 'README.md'
       - '.github/workflows/**'
-      - 'tools/release/publicera-avbild.sh'
+      - 'tools/release/**'
       - 'tests/test_unraid.py'
       - 'tests/test_main_workflow.py'
       - 'tests/test_install_workflow.py'

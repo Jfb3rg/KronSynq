@@ -16,7 +16,13 @@ Testerna körs i en tillfällig kopia av den lokala committen med en fiktiv arbe
 
 Arbeta på main. Höj programversionen i app/server.py och Dockerfile och uppdatera ändringsloggen vid godkända programändringar. Efter lokala prov kör GitHub Actions hela sviten när avbildens källor ändras. Den nya avbilden provas med tom datamapp och publiceras först med ett nytt versionsnummer. Efter kontroll av publik åtkomst och aktuell revision uppdateras latest. En ändrad installationsguide påverkar inte avbilden.
 
-En GitHub-utgåva är ett separat manuellt steg efter godkännande. Uppdatera `tools/release/versionsinformation.md` i samma revision som programändringen. Lägg in en egen rubrik med versionsnumret, exempelvis `## v1.0.1`. Sätt taggen vX.Y.Z på den verifierade revisionen av main och starta arbetsflödet **KronSynq på main** med samma tagg. Arbetsflödet kontrollerar att den publicerade avbilden kommer från denna revision.
+## Automatiska GitHub-utgåvor
+
+Skriv versionsinformationen i `tools/release/versionsinformation.md` i samma commit som programändringen. Använd en unik rubrik som `## v1.2.3`. Ta med de gemensamma råden under `## Uppdatera`. Granska text och bilagor före push. Kontrollera urvalet lokalt med `bash tools/release/versionsinformation.sh v1.2.3` för motsvarande version.
+
+Efter godkända tester och publicering på main kontrollerar arbetsflödet att versionsavbilden och `latest` har samma digest, rätt version och rätt revision. Därefter skapas Git-taggen och en stabil GitHub-utgåva med den aktuella versionens ändringar, uppdateringsråd, avbildens digest, Unraid-mall, ikon och MIT-licens. Enbart dokumentation eller ändringar av arbetsflöden skapar ingen utgåva.
+
+Om avbilden publicerades men utgåvan saknas kan du köra om det misslyckade jobbet i GitHub Actions. Du kan även starta **KronSynq på main** från main med aktuell version inklusive v. Då körs testerna igen och bilagorna hämtas från avbildens revision. Efterföljande dokumentationsändringar går bra. Ändrad programkod, olika avbilder eller en tagg på fel revision stoppar publiceringen. Befintliga utgåvor och taggar skrivs aldrig över.
 
 ## Installationsprov
 

@@ -1,5 +1,11 @@
 # KronSynq · 1.0.10 publicerad på main och latest
 
+## Automatisk publicering från nästa version · 2026-12-31
+
+Ägaren har godkänt automatisk Git-tagg och stabil GitHub-utgåva för varje ny programversion efter godkända tester och verifierad publicering av versionsavbilden och latest. Endast aktuell versionsinformation och gemensamma uppdateringsråd följer med. Arbetsflödet hämtar bilagorna från samma revision som avbilden. Manuell återhämtning finns kvar enligt [utvecklingsguiden](docs/utveckling.md).
+
+Ändringen gäller publiceringsflödet. Version 1.0.10 och tidigare utgåvor lämnas orörda. Första automatiska publiceringen sker vid nästa programversion.
+
 ## Slutkontroll 2026-12-31
 
 [Revision c621f52](https://github.com/Jfb3rg/KronSynq/commit/c621f522fb8f61cb61bed3bab3ee09423a9921a2) publicerades efter ägarens godkännande. [GitHub Actions](https://github.com/Jfb3rg/KronSynq/actions/runs/52920217288) godkände samtliga 927 tester, Dockerbygget och provet med tom datamapp.

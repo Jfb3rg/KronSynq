@@ -1,5 +1,9 @@
 # Ändringslogg
 
+## Publiceringsflöde · 2026-12-31
+
+Nya programversioner får automatiskt en GitHub-utgåva efter godkända tester och verifierad Docker-publicering. Varje utgåva innehåller versionsinformation, uppdateringsråd, Unraid-mall, ikon och MIT-licens.
+
 ## 1.0.10 · Publicerad på main och latest 2026-12-31
 
 [GitHub-utgåva med Unraid-mall, ikon och MIT-licens](https://github.com/Jfb3rg/KronSynq/releases/tag/v1.0.10)

@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Skapa godkänd GitHub-utgåva för redan publicerad avbild (vX.Y.Z)
+        description: Återuppta GitHub-utgåvan för aktuell avbild (vX.Y.Z)
         required: true
         type: string
 permissions:
@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.version.outputs.tag }}
-      revision: ${{ steps.version.outputs.revision }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,15 +42,13 @@ jobs:
           tag=$(sed -n 's/^VERSION = "\(.*\)"$/v\1/p' app/server.py)
           [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           grep -F "org.opencontainers.image.version=\"${tag#v}\"" Dockerfile
-          revision=$GITHUB_SHA
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             test "$tag" = "$REQUESTED"
-            revision=$(git rev-parse "refs/tags/$tag^{commit}")
-            git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
-            git diff --quiet "$revision" "$GITHUB_SHA" -- app static Dockerfile .dockerignore requirements.txt LICENSE
-            git show "$revision:tools/release/versionsinformation.md" | grep -Fx "## $tag"
+          elif git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
           fi
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          bash tools/release/versionsinformation.sh "$tag" > /dev/null
+          test -s unraid/kronsynq.xml
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v6
         with:
@@ -94,8 +91,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/release/publicera-avbild.sh
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, image]
+    # Vid manuell återhämtning hoppas bygget över. Vid push krävs grön publicering.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.test.result == 'success' &&
+      ((github.event_name == 'push' && needs.image.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && needs.image.result == 'skipped')) }}
     environment: stable
     runs-on: ubuntu-latest
     permissions:
@@ -104,20 +105,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: ${{ needs.test.outputs.revision }}
-      - name: Kontrollera taggen och skapa godkänd GitHub-utgåva
+          fetch-depth: 0
+      - name: Kontrollera publicerad avbild och skapa GitHub-utgåva
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.test.outputs.tag }}
-        run: |
-          set -euo pipefail
-          revision=$(git rev-parse HEAD)
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$revision"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" | awk '/^Digest:/ {print $2}')
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker pull "$IMAGE@$digest"
-          test "$(docker image inspect "$IMAGE@$digest" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$revision"
-          test "$(docker image inspect "$IMAGE@$digest" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "${TAG#v}"
-          cp tools/release/versionsinformation.md "$RUNNER_TEMP/utgava.md"
-          printf '\nAvbild `%s@%s`\n' "$IMAGE" "$digest" | tee -a "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/utgava.md"
-          gh release create "$TAG" --verify-tag --title "KronSynq $TAG" --notes-file "$RUNNER_TEMP/utgava.md" unraid/kronsynq.xml static/kronsynq.png LICENSE
+        run: bash tools/release/publicera-utgava.sh
